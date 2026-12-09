@@ -271,3 +271,13 @@ python3 stage3/reconstruct_stereo_surface.py \
 ```
 
 实际补扫完成一次。共同比较的 352 个侧柱参考片中，原长包稠密采样加逐点视差支持 53 个，单独近距补扫用相同算法、不截到 4 m 时支持 220 个，4 m 仅展示版本支持 176 个。后者更易辨认，但侧柱邻域表面距离 P95 仍约 0.60 m。该结果不是全场地图或路径验收。
+
+### B0 近距补扫点云展示去噪
+
+```bash
+python3 stage3/filter_stereo_display_cloud.py \
+  evidence/phase3/B0_ray_parallax_targeted_02/reconstruction/stereo_surface_ray_parallax.npz \
+  evidence/phase3/B0_surface_display_targeted_NEW
+```
+
+输入是 6 cm 合并的局部彩色点云，不是 RTAB-Map 原生体素。可选输出 `radius_control.npz` 与 `protected_surface.npz`。后者在半径邻域筛选之外保留原互证面片周边的测量点，不移动、不补点、只保留原有未受影响的三角面。用于同一 7 m 的近距柱体展示，不替换原始量测或生成可通行地图。在稀疏远距柱面上有明显损失，因此不全局启用。
