@@ -111,3 +111,17 @@ python3 evidence/phase2/stage2-t2-repair-20261209/score_acoustic_coverage.py \
 ```
 
 后一命令是独立评测，才读取仿真真值参照。运动记录与诊断材料留存在本机，以上步骤不依赖云端 GPU。
+
+### T2 带重复观测标签的二维实测轮廓
+
+```bash
+source /opt/ros/humble/setup.bash
+python3 stage3/t2_planar_sonar_map.py \
+  evidence/phase2/stage2-acceptance-20261208/T2_svin2_19 \
+  evidence/phase3/T2_svin2_acoustic_replay_01 \
+  evidence/phase3/T2_svin2_planar_map_NEW
+```
+
+按已通过质量检查的声学包恢复逐束去畸变几何，只用原戳水平 `x/y/yaw` 和同一有效回馈分段的两锚点定位置。T2 为 8 Hz 双目，最多接受 140 ms 括窗，不跨失效、不外推。更晚但无法准入的整对扫描保存在单独的局部视图。没有使用真值或读取水压来造高度，也不输出空闲区。
+
+`measured_xy.csv` 中 `supporting_packets` 是同段互为最近点且局部法向相容的**不重叠声学包**数，包含该点自己的包。同一包的两次扫过不算两张独立票。默认 15 cm，在 `--repeat-distance-m .10` 的同源对照中仍得到几乎相同的重复结构。点位的 `pose_only_sigma_m` 只传播锚点水平位姿的协方差，不含声学拟合的不确定性，也不是绝对精度或占据概率。源 SVIn2 已用了声学约束，留出的角度格只检验局部拟合外的重复观测，不能把结果当作独立定位测量。空白保持未知，地图继续离线审查，不接 Nav2。
