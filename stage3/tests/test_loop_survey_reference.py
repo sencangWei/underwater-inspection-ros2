@@ -1,0 +1,39 @@
+from pathlib import Path
+import sys
+import xml.etree.ElementTree as ET
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from loop_survey_reference import KNOTS, TASK_SECONDS, add_crate_texture, reference, within_corridor
+
+
+def test_box_circuit_leaves_and_returns_to_same_view_within_corridor():
+    anchor = np.array([.2, -.3, 2.5, .4])
+    entry = reference(anchor, 8.)
+    tip = reference(anchor, 21.)
+    assert np.linalg.norm(tip[:2] - entry[:2]) > .9
+    np.testing.assert_allclose(reference(anchor, TASK_SECONDS), entry)
+    for t in np.linspace(0., TASK_SECONDS, 121):
+        pose = reference(anchor, t)
+        assert within_corridor(anchor, pose)
+        assert pose[2] == anchor[2]
+
+
+def test_corridor_rejects_motion_toward_box_beyond_route():
+    anchor = np.array([0., 0., 2.5, 0.])
+    assert within_corridor(anchor, reference(anchor, KNOTS[4, 0]))
+    assert not within_corridor(anchor, np.array([1.5, -2.02, 2.5, 0.]))
+
+
+def test_texture_control_changes_only_crate_look(tmp_path):
+    scene = tmp_path/'world.scn'
+    scene.write_text("<scenario><looks><look name='crate_brown' rgb='1 1 1' roughness='0.85'/>"
+                     "</looks><static name='storage_crate'><dimensions xyz='1 1 4'/></static></scenario>")
+    original = ET.tostring(ET.parse(scene).getroot())
+    add_crate_texture(scene, tmp_path)
+    altered = ET.parse(scene).getroot()
+    target = altered.find('./looks/look').attrib.pop('texture')
+    assert Path(target).is_file()
+    assert ET.tostring(altered) == original

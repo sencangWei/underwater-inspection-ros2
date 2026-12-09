@@ -87,3 +87,27 @@ python3 stage3/audit_b0_feedback_timing.py evidence/phase3/B0_svin2_live_rtabmap
 ```
 
 分析器使用录包端收到的 `/clock` 把采样戳对到墙钟，再按原戳比较双目、估计和反馈的到达时刻。结果是端到端到达延迟，不能当作单独 GPU 执行时间。未改估计器、看门狗和控制链路。未使用真值作为定位或建图输入。
+
+### B0 箱角重访与 T2 声学覆盖
+
+`--route crate-revisit` 选开约 40 秒的箱角重访路线，复用原有飞控、时钟与接触保护，不改变默认路线。使用全新的试次号。普通箱面实跑到达原结构附近，但没有通过有效回环。仅作为正对照，`--crate-texture-control` 在隔离的场景副本中给箱面加固定纹理，不改地形、碰撞、颗粒、相机或算法门槛。该对照在返回时形成了非相邻的空间近邻闭合约束，不等于纯外观全局重定位。
+
+```bash
+python3 stage3/run_b0_live_rtabmap.py --domain 232 --sequence 3 \
+  --route crate-revisit --map-update-profile linear-half-2hz --trace-graphics
+python3 stage3/audit_b0_loop_closure.py evidence/phase3/B0_svin2_live_loop_03
+```
+
+T2 #19 录包用原速重放逐束声呐、IMU、水压和源时钟，不发布相机、真值或控制量。实测任务内 7 条声学水平相对位移，其中 2 个扫描窗没有通过门控的视觉更新。逐束去畸变能展示这些时窗里重叠的二维结构，但不是全局三维地图。压力仍是独立深度，T2 水平位姿不能输入要求完整姿态的三维建图。不可据此启用 Nav2 或把 T2 的结果外推到更重浑浊。
+
+```bash
+source /opt/ros/humble/setup.bash
+capture=evidence/phase2/stage2-acceptance-20261208/T2_svin2_19
+result=evidence/phase3/T2_svin2_acoustic_replay_NEW
+ROS_LOCALHOST_ONLY=1 ROS_DOMAIN_ID=225 python3 stage2/run_ping360_frontend.py \
+  "$capture" "$result" --sector -32 16 --condition-on-sim-rotation
+python3 evidence/phase2/stage2-t2-repair-20261209/score_acoustic_coverage.py \
+  "$capture" "$result/coverage.json" "$result"
+```
+
+后一命令是独立评测，才读取仿真真值参照。运动记录与诊断材料留存在本机，以上步骤不依赖云端 GPU。
