@@ -14,7 +14,7 @@ import cv2
 import numpy as np
 from scipy.ndimage import label
 
-from guarded_stereo_rays import DEPTH_LIMIT_M, STEP_M, RayGrid, free_depth
+from guarded_stereo_rays import DEPTH_LIMIT_M, STEP_M, RayGrid, free_depth, reserve_voxel_end
 from local_mapping_odom import FLIP, ODOM
 from reconstruct_stereo_surface import (
     PATCH_STEP_PX, cloud_xyz, eligible_pair, read_poses, read_views, view_support,
@@ -31,6 +31,10 @@ from volume_planner import CertifiedSpace, Volume
 NAMES = ('lr_raw', 'multiview_margin', 'guarded_multiview', 'hits_only')
 CLEARANCE_M = .55
 MARGIN_M = .15
+EMPTY_REFERENCE = {
+    'pillar_gap': ((-.40,-2.,1.40),(.35,4.,3.50)),
+    'above_pillar': ((-3.50,-2.,-.30),(3.40,4.8,.45)),
+}
 
 
 def prior_support(xyz, u, v, frame, earlier, fb):
@@ -56,7 +60,7 @@ def geometry(frames):
     return rays
 
 
-def fusion(frames, baseline):
+def fusion(frames, baseline, native=None, *, voxel_end_reserve=False):
     samples = geometry(frames)
     points = np.concatenate([s[-1] for s in samples] + [np.stack([f.center for f in frames])])
     lo,hi = points.min(axis=0), points.max(axis=0)
@@ -75,10 +79,18 @@ def fusion(frames, baseline):
             veto = grid.guard if j==2 else None
             allowed, keys = grid.prefixes(view.center,directions,limits,veto)
             hits = allowed & (confirmed if j else np.ones(len(z),dtype=bool))
+            admitted_depth = np.where(allowed,limits,0.)
+            if j==2 and voxel_end_reserve:
+                # Apply after the full conflict decision. Shorter clearing
+                # does not restore a previously rejected occupied endpoint.
+                admitted_depth = reserve_voxel_end(admitted_depth,directions,grid.step)
+                _,keys = grid.prefixes(view.center,directions,admitted_depth)
             grid.add_free(keys,i,centers,ticks,repeated=j==2)
             grid.add_hits(xyz[hits])
+            if j==2 and native is not None:
+                native.capture(view.tick,grid,last=i==len(frames)-1)
             all_hits.append(hits)
-            all_depths.append(np.where(allowed,limits,0.))
+            all_depths.append(admitted_depth)
             clouds[name].append(np.c_[xyz[hits],view.rgb[v[hits],u[hits]]])
         all_hits.append(all_hits[-1])
         all_depths.append(np.zeros_like(z))
@@ -145,9 +157,13 @@ def planning_volume(grid, *, guarded=False, hits_only=False):
     return Volume(cells[:,::-1,::-1],[grid.origin[0],-edge[1],-edge[2]],grid.step,'local_ned')
 
 
-def free_centers_odom(volume):
-    indices = np.column_stack(np.where(volume.voxels==0))
+def cell_centers_odom(volume, state):
+    indices = np.column_stack(np.where(volume.voxels==state))
     return FLIP.apply(volume.origin+(indices+.5)*volume.step)
+
+
+def free_centers_odom(volume):
+    return cell_centers_odom(volume,0)
 
 
 def inspect(raw, source, poses, frames, volumes, clouds, logs):
@@ -205,12 +221,16 @@ def inspect(raw, source, poses, frames, volumes, clouds, logs):
                               tuple(FLIP.apply(poses[frames[-1].tick][0])))
         xyzrgb = clouds[name]
         points = world(xyzrgb[:,:3])
+        occupied = world(cell_centers_odom(volume,1))
+        empty_occupied = {k:int(((occupied>=lo)&(occupied<=hi)).all(axis=1).sum())
+                          for k,(lo,hi) in EMPTY_REFERENCE.items()}
         # Compare range of measured patches, not number of duplicate ray endpoints.
         if len(points):
             _, k = np.unique(np.floor(points/.06).astype(np.int64),axis=0,return_index=True)
             points = points[k]
         report[name] = dict(rays=dict(metrics[name]),fixed_reference_ray_denominator=opportunity,
                             occupied=int((volume.voxels==1).sum()),free=len(xyz),
+                            occupied_centers_in_reference_empty_regions=empty_occupied,
                             unknown=int((volume.voxels==-1).sum()),
                             false_free_centers_inside_target=int((penetration>0.).sum()),false_free_by_target=by_target,
                             false_free_centers_deeper_than_voxel_half_diagonal=int((penetration>volume.step*np.sqrt(3.)/2).sum()),
@@ -227,6 +247,12 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('source', type=Path)
     ap.add_argument('out', type=Path)
+    ap.add_argument('--orientation-gate',action='store_true',
+                    help='experimental prespatial stereo texture gate (.65), not SVIn2 feature filtering')
+    ap.add_argument('--native-octomap',action='store_true',
+                    help='record isolated native ColorOcTree snapshots after guarded updates')
+    ap.add_argument('--voxel-end-reserve',action='store_true',
+                    help='reserve a half voxel diagonal in the guarded free ray prefix')
     a = ap.parse_args()
     source,out = a.source.resolve(),a.out.resolve()
     provenance = json.loads((source/'summary.json').read_text())
@@ -247,15 +273,22 @@ def main():
         cv2.setNumThreads(2)
         t = perf_counter()
         counts = Counter()
+        orientation_min = .65 if a.orientation_gate else 0.
         with sqlite3.connect(raw.as_uri()+'?mode=ro',uri=True) as db:
             poses = read_poses(db)
-            frames,baseline = read_views(db,poses,source/'config_snapshot/robot.scn',counts)
+            frames,baseline = read_views(db,poses,source/'config_snapshot/robot.scn',counts,
+                                         orientation_min=orientation_min)
         read_s = perf_counter()-t
         if len(frames)<3:
             raise ValueError('expected three or more time-matched stereo views from B0')
         print(f'read {len(frames)} stereo views in {read_s:.2f} s',flush=True)
         t = perf_counter()
-        grids,logs,clouds = fusion(frames,baseline)
+        native = None
+        if a.native_octomap:
+            from guarded_native_series import NativeSeries
+            native = NativeSeries(out/'native_octomap')
+        grids,logs,clouds = fusion(frames,baseline,native,voxel_end_reserve=a.voxel_end_reserve)
+        native_summary = native.finish() if native is not None else None
         volumes = []
         for i,(name,g) in enumerate(zip(NAMES,(*grids,grids[-1]))):
             volume = planning_volume(g,guarded=i>=2,hits_only=i==3)
@@ -271,11 +304,14 @@ def main():
         result, pose_delta = inspect(raw,source,poses,frames,volumes,clouds,logs)
         report = dict(source=str(source),views=len(frames),feedback='svin2',scope='offline shadow; no controller',
                       parameters=dict(optical_depth_limit_m=DEPTH_LIMIT_M, voxel_m=STEP_M,
-                                      clearance_m=CLEARANCE_M, reference_optical_depth_margin_m=MARGIN_M),
+                                      clearance_m=CLEARANCE_M, reference_optical_depth_margin_m=MARGIN_M,
+                                      orientation_min=orientation_min,
+                                      free_endpoint_voxel_reserve_m=np.sqrt(3.)*STEP_M/2 if a.voxel_end_reserve else 0.),
                       truth_role='post-fusion evaluation only: first ray-hit at each truth sensor pose; first-frame gauge for map',
                       truth_scope='finite core cylinders and axis-aligned crate only; no seafloor, panel or whole-scene safety claim',
                       timing_s=dict(read_and_stereo=read_s,fusion_and_save=fusion_s,reference_scoring=perf_counter()-t),
-                      counts=dict(counts),gauged_camera_error=pose_delta,profiles=result)
+                      counts=dict(counts),gauged_camera_error=pose_delta,profiles=result,
+                      native_octomap=None if native_summary is None else 'native_octomap/summary.json')
         (out/'summary.json').write_text(json.dumps(report,indent=2,allow_nan=False)+'\n')
         print(json.dumps({k:v['rays'] for k,v in result.items()},indent=2))
     except Exception:

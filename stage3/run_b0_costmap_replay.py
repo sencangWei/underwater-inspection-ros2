@@ -21,6 +21,10 @@ COSTMAP = '/global_costmap/costmap_raw'
 TOPICS = ('/clock', MAP, TF)
 FRAME = 'stage3_map'
 ALLOWED_TF = {('stage3_map', 'stage3_odom'), ('stage3_odom', 'stage3_base_link')}
+SHADOW_MAP = '/stage3/shadow/octomap_grid'
+SHADOW_TF = '/stage3/shadow/tf'
+SHADOW_FRAME = 'stage3_odom'
+SHADOW_EDGES = {('stage3_odom','stage3_base_link')}
 PARAMS = Path(__file__).with_name('b0_costmap_replay.yaml')
 
 
@@ -28,11 +32,11 @@ def ns(stamp):
     return stamp.sec * 1_000_000_000 + stamp.nanosec
 
 
-def snapshot(msg, costmap=False):
+def snapshot(msg, costmap=False, *, frame=FRAME):
     geom = msg.metadata if costmap else msg.info
     w, h = (geom.size_x, geom.size_y) if costmap else (geom.width, geom.height)
-    if msg.header.frame_id != FRAME or w*h == 0 or not math.isclose(geom.resolution, .1, abs_tol=1e-6):
-        raise ValueError('expected a nonempty stage3_map grid at 0.1 m')
+    if msg.header.frame_id != frame or w*h == 0 or not math.isclose(geom.resolution, .1, abs_tol=1e-6):
+        raise ValueError(f'expected a nonempty {frame} grid at 0.1 m')
     p, q = geom.origin.position, geom.origin.orientation
     if any(abs(x) > 1e-8 for x in (q.x, q.y, q.z, q.w-1.)):
         raise ValueError('non-axis-aligned grid cannot be evaluated by this replay')
@@ -43,10 +47,12 @@ def snapshot(msg, costmap=False):
     for i, value in enumerate(values):
         if value == (255 if costmap else -1):
             continue
-        ix = round((p.x+geom.resolution*(i%w+.5))/.1)
-        iy = round((p.y+geom.resolution*(i//w+.5))/.1)
+        # Use the world centre, quantized well below a cell. Rounding to
+        # whole cells aliases neighbours when centres are at half-cell offsets.
+        ix = round((p.x+geom.resolution*(i%w+.5))*1_000_000)
+        iy = round((p.y+geom.resolution*(i//w+.5))*1_000_000)
         observed[ix, iy] = value
-    detail = dict(frame=FRAME, shape=[w,h], origin=[p.x,p.y], resolution=geom.resolution,
+    detail = dict(frame=frame, shape=[w,h], origin=[p.x,p.y], resolution=geom.resolution,
                   observed_cells=len(observed), unknown_cells=w*h-len(observed),
                   occupied_cells=sum(v >= (253 if costmap else 100) for v in observed.values()))
     return detail, observed, values
@@ -132,17 +138,21 @@ def window_stats(rows, start, stop, stamp):
     return dict(messages=len(chosen), content_changes=count, content_hz=count/((stop-start)/1e9))
 
 
-def planner_config(algorithm):
+def planner_config(algorithm, *, guarded_shadow=False):
     config = yaml.safe_load(PARAMS.read_text())
     if algorithm == 'smac2d':
         config['planner_server']['ros__parameters']['GridBased'] = {
             'plugin':'nav2_smac_planner/SmacPlanner2D','tolerance':0.,'allow_unknown':False,
             'downsample_costmap':False,'smoother':{'max_iterations':0},
         }
+    if guarded_shadow:
+        costmap = config['global_costmap']['global_costmap']['ros__parameters']
+        costmap['global_frame'] = SHADOW_FRAME
+        costmap['octomap_projection']['map_topic'] = SHADOW_MAP
     return config
 
 
-def source_contract(source):
+def source_contract(source, *, guarded_shadow=False):
     from rclpy.serialization import deserialize_message
     from tf2_msgs.msg import TFMessage
 
@@ -150,18 +160,24 @@ def source_contract(source):
     metadata = yaml.safe_load((bag/'metadata.yaml').read_text())['rosbag2_bagfile_information']
     topics = {r['topic_metadata']['name']:r['message_count'] for r in metadata['topics_with_message_count']}
     manifest = json.loads((source/'run_metadata.json').read_text())
+    tf_topic = SHADOW_TF if guarded_shadow else TF
+    topics_to_require = ('/clock',SHADOW_MAP,SHADOW_TF) if guarded_shadow else TOPICS
     if (not manifest.get('completed') or not Path(manifest.get('source','')).name.startswith('B0_svin2_')
-            or not all(topics.get(t,0) for t in TOPICS)):
+            or not all(topics.get(t,0) for t in topics_to_require)):
         raise ValueError('requires a complete B0 derived replay with the stage3 TF namespace')
+    if guarded_shadow and (not manifest.get('guarded_shadow') or manifest.get('frame')!=SHADOW_FRAME
+                           or manifest.get('map_topic')!=SHADOW_MAP or manifest.get('tf_topic')!=SHADOW_TF
+                           or set(topics)!=set(topics_to_require)):
+        raise ValueError('expected an isolated guarded local-odom projection')
     seen = set()
     for name in metadata['relative_file_paths']:
         db_path = bag/name
         with sqlite3.connect(db_path.resolve().as_uri()+'?mode=ro',uri=True) as db:
             for (binary,) in db.execute('SELECT data FROM messages JOIN topics ON messages.topic_id = topics.id '
-                                        'WHERE topics.name = ?', (TF,)):
+                                        'WHERE topics.name = ?', (tf_topic,)):
                 msg = deserialize_message(binary,TFMessage)
                 seen.update((t.header.frame_id,t.child_frame_id) for t in msg.transforms)
-    if seen != ALLOWED_TF:
+    if seen != (SHADOW_EDGES if guarded_shadow else ALLOWED_TF):
         raise ValueError(f'unexpected estimate TF graph {seen}')
     events = [json.loads(row) for row in (source/'pilot.jsonl').read_text().splitlines()]
     names = ('task_started','task_finished')
@@ -184,10 +200,13 @@ def replay(args):
     from rclpy.action import ActionClient
     from rclpy.qos import DurabilityPolicy, QoSProfile, qos_profile_sensor_data
 
-    bag,task = source_contract(args.source)
+    shadow = getattr(args,'guarded_shadow',False)
+    map_topic, tf_topic, frame = (SHADOW_MAP,SHADOW_TF,SHADOW_FRAME) if shadow else (MAP,TF,FRAME)
+    play_topics = ('/clock',map_topic,tf_topic)
+    bag,task = source_contract(args.source,guarded_shadow=shadow)
     out = args.output
     out.mkdir()
-    (out/PARAMS.name).write_text(yaml.safe_dump(planner_config(args.planner)))
+    (out/PARAMS.name).write_text(yaml.safe_dump(planner_config(args.planner,guarded_shadow=shadow)))
     shutil.copyfile(bag/'metadata.yaml',out/'source_metadata.yaml')
     os.environ.update(ROS_DOMAIN_ID=str(args.domain),ROS_LOCALHOST_ONLY='1',ROS_LOG_DIR=str(out/'roslogs'))
     for key in ('ROS_DISCOVERY_SERVER','FASTRTPS_DEFAULT_PROFILES_FILE','FASTDDS_DEFAULT_PROFILES_FILE'):
@@ -203,10 +222,11 @@ def replay(args):
         raise RuntimeError('expected a clean localhost ROS domain')
     planner = ['ros2','run','nav2_planner','planner_server','--ros-args','--params-file',str(out/PARAMS.name)]
     player = ['ros2','bag','play',str(bag),'--rate','1.0','--disable-keyboard-controls',
-              '--topics',*TOPICS,'--remap',f'{TF}:=/tf']
+              '--topics',*play_topics,'--remap',f'{tf_topic}:=/tf']
     report = dict(source=str(args.source),domain=args.domain,feedback_source='svin2',
                   truth_role='excluded from playback and all map/planner inputs',
-                  actuator_authority=False, playback_topics=list(TOPICS), task_ns=task, planner=args.planner,
+                  actuator_authority=False, playback_topics=list(play_topics), task_ns=task, planner=args.planner,
+                  guarded_shadow=shadow,frame_id=frame,
                   commands={'planner':planner,'player':player}, input_grid=[], costmap_grid=[])
     last = {}
     clock = 0
@@ -218,7 +238,7 @@ def replay(args):
 
     def grid(key,msg):
         nonlocal terrain
-        detail,observed,values = snapshot(msg,key=='costmap_grid')
+        detail,observed,values = snapshot(msg,key=='costmap_grid',frame=frame)
         changed = key not in last or last[key] != observed
         report[key].append(dict(source_ns=ns(msg.header.stamp), replay_clock_ns=clock,
                                 content_changed=changed,**detail))
@@ -228,7 +248,7 @@ def replay(args):
 
     latched = QoSProfile(depth=10,durability=DurabilityPolicy.TRANSIENT_LOCAL)
     node.create_subscription(Clock,'/clock',on_clock,qos_profile_sensor_data)
-    node.create_subscription(OccupancyGrid,MAP,lambda msg:grid('input_grid',msg),latched)
+    node.create_subscription(OccupancyGrid,map_topic,lambda msg:grid('input_grid',msg),latched)
     node.create_subscription(Costmap,COSTMAP,lambda msg:grid('costmap_grid',msg),latched)
 
     def wait(future, seconds):
@@ -259,7 +279,7 @@ def replay(args):
             transition(Transition.TRANSITION_CONFIGURE)
             launch('player',player)
             transition(Transition.TRANSITION_ACTIVATE)
-            deadline = time.monotonic()+65.
+            deadline = time.monotonic()+(max(65.,(task[1]-task[0])/1e9+35.) if shadow else 65.)
             request = None
             client = ActionClient(node,ComputePathToPose,'/compute_path_to_pose')
             while processes['player'].poll() is None:
@@ -273,7 +293,7 @@ def replay(args):
 
                 def pose(point):
                     result = PoseStamped()
-                    result.header.frame_id = FRAME
+                    result.header.frame_id = frame
                     result.pose.position.x,result.pose.position.y = point
                     result.pose.orientation.w = 1.
                     return result
@@ -293,7 +313,7 @@ def replay(args):
                 contacts = path_contacts(detail,values,points)
                 before_contacts = path_contacts(*request_grid,points)
                 clear = bool(result and result.status == GoalStatus.STATUS_SUCCEEDED
-                             and path.header.frame_id == FRAME and points
+                             and path.header.frame_id == frame and points
                              and not (contacts['count'] or before_contacts['count']))
                 report['plan'] = dict(start=probe_start,goal=probe_goal,action_accepted=request.accepted,
                     kind='known_free_generic_wiring' if args.observed_positive_probe else 'fixed_probe',
@@ -345,6 +365,8 @@ def main():
                     help='labelled extra wiring test with endpoints selected inside the observed costmap')
     ap.add_argument('--planner',choices=('navfn','smac2d'),default='navfn',
                     help='isolated planner comparison using the same observed costmap and unknown-space rule')
+    ap.add_argument('--guarded-shadow',action='store_true',
+                    help='display-only guarded projection in stage3_odom, never a flight map')
     args = ap.parse_args()
     if not 1 <= args.domain <= 232 or args.domain == 73:
         ap.error('use an unused domain distinct from the simulation domain')

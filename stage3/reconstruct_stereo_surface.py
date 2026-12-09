@@ -113,24 +113,34 @@ def left_right_gate(left, right, texture_left, texture_right, max_diff=WITHIN_EY
             & texture_left & texture_right[yy,opposite])
 
 
-def x_texture(gray):
+def x_texture(gray, orientation_min=0.):
     # Match quality along the epipolar search direction, not brightness.
     slope = cv2.Sobel(gray,cv2.CV_32F,1,0,ksize=3,scale=1/8)
     gradient_rms2 = cv2.boxFilter(slope*slope,-1,(7,7))
-    return gradient_rms2 >= 1.4**2
+    textured = gradient_rms2 >= 1.4**2
+    if orientation_min:
+        down = cv2.Sobel(gray,cv2.CV_32F,0,1,ksize=3,scale=1/8)
+        yy = cv2.boxFilter(down*down,-1,(7,7))
+        xy = cv2.boxFilter(slope*down,-1,(7,7))
+        # Structure tensor direction coherence. Compact speckle can have
+        # horizontal gradient energy but no stable direction in the patch.
+        trace = gradient_rms2+yy
+        direction = (gradient_rms2-yy)**2+4*xy**2
+        textured &= direction >= (orientation_min*trace)**2
+    return textured
 
 
-def stereo_depth(left, right, fb, matcher):
+def stereo_depth(left, right, fb, matcher, *, orientation_min=0.):
     gl, gr = (cv2.cvtColor(m,cv2.COLOR_RGB2GRAY) for m in (left,right))
     dl = matcher.compute(gl,gr).astype(np.float32)/16.
     dr = matcher.compute(cv2.flip(gr,1),cv2.flip(gl,1)).astype(np.float32)[:,::-1]/16.
     z = np.divide(fb,dl,out=np.zeros_like(dl),where=dl>0)
     zkeep = (z >= DEPTH_RANGE_M[0]) & (z <= DEPTH_RANGE_M[1])
-    keep = zkeep & left_right_gate(dl,dr,x_texture(gl),x_texture(gr))
+    keep = zkeep & left_right_gate(dl,dr,x_texture(gl,orientation_min),x_texture(gr,orientation_min))
     return np.where(keep,z,0.), int(np.count_nonzero(zkeep)), int(np.count_nonzero(keep))
 
 
-def read_views(db, poses, scene, counts, *, dense=False):
+def read_views(db, poses, scene, counts, *, dense=False, orientation_min=0.):
     mounts, baseline = read_stereo_rig(scene)
     keys = select_keys(poses,dense=dense)
     counts['admitted_odometry'] = len(poses)
@@ -164,7 +174,7 @@ def read_views(db, poses, scene, counts, *, dense=False):
         fb = k[0] * baseline
         if not frames or k!=frames[-1].k:
             matcher=stereo_matcher(fb)
-        depth, raw, checked=stereo_depth(left,right,fb,matcher)
+        depth, raw, checked=stereo_depth(left,right,fb,matcher,orientation_min=orientation_min)
         counts['sgbm_points_in_range'] += raw
         counts['lr_texture_points'] += checked
         p,q,epoch=poses[tick]

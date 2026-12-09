@@ -25,9 +25,18 @@ def test_grid_size_expansion_in_unknown_does_not_count_as_new_content():
     expanded = grid([0,100,-1,-1,-1,-1],width=3,height=2)
     _,original,_ = snapshot(first)
     detail,later,_ = snapshot(expanded)
-    assert original == later == {(0,0):0,(1,0):100}
+    assert original == later == {(0,0):0,(100_000,0):100}
     assert detail['unknown_cells'] == 4
     assert detail['occupied_cells'] == 1
+
+
+def test_half_cell_world_centres_do_not_alias_in_update_counts():
+    first = grid([0,100,0,-1,-1,-1],width=3,height=2,origin_x=0.)
+    detail, before, _ = snapshot(first)
+    _, after, _ = snapshot(grid([0,0,0,-1,-1,-1],width=3,height=2,origin_x=0.))
+    assert len(before) == detail['observed_cells'] == 3
+    assert detail['occupied_cells'] == 1
+    assert before != after
 
 
 def test_invalid_geometry_or_frame_is_rejected():

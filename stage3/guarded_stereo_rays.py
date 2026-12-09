@@ -17,6 +17,12 @@ def free_depth(z, fb):
     return np.maximum(0., z - .12 - .5 * z*z / fb)
 
 
+def reserve_voxel_end(optical_depth, directions, step=STEP_M):
+    """Reserve a half voxel diagonal in metric distance at the free ray end."""
+    ray_scale = np.linalg.norm(directions,axis=1)
+    return np.maximum(0.,optical_depth - np.sqrt(3.)*step/(2.*ray_scale))
+
+
 def independently_repeated(center, tick, old_centers, old_ticks):
     return ((tick - old_ticks >= MIN_VIEW_TIME_NS)
             & (np.linalg.norm(center - old_centers, axis=-1) >= MIN_VIEW_SHIFT_M))

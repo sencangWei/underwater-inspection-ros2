@@ -281,3 +281,23 @@ python3 stage3/filter_stereo_display_cloud.py \
 ```
 
 输入是 6 cm 合并的局部彩色点云，不是 RTAB-Map 原生体素。可选输出 `radius_control.npz` 与 `protected_surface.npz`。后者在半径邻域筛选之外保留原互证面片周边的测量点，不移动、不补点、只保留原有未受影响的三角面。用于同一 7 m 的近距柱体展示，不替换原始量测或生成可通行地图。在稀疏远距柱面上有明显损失，因此不全局启用。
+
+### B0 量测守门到原生 OctoMap 与定深规划旁路
+
+可选的 `--orientation-gate` 在双目生成深度时排除局部梯度方向分散的候选，保留现有左右一致性、纹理、多视角和占据冲突检查。`--voxel-end-reserve` 只在通过原冲突检查后缩短自由前缀，不恢复已拒绝的命中。两项默认关闭。`--native-octomap` 以原戳在 `stage3_odom` 写出并读回验证 ColorOcTree，只写明确空闲或占据的体素，不给未知格填值，也不重新投射自由射线。
+
+```bash
+source /opt/ros/humble/setup.bash
+python3 stage3/run_b0_guarded_stereo_rays.py \
+  evidence/phase3/B0_svin2_side_pillar_survey_01 evidence/phase3/B0_guarded_native_NEW \
+  --orientation-gate --voxel-end-reserve --native-octomap
+python3 stage3/project_guarded_native_b0.py \
+  evidence/phase3/B0_guarded_native_NEW/native_octomap \
+  evidence/phase3/B0_svin2_side_pillar_survey_01 evidence/phase3/B0_guarded_projection_NEW \
+  --depth-m 2.5 --half-width-m 0.55
+python3 stage3/run_b0_costmap_replay.py \
+  evidence/phase3/B0_guarded_projection_NEW evidence/phase3/B0_guarded_nav2_NEW \
+  --domain 216 --guarded-shadow --start 0 0 --goal 3.65 -2.55 --planner smac2d
+```
+
+建树及解码需已准备好的 Humble OctoMap 运行时和 C++ 编译器，Nav2 回放另需原生 `planner_server` 和 SmacPlanner2D。固定深度投影中，一列有任何占据就记作占据，整列均明确空闲才记作空闲。未探到的区域仍未知。旁路仅供 B0 静态地图接口及拒绝行为验证，不切换实时建图输入，不给控制器发送路径，也不证明三维上绕或下绕已通过。
