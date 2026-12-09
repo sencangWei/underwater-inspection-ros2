@@ -11,6 +11,7 @@ from types import ModuleType
 
 from contour_survey_reference import CONTACTS, PHASE2, ROOT
 from contour_multiview_reference import TASK_SECONDS
+from pipe_functional_bay import BAY_CONTACT, BAY_SECONDS, install_bay
 from run_b0_contour_survey import PROFILE, SOURCE
 from side_pillar_survey_reference import TASK_SECONDS as SIDE_PILLAR_SECONDS
 from pipe_survey_reference import (
@@ -38,6 +39,10 @@ def main():
     pipe_route.add_argument('--pipe-timing', action='store_true', help='trace the short, fixed early-dive prefix without crossing')
     pipe_route.add_argument('--pipe-stations', action='store_true', help='short forward-facing survey holds before the pipe')
     pipe_route.add_argument('--pipe-floor-look', action='store_true', help='short stations with an isolated downward stereo mount')
+    pipe_route.add_argument('--pipe-functional-bay', action='store_true', help='separate B0 textured fixture with ordinary stereo sensor input')
+    ap.add_argument('--pipe-bay-floor-look', action='store_true', help='aim both bay cameras down together')
+    ap.add_argument('--pipe-bay-live-map', action='store_true', help='record native RTAB 3D maps during the bay survey')
+    ap.add_argument('--pipe-bay-live-query', action='store_true', help='also run the read-only three-dimensional query during capture')
     ap.add_argument('--pipe-display-hz', type=int, choices=(5,20), help='change only diagnostic spectator presentation rate')
     ap.add_argument('--pipe-stereo-readback', choices=('async','sync'),
                     help='compare stereo buffer readback only, with native RGBA retained')
@@ -48,9 +53,15 @@ def main():
     if not 1 <= args.sequence <= 99:
         ap.error('sequence must be positive')
     pipe_diagnostic = (args.pipe_early or args.pipe_revisit or args.pipe_oblique or
-                       args.pipe_timing or args.pipe_stations or args.pipe_floor_look)
+                       args.pipe_timing or args.pipe_stations or args.pipe_floor_look or args.pipe_functional_bay)
     if pipe_diagnostic and not args.cross_pipe:
         ap.error('pipe route options require --cross-pipe')
+    if args.pipe_bay_floor_look and not args.pipe_functional_bay:
+        ap.error('--pipe-bay-floor-look requires --pipe-functional-bay')
+    if args.pipe_bay_live_map and not args.pipe_functional_bay:
+        ap.error('--pipe-bay-live-map requires --pipe-functional-bay')
+    if args.pipe_bay_live_query and not args.pipe_bay_live_map:
+        ap.error('--pipe-bay-live-query requires --pipe-bay-live-map')
     if args.pipe_full_qr_build and not pipe_diagnostic:
         ap.error('--pipe-full-qr-build is limited to the experimental cross-pipe routes')
     if (args.pipe_display_hz is not None or args.pipe_stereo_readback is not None) and not args.pipe_timing:
@@ -81,6 +92,11 @@ def main():
     if args.pipe_floor_look:
         task_s = STATION_SECONDS
         route = 'cross-pipe: short floor-directed stereo station diagnostic'
+    if args.pipe_functional_bay:
+        task_s = BAY_SECONDS
+        route = 'cross-pipe: isolated textured functional bay, no known-map input'
+        if args.pipe_bay_floor_look:
+            route += ', down-looking calibrated stereo'
     graphics_env = {}
     if args.pipe_timing:
         task_s = TIMING_SECONDS
@@ -123,19 +139,48 @@ def main():
         runner.__dict__['STAGE3_NATIVE_LIB_BUILD'] = runner.NATIVE.parents[3]/'build'
         runner.NATIVE = candidate
     spawn_original, config_original = runner.spawn, runner.config_snapshot
+    if args.pipe_bay_live_map:
+        import yaml
+        from run_b0_live_rtabmap import DERIVED, RUNTIME, mapping_jobs, runtime_environment
+        from run_b0_rtab_rate_replay import OCTOMAP_3D_TOPIC, config_for
+        if not (RUNTIME/'opt/ros/humble/lib/rtabmap_slam/rtabmap').is_file():
+            ap.error('the archived RTAB-Map runtime is unavailable')
+
+    def live_jobs(result, conf):
+        jobs = mapping_jobs(result,conf)
+        if args.pipe_bay_live_query:
+            jobs['pipe_3d_query'] = [sys.executable, str(HERE/'probe_live_bay_3d.py'),
+                                     '--pilot', str(result/'pilot.jsonl'),
+                                     '--output', str(result/'live_3d_queries.jsonl'),
+                                     '--task-seconds', str(BAY_SECONDS),
+                                     '--ros-args','-p','use_sim_time:=true']
+        return jobs
 
     def config_snapshot(result, options):
         scene, assets, conf = config_original(result, options)
         if args.cross_pipe:
             install_fixture(scene)
-        if args.pipe_floor_look:
+        if args.pipe_floor_look or args.pipe_bay_floor_look:
             install_floor_look_rig(conf/'robot.scn',conf/'svin2-application.yaml')
+        if args.pipe_functional_bay:
+            install_bay(scene)
+        if args.pipe_bay_live_map:
+            (conf/'rtabmap.yaml').write_text(yaml.safe_dump(config_for('linear-half-2hz',octomap_raytrace=True)))
+            (result/'stage3_observer').mkdir()
+            (conf/'rtabmap_commands.json').write_text(json.dumps(live_jobs(result,conf),indent=2)+'\n')
+            (conf/'map_source.txt').write_text('Stonefish live stereo and SVIn2 only; no replay or known-map feed\n')
+            if (RUNTIME.parent/'versions.tsv').is_file():
+                shutil.copy2(RUNTIME.parent/'versions.tsv',conf/'rtabmap_versions.tsv')
         if build:
             shutil.copy2(args.pipe_full_qr_build,conf/'native-build.json')
         if graphics_env:
             (conf/'graphics_env.json').write_text(json.dumps(graphics_env,indent=2)+'\n')
         filenames = {'contour_multiview_reference.py','contour_survey_reference.py',
                      'run_b0_multiview_survey.py',reference.name}
+        if args.pipe_functional_bay:
+            filenames.add('pipe_functional_bay.py')
+        if args.pipe_bay_live_query:
+            filenames.add('probe_live_bay_3d.py')
         for filename in sorted(filenames):
             shutil.copy2(HERE / filename, conf / filename)
         (conf / 'survey-profile.txt').write_text(
@@ -151,13 +196,23 @@ def main():
             cmd[1] = str(reference)
         if label == 'svin2' and build:
             env = {**env,'STAGE2_SQRT_FULL_TARGET_QR':'1'}
+        if args.pipe_bay_live_map:
+            if label == 'bag':
+                env = {**runtime_environment(RUNTIME), **(env or {})}
+            elif label == 'stonefish':
+                for name,command in live_jobs(out,out/'config_snapshot').items():
+                    spawn_original(log,processes,name,command,runtime_environment(RUNTIME))
         if label == 'stonefish' and graphics_env:
             env = {**(env or {}),**graphics_env}
         return spawn_original(log, processes, label, cmd, env)
 
     runner.spawn, runner.config_snapshot = spawn, config_snapshot
     contacts = CONTACTS + ('pipeline',) if args.cross_pipe else CONTACTS
+    if args.pipe_functional_bay:
+        contacts += (BAY_CONTACT,)
     runner.TOPICS += ['/inspection/contact/'+x for x in contacts]
+    if args.pipe_bay_live_map:
+        runner.TOPICS.extend((*DERIVED,OCTOMAP_3D_TOPIC))
     os.environ.update(STAGE3_CONTOUR_SURVEY='1', STAGE3_MULTIVIEW_SURVEY='1')
     if args.side_pillars:
         os.environ['STAGE3_SIDE_PILLAR_SURVEY']='1'
@@ -169,6 +224,7 @@ def main():
         os.environ['STAGE3_CROSS_PIPE_TIMING']='1' if args.pipe_timing else '0'
         os.environ['STAGE3_CROSS_PIPE_STATIONS']='1' if args.pipe_stations else '0'
         os.environ['STAGE3_CROSS_PIPE_FLOOR_LOOK']='1' if args.pipe_floor_look else '0'
+        os.environ['STAGE3_CROSS_PIPE_FUNCTIONAL_BAY']='1' if args.pipe_functional_bay else '0'
     sys.argv = [str(SOURCE), 'B0', 'svin2', str(args.sequence), '--domain', str(args.domain), *PROFILE]
     return runner.main()
 

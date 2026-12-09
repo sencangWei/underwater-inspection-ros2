@@ -334,6 +334,14 @@ python3 stage3/audit_b0_pipe_native.py \
 
 `--pipe-stations` 用 42 s 在管前后退并分深度驻留，借现有主柱作背景。`--pipe-floor-look` 是另一个 42 s 诊断，使用中层驻留和下俯 18° 的隔离双目向海床取证，同步更新录制快照中 SVIn2 的两眼外参。两者都不穿管，不改变默认相机、净空门或时效门，也不把脚本动作当规划结果。先用 `audit_b0_pipe_goal_feasibility.py` 对采集快照的 `world.scn` 检查理想几何对照。原浅层目标保留不变，`audit_b0_pipe_native.py --station-goal` 另查预先声明的右移浅层目标。只有估计地图自身的自由体素可以进入该查询，解析几何只用于独立对照。
 
+`python3 stage3/audit_b0_pipe_ideal_depth.py EXISTING_COMPLETE_SURVEY NEW_EVIDENCE_DIR` 建立同录包深度对照。模拟几何的第一交点按原戳真实相机位姿生成，再按相同的准入估计位姿、像素采样、守门与规划净空放入独立诊断图。真实双目和理想左眼各产一张单次射线图和一张守门图，另对实际采样像素核查双眼第一交点。理想左眼能通过不代表双目或真实闭环通过，未命中保持未知，理想深度不发布任何话题也不送正式建图。
+
+功能湾是独立的正例验证，在同一横管后放置一个相机可直接观测的固定纹理实体。`--pipe-functional-bay --pipe-bay-floor-look --pipe-bay-live-map` 使用双目、估计里程计及实时 RTAB-Map 原生树，额外记录 `/stage3/map/octomap_full`。它不依赖渲染深度或已知地图。两份原速估计图独立筛出的功能湾起终点固定为本地 NED `(0.85,-0.15,3.25)`、`(2.40,1.10,3.25)`，由实录同戳 `map→odom` 转到规划图，不能直接混用坐标。正例要求定深 STOP、三维可通过 0.55 m 且判断所有路线段，再离线对照实际管体。功能湾结果不替代原 B0 场地、浑浊工况和实机验收。
+
+加入 `--pipe-bay-live-query` 时，独立只读探针在任务末段按实际地图源戳、合格估计与 `map→odom` 校验后在线计算同深及三维查询，结果保存到 `live_3d_queries.jsonl`，不发布控制。复核此文件的原生负载摘要与同趟 ROS 录包中的原生地图必须一致。
+
+`pilot_epoch_interlock.guard_pilot` 是隔离回归用的可选包装器。确认局部坐标 epoch 变化后清除旧锚并发零，必须用新任务在新坐标重新锁存。它不改变默认 pilot 或实际飞控/EKF3 行为。
+
 `--cross-pipe --pipe-timing` 复用提前下潜参考的前 25 秒，不经过管轴。可在保持 RGBA、传感器频率和 20 Hz 观察窗口设置不变时，用 `--pipe-stereo-readback async|sync` 分别录制单变量读回对照，再用 `audit_b0_feedback_timing.py` 按原戳拆解双目、原生估计与路由到达延迟。录包统计用于跨进程时延分析，不是 GPU 内部计时。短跑的同步读回尾延迟更差，默认不变。可用 `run_b0_native_timing_replay.py` 回放固定录包，仅用隔离原生探针做内部计时，且不启动 pilot 或回放真值。
 
 边缘化细分用 `build_b0_marginal_latency_probe.py` 生成隔离探针，回放同时传入 `--trace-flag STAGE2_B0_PIPE_LATENCY_TRACE` 和 `--trace-flag STAGE2_B0_MARGINAL_LATENCY_TRACE`，用 `audit_b0_marginal_latency.py` 按量测源戳连接两类日志。对照回放另加 `--record-state`，用 `audit_b0_native_equivalence.py` 在相同原戳上比较时间、状态和质量。快速删除只可在 `build_b0_marginal_fast_removal_candidate.py` 的隔离二进制上通过 `--experiment-flag STAGE2_B0_MARGINAL_FAST_REMOVAL` 启用，复跑原设置衡量回放波动。局部耗时改善不算实时场景通过，也不改变当前源时效或净空要求。

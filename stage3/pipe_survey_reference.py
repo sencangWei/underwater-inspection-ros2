@@ -10,6 +10,7 @@ import numpy as np
 from scipy.spatial.transform import Rotation
 
 import contour_multiview_reference as pilot
+from pipe_functional_bay import BAY_CONTACT, BAY_KNOTS
 
 
 PIPE_CENTER_NED = (-3.55, 0., 2.40)
@@ -169,14 +170,17 @@ def main():
     timing = os.environ.get('STAGE3_CROSS_PIPE_TIMING') == '1'
     stations = os.environ.get('STAGE3_CROSS_PIPE_STATIONS') == '1'
     floor_look = os.environ.get('STAGE3_CROSS_PIPE_FLOOR_LOOK') == '1'
-    if sum((early,revisit,oblique,timing,stations,floor_look))>1:
+    functional_bay = os.environ.get('STAGE3_CROSS_PIPE_FUNCTIONAL_BAY') == '1'
+    if functional_bay:
+        pilot.qualified_pilot.CONTACTS += (BAY_CONTACT,)
+    if sum((early,revisit,oblique,timing,stations,floor_look,functional_bay))>1:
         raise SystemExit('choose a single cross-pipe route')
-    knots = (FLOOR_KNOTS if floor_look else STATION_KNOTS if stations else
+    knots = (BAY_KNOTS if functional_bay else FLOOR_KNOTS if floor_look else STATION_KNOTS if stations else
              OBLIQUE_KNOTS if oblique else REVISIT_KNOTS if revisit else
              EARLY_KNOTS if early or timing else KNOTS)
     pilot.reference = lambda anchor, elapsed: reference(anchor, elapsed, knots)
     pilot.within_corridor = lambda anchor, pose: within_corridor(
-        anchor, pose, upstream=revisit or oblique or stations or floor_look, oblique=oblique)
+        anchor, pose, upstream=revisit or oblique or stations or floor_look or functional_bay, oblique=oblique)
     pilot.TASK_SECONDS = TIMING_SECONDS if timing else float(knots[-1,0])
     return pilot.main()
 
