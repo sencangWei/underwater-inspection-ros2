@@ -41,8 +41,10 @@ PINNED_PREFIX_NS = 3 * old.NS
 class Inputs:
     """Maintain only observed, strictly ordered sensor data and native traversal endpoints."""
 
-    def __init__(self, report, *, revisit_legs=1, boot_ns=0, until_ns=None, sector=(old.LO, old.HI)):
+    def __init__(self, report, *, revisit_legs=1, boot_ns=0, until_ns=None, sector=(old.LO, old.HI),
+                 beam_parser=None):
         self.report = report
+        self.beam_parser = beam_parser or old.native_rows
         self.clock = 0
         self.sonar = []
         if revisit_legs not in (1, 2):
@@ -87,7 +89,7 @@ class Inputs:
         if not self.ordered(old.SONAR, stamp):
             return
         try:
-            row = old.native_rows([msg])[0]
+            row = self.beam_parser([msg])[0]
             self.add_beam(row)
         except ValueError as exc:
             self.sonar.clear()

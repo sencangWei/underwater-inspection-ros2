@@ -21,6 +21,8 @@ from run_t2_sector_capture import TOPIC
 from t2_planar_sonar_map import NS, ROOT, read_topic, source_ns
 from t2_sector_warm_start import damping_retry, retry, transported_seed
 from t2_velocity_modes import profile_solver, axis
+from t2_short_range_beam import short_rows
+from t2_acoustic_readiness import acoustic_readiness
 
 
 # The prior envelope used hypot(.30, .18), which only bounds orthogonal motion.
@@ -66,11 +68,13 @@ def sector_phases(beams, initial, changes):
     return phases
 
 
-def replay_phase(scans, imu, pressure, clocks, bounds, start, end, lever, mount, stream, warm=None):
+def replay_phase(scans, imu, pressure, clocks, bounds, start, end, lever, mount, stream, warm=None,
+                 beam_parser=None):
     """Source-causal benchmark of the existing fitter on one mechanical epoch."""
     Inputs, evaluate, old = stream
     trace = []
-    inp = Inputs(lambda event,**data:trace.append(dict(event=event,**data)), sector=bounds)
+    inp = Inputs(lambda event,**data:trace.append(dict(event=event,**data)), sector=bounds,
+                 beam_parser=beam_parser)
     streams = [(source_ns(m.header.stamp),old.SONAR,m) for m in scans]
     streams.extend((source_ns(m.header.stamp),old.IMU,m) for m in imu)
     streams.extend((source_ns(m.header.stamp),old.PRESSURE,m) for m in pressure)
@@ -177,7 +181,9 @@ def score_capture(capture, out, *, fixture_speed_envelope=False, causal_warm_sta
         # expects the production frame name. No bearing, tick or data changes.
         for m in scans:
             m.header.frame_id = 'bluerov2/msis'
-        beams = old.native_rows(scans)
+        short = settings.get('fixture_short_range_experiment',{}).get('arm') == key
+        beam_parser = partial(short_rows, old) if short else old.native_rows
+        beams = beam_parser(scans)
         phases = sector_phases(beams,bounds,settings.get('staged_sector_changes',[]) if key == 'staged' else [])
         sweeps = [(dict(meta, sector_native_bins=mechanical),rows)
                   for mechanical, phase in phases
@@ -234,7 +240,7 @@ def score_capture(capture, out, *, fixture_speed_envelope=False, causal_warm_sta
                 continue
             messages_in_phase = [by_tick[row['stamp_ns']] for row in phase]
             events, estimates = replay_phase(messages_in_phase,imu,pressure,clocks,mechanical,
-                                             start,end,lever,mount,(Inputs,evaluate_pair,old),warm)
+                                             start,end,lever,mount,(Inputs,evaluate_pair,old),warm,beam_parser)
             trace.extend(dict(row,sector_native_bins=mechanical) for row in events)
             fits.extend(dict(row,sector_native_bins=mechanical) for row in estimates)
         accepted = [f for f in fits if f['status'] == 'accepted']
@@ -282,6 +288,7 @@ def score_capture(capture, out, *, fixture_speed_envelope=False, causal_warm_sta
             warm_start_results=Counter(row['warm_start_status'] for row in fits if 'warm_start_status' in row),
             damping_results=Counter(row['damping_status'] for row in fits if 'damping_status' in row),
             registration_accepted_available_during_task=len(in_task),
+            observer_acoustic_readiness=acoustic_readiness(fits,start,end),
             latest_in_task_anchor_s=(in_task[-1]['moving_ns']-start)/NS if in_task else None,
             latest_in_task_available_s=(in_task[-1]['decision_clock_ns']-start)/NS if in_task else None,
             longest_gap_since_available_factor_s=biggest_gap(
@@ -303,6 +310,7 @@ def score_capture(capture, out, *, fixture_speed_envelope=False, causal_warm_sta
                  causal_warm_start_enabled=causal_warm_start,
                  oscillation_retry_enabled=oscillation_retry,
                  velocity_modes_audited=audit_velocity_modes,
+                 fixture_short_range_experiment=settings.get('fixture_short_range_experiment'),
                  frozen_speed_search_envelope_mps=frozen_policy['maximum_horizontal_speed_mps'],
                  warp_window_s=policy['maximum_warp_window_s'],
                  translation_search_limit_m=fit.R['search_maximum_translation_m'],

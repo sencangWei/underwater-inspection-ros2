@@ -17,6 +17,7 @@ import numpy as np
 from scipy.spatial.transform import Rotation
 
 from t2_planar_sonar_map import ROOT, NS, read_topic, source_ns
+from t2_short_range_beam import BINS as SHORT_BINS, MAX_M as SHORT_RANGE_M, PING_HZ as SHORT_PING_HZ
 
 
 SOURCE = ROOT / 'evidence/phase3/T2_svin2_lateral_capture_07_failed'
@@ -28,6 +29,10 @@ SECTORS = {'reference': (-32, 16), 'wide': (-124, 16)}
 STAGED_SECTOR = ((15., -63, 1), (22.2, -84, -20), (29., -120, -56))
 STAGED_EXTENDED_DWELL = (STAGED_SECTOR[0], (22.65, *STAGED_SECTOR[1][1:]), STAGED_SECTOR[2])
 STAGED_EXTENDED_UPPER = (STAGED_SECTOR[0], (*STAGED_SECTOR[1][:2], -12), STAGED_SECTOR[2])
+# At 56 Hz try a 72-step middle leg in ~1.29 s, so even two independent
+# legs plus the previous midpoint age can fit the existing 3.5 s gate.
+BUDGET_PING_HZ = 56.
+BUDGET_FIRST_SECTOR = (-44, 16)  # Keep the initial anchor interval above 1 s.
 STATIC_S = 3.6
 TAIL_S = 1.
 # The complete +22.2…29 s mechanical epoch has no added translation velocity.
@@ -46,7 +51,8 @@ def viewpoint_delta(task_s, offset_ne):
     return offset_ne[0]*blend, offset_ne[1]*blend
 
 
-def prepare(source, out, sectors, *, viewpoint_offset=None):
+def prepare(source, out, sectors, *, viewpoint_offset=None, short_range=False,
+            cadence_window_budget=False):
     from nav_msgs.msg import Odometry
 
     events = [json.loads(line) for line in (source/'pilot.jsonl').read_text().splitlines()]
@@ -116,6 +122,10 @@ def prepare(source, out, sectors, *, viewpoint_offset=None):
         sonar.find('ros_publisher').set('topic', TOPIC+f'/{name}')
         sonar.find('settings').set('rotation_min', f'{lo*.9:.1f}')
         sonar.find('settings').set('rotation_max', f'{hi*.9:.1f}')
+        if short_range and name == 'staged':
+            sonar.set('rate', str(BUDGET_PING_HZ if cadence_window_budget else SHORT_PING_HZ))
+            sonar.find('specs').set('bins', str(SHORT_BINS))
+            sonar.find('settings').set('range_max', str(SHORT_RANGE_M))
         rig.append(sonar)
     for name in ('imu','pressure'):
         node = sensor(name)
@@ -137,7 +147,7 @@ def stop(proc):
         proc.wait(timeout=5)
 
 
-def acquire(out, duration, domain, sectors, schedule):
+def acquire(out, duration, domain, sectors, schedule, *, short_range=False):
     import rclpy
     from rclpy.qos import qos_profile_sensor_data
     from rosgraph_msgs.msg import Clock
@@ -199,7 +209,7 @@ def acquire(out, duration, domain, sectors, schedule):
                         if not service.service_is_ready():
                             raise RuntimeError('fixture scan service is missing')
                         req = SonarSettings2.Request()
-                        req.range_min, req.range_max, req.gain = .75, 20., 1.1
+                        req.range_min, req.range_max, req.gain = .75, SHORT_RANGE_M if short_range else 20., 1.1
                         req.rotation_min, req.rotation_max = lo*.9, hi*.9
                         pending = service.call_async(req)
                         changes.append(dict(requested_source_ns=clocks[-1], sector=[lo,hi]))
@@ -226,6 +236,12 @@ def main():
                      help='fixture only: translate the viewpoint through the unmodified middle scan epoch')
     cli.add_argument('--extend-middle-upper-bound', action='store_true',
                      help='fixture only: move the middle upper scan turnaround from bin -20 to -12')
+    cli.add_argument('--short-range-fast-pings', action='store_true',
+                     help='fixture only: 8.5m fast-ping arm on the unshifted widened schedule')
+    cli.add_argument('--single-staged-head', action='store_true',
+                     help='fixture only: no concurrent reference head competing for render time')
+    cli.add_argument('--cadence-window-budget', action='store_true',
+                     help='fixture only: 56 Hz and a wider first sector to retain the original 1 s gate')
     args = cli.parse_args()
     if args.extend_first_staged_dwell and not args.staged:
         cli.error('--extend-first-staged-dwell requires --staged')
@@ -237,12 +253,20 @@ def main():
     if args.extend_middle_upper_bound and (not args.staged or args.extend_first_staged_dwell
                                            or args.viewpoint_offset_ne_m is not None):
         cli.error('--extend-middle-upper-bound requires the unshifted original --staged schedule')
+    if args.short_range_fast_pings and not args.extend_middle_upper_bound:
+        cli.error('--short-range-fast-pings requires --extend-middle-upper-bound')
+    if args.single_staged_head and not args.staged:
+        cli.error('--single-staged-head requires --staged')
+    if args.cadence_window_budget and not (args.short_range_fast_pings and args.single_staged_head):
+        cli.error('--cadence-window-budget requires single-head short-range capture')
     out = args.out.resolve()
     failed = out.with_name(out.name+'_failed')
     if out.exists() or failed.exists():
         cli.error('choose a fresh output name')
     out.mkdir(parents=True)
     sectors = {'reference': SECTORS['reference'], 'staged': SECTORS['reference']} if args.staged else SECTORS
+    if args.single_staged_head:
+        sectors = {'staged': BUDGET_FIRST_SECTOR if args.cadence_window_budget else SECTORS['reference']}
     schedule = STAGED_SECTOR if args.staged else ()
     if args.extend_first_staged_dwell:
         schedule = STAGED_EXTENDED_DWELL
@@ -250,8 +274,12 @@ def main():
         schedule = STAGED_EXTENDED_UPPER
     try:
         kwargs = {'viewpoint_offset': tuple(args.viewpoint_offset_ne_m)} if args.viewpoint_offset_ne_m else {}
+        short = {'short_range': True} if args.short_range_fast_pings else {}
+        kwargs.update(short)
+        if args.cadence_window_budget:
+            kwargs['cadence_window_budget'] = True
         duration = prepare(args.source.resolve(), out, sectors, **kwargs)
-        first_clock, changes = acquire(out, duration, args.domain, sectors, schedule)
+        first_clock, changes = acquire(out, duration, args.domain, sectors, schedule, **short)
         result = dict(capture='actual_stonefish_beam_rendering', mode='programmed_sensor_fixture',
                       source=str(args.source.resolve()), first_observed_clock_ns=first_clock,
                       task_offset_s=STATIC_S, task_duration_s=duration,
@@ -265,6 +293,11 @@ def main():
         if args.extend_middle_upper_bound:
             result['fixture_turnaround_experiment'] = dict(original_middle_upper_bin=-20,
                                                           tested_schedule=schedule)
+        if args.short_range_fast_pings:
+            result['fixture_short_range_experiment'] = dict(ranges_m=[.75, SHORT_RANGE_M],
+                native_bins=SHORT_BINS, nominal_pings_hz=BUDGET_PING_HZ
+                if args.cadence_window_budget else SHORT_PING_HZ,
+                arm='staged', unchanged_angular_step_deg=.9)
         (out/'acquisition.json').write_text(json.dumps(result, indent=2)+'\n')
     except Exception:
         out.rename(failed)

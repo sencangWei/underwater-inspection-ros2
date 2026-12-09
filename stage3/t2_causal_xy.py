@@ -11,6 +11,11 @@ from t2_acoustic_inertial_shadow import (
     MAX_ACOUSTIC_AGE, MAX_ARCHIVE_ANCHOR_AGE, MAX_IMU_STEP, NS, heading,
 )
 
+MAX_PACKET_AGE_NS = 2 * NS
+MAX_PAIR_INTERVAL_NS = 2_500_000_000
+MAX_PAIR_DISPLACEMENT_M = 2.
+MIN_DISJOINT_UPDATES = 2
+
 
 @dataclass(frozen=True)
 class XY:
@@ -83,8 +88,9 @@ class CausalXY:
         while self.pending and self.pending[0].available <= tick:
             p = self.pending.popleft()
             dt = (p.moving - p.reference) / NS
-            if (p.first <= self.last_support or not 0 < dt <= 2.5
-                    or tick - p.moving > 2 * NS or np.linalg.norm(p.body_xy) > 2):
+            if (p.first <= self.last_support or not 0 < p.moving-p.reference <= MAX_PAIR_INTERVAL_NS
+                    or tick-p.moving > MAX_PACKET_AGE_NS
+                    or np.linalg.norm(p.body_xy) > MAX_PAIR_DISPLACEMENT_M):
                 self.report("rejected", source_ns=tick, moving_ns=p.moving, reason="overlap, age or range")
                 continue
             base0 = self._at(p.reference, self.positions)
@@ -164,4 +170,4 @@ class CausalXY:
         acoustic_age = None if self.last_moving is None else tick - self.last_moving
         v = self.base_vel + self.correction[0] + (tick - self.start) / NS * self.correction[1]
         return XY(tick, self.position.copy(), v, self.base_pos.copy(), age, acoustic_age,
-                  self.updates >= 2 and 0 <= acoustic_age <= MAX_ACOUSTIC_AGE)
+                  self.updates >= MIN_DISJOINT_UPDATES and 0 <= acoustic_age <= MAX_ACOUSTIC_AGE)
