@@ -36,6 +36,13 @@ def test_rate_preset_changes_one_typed_parameter_only():
     assert faster == config_for('linear-half')['/**']['ros__parameters']
 
 
+def test_raytrace_changes_only_one_opt_in_rtabmap_parameter():
+    baseline = config_for('linear-half-2hz')
+    tested = config_for('linear-half-2hz',octomap_raytrace=True)
+    assert tested['/**']['ros__parameters'].pop('Grid/RayTracing') == 'true'
+    assert tested == baseline
+
+
 def test_count_reads_actual_message_totals(tmp_path):
     doc = {'rosbag2_bagfile_information': {'topics_with_message_count': [
         {'topic_metadata': {'name': '/stage3/map/info'}, 'message_count': 24},

@@ -17,13 +17,20 @@ import time
 import yaml
 
 from run_b0_live_rtabmap import DERIVED, HERE, MAP_UPDATE_PROFILES, RUNTIME, mapping_jobs, runtime_environment
-from run_b0_live_rtabmap import map_config_for as config_for
+from run_b0_live_rtabmap import map_config_for
 from run_b0_replay import PROVISIONAL, STEREO_TOPICS
 
 
 PLAY_TOPICS = ('/clock', *STEREO_TOPICS, *PROVISIONAL)
 RECORD_TOPICS = ('/clock', *(topic for topic in DERIVED if topic != '/stage3/sonar/points'))
 SOURCE_NAME = 'B0_svin2_live_rtabmap_01'
+
+
+def config_for(preset, *, octomap_raytrace=False):
+    config = map_config_for(preset)
+    if octomap_raytrace:
+        config['/**']['ros__parameters']['Grid/RayTracing'] = 'true'
+    return config
 
 
 def stop(process):
@@ -44,7 +51,7 @@ def metadata_counts(metadata):
     return {row['topic_metadata']['name']: row['message_count'] for row in info['topics_with_message_count']}
 
 
-def run(source, out, runtime, domain, preset):
+def run(source, out, runtime, domain, preset, *, octomap_raytrace=False):
     raw = source/'raw'
     counts = metadata_counts(raw/'metadata.yaml') if source.name == SOURCE_NAME else {}
     if not all(counts.get(topic, 0) for topic in PLAY_TOPICS):
@@ -59,7 +66,7 @@ def run(source, out, runtime, domain, preset):
     shutil.copy2(raw/'metadata.yaml', snap/'source_metadata.yaml')
     if (runtime.parent/'versions.tsv').exists():
         shutil.copy2(runtime.parent/'versions.tsv', snap/'rtabmap_versions.tsv')
-    (snap/'rtabmap.yaml').write_text(yaml.safe_dump(config_for(preset)))
+    (snap/'rtabmap.yaml').write_text(yaml.safe_dump(config_for(preset,octomap_raytrace=octomap_raytrace)))
     hashes = {}
     for path in sorted(raw.glob('*.db3')):
         digest = sha256()
@@ -79,7 +86,7 @@ def run(source, out, runtime, domain, preset):
                             '--disable-keyboard-controls', '--topics', *PLAY_TOPICS]
     metadata = dict(source=str(source), source_sha256=hashes, preset=preset, domain=domain,
                     playback_topics=PLAY_TOPICS, record_topics=RECORD_TOPICS, commands=commands,
-                    playback_seconds=None, completed=False)
+                    octomap_raytrace=octomap_raytrace, playback_seconds=None, completed=False)
     processes = {}
     with ExitStack() as stack:
         log = stack.enter_context((out/'run.log').open('x', buffering=1))
@@ -137,6 +144,8 @@ def main():
     ap.add_argument('output', type=Path)
     ap.add_argument('--domain', type=int, required=True)
     ap.add_argument('--preset', choices=MAP_UPDATE_PROFILES, required=True)
+    ap.add_argument('--octomap-raytrace', action='store_true',
+                    help='offline only: enable native 3D ray tracing for observed free cells')
     ap.add_argument('--runtime', type=Path, default=RUNTIME)
     args = ap.parse_args()
     if args.domain not in range(1,233) or args.domain in (73,84,217,229,230,231,232):
@@ -152,7 +161,7 @@ def main():
             fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             ap.error('another B0 replay owns this domain')
-        ok = run(src, out, runtime, args.domain, args.preset)
+        ok = run(src, out, runtime, args.domain, args.preset, octomap_raytrace=args.octomap_raytrace)
     if not ok:
         out.rename(out.with_name(f'{out.name}_failed'))
     return 0 if ok else 1

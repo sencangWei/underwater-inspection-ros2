@@ -1,4 +1,5 @@
 from pathlib import Path
+import math
 import sys
 from types import SimpleNamespace
 
@@ -6,7 +7,10 @@ import pytest
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 
-from run_b0_costmap_replay import FRAME, cell, path_clear, snapshot, traversable_components, window_stats
+from run_b0_costmap_replay import (
+    FRAME, cell, path_clear, path_contacts, planner_config, positive_probe, snapshot,
+    traversable_components, window_stats,
+)
 
 
 def grid(values, *, width=3, height=3, frame=FRAME, origin_x=-.05):
@@ -57,3 +61,32 @@ def test_traversable_component_does_not_wrap_rows_or_bridge_unknown():
     assert traversable_components(detail,costs) == {
         'traversable_cells':4,'components':2,'largest_component_cells':3
     }
+
+
+def test_positive_probe_endpoints_are_in_observed_interior_not_unknown():
+    detail,_,_ = snapshot(grid([0]*49,width=7,height=7))
+    values = [0]*49
+    values[2*7+3] = values[3*7+3] = values[4*7+3] = 254
+    start,goal = positive_probe(detail,values,(.2,.3))
+    assert cell(detail,values,start) == cell(detail,values,goal) == 0
+    assert not path_clear(detail,values,[start,goal])
+    for point in (start,goal):
+        indices = [(v-origin)/detail['resolution'] for v,origin in zip(point,detail['origin'])]
+        assert all(math.floor(i) == math.floor(i+.5) for i in indices)
+
+
+def test_smac_comparison_keeps_grid_unknown_gate_and_disables_smoothing():
+    baseline = planner_config('navfn')
+    tested = planner_config('smac2d')
+    assert tested['global_costmap'] == baseline['global_costmap']
+    params = tested['planner_server']['ros__parameters']['GridBased']
+    assert params['allow_unknown'] is False and params['tolerance'] == 0
+    assert params['smoother']['max_iterations'] == 0
+
+
+def test_forbidden_point_diagnostics_distinguish_unknown_and_inflated():
+    detail,_,_ = snapshot(grid([0]*9))
+    values = [0,255,253]+[0]*6
+    contacts = path_contacts(detail,values,[(0.,0.),(.2,0.)])
+    assert set(contacts['cost_counts']) == {'253','255'}
+    assert contacts['first']['cost'] == 255

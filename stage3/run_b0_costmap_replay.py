@@ -64,44 +64,82 @@ def cell(detail, values, point):
 
 
 def path_clear(detail, values, points):
-    if not points:
-        return False
-    for a,b in zip(points, points[1:]+points[-1:]):
+    return bool(points) and not path_contacts(detail,values,points)['count']
+
+
+def path_contacts(detail,values,points):
+    contacts = {}
+    first = None
+    for index,(a,b) in enumerate(zip(points, points[1:]+points[-1:])):
         steps = max(1, math.ceil(math.dist(a,b)/(detail['resolution']/4)))
         for i in range(steps+1):
             p = tuple(x+(y-x)*i/steps for x,y in zip(a,b))
             value = cell(detail,values,p)
             if value is None or value >= 253:
-                return False
-    return True
+                label = 'outside' if value is None else str(value)
+                contacts[label] = contacts.get(label,0)+1
+                if first is None:
+                    first = dict(segment=index,point=p,cost=value)
+    return dict(count=sum(contacts.values()),cost_counts=contacts,first=first)
 
 
-def traversable_components(detail, values):
-    """Observed, sub-inscribed cells only, using conservative 4-connectivity."""
+def components(detail,values):
     w,h = detail['shape']
     remaining = {i for i,value in enumerate(values) if value < 253}
-    cells = len(remaining)
-    sizes = []
     while remaining:
         pending = [remaining.pop()]
-        size = 0
+        visited = []
         while pending:
             i = pending.pop()
-            size += 1
+            visited.append(i)
             x,y = i%w,i//w
             for j in (i-1 if x else -1, i+1 if x+1 < w else -1,
                       i-w if y else -1, i+w if y+1 < h else -1):
                 if j in remaining:
                     remaining.remove(j)
                     pending.append(j)
-        sizes.append(size)
-    return dict(traversable_cells=cells, components=len(sizes), largest_component_cells=max(sizes,default=0))
+        yield visited
+
+
+def traversable_components(detail, values):
+    """Observed, sub-inscribed cells only, using conservative 4-connectivity."""
+    sizes = [len(group) for group in components(detail,values)]
+    return dict(traversable_cells=sum(sizes), components=len(sizes), largest_component_cells=max(sizes,default=0))
+
+
+def positive_probe(detail,values,near):
+    """Choose a labelled wiring test inside an actual observed component."""
+    w,h = detail['shape']
+    ox,oy = detail['origin']
+    res = detail['resolution']
+    members = set(max(components(detail,values),key=len,default=[]))
+    interior = [i for i in members if 0 < i%w < w-1 and 0 < i//w < h-1
+                and all(j in members for j in (i-1,i+1,i-w,i+w))]
+    if len(interior) < 2:
+        raise ValueError('no component with two observed interior probe cells')
+    # Humble NavFn rounds map indices. Costmap indexing uses floor. A quarter
+    # cell is strictly inside the same observed cell under both conventions.
+    options = [(ox+(i%w+.25)*res,oy+(i//w+.25)*res) for i in interior]
+    start = min(options,key=lambda p:(math.dist(p,near),p))
+    candidates = [p for p in options if p!=start]
+    goal = max(candidates,key=lambda p:(not path_clear(detail,values,[start,p]),math.dist(start,p),p))
+    return start,goal
 
 
 def window_stats(rows, start, stop, stamp):
     chosen = [r for r in rows if start <= r[stamp] <= stop]
     count = sum(r['content_changed'] for r in chosen)
     return dict(messages=len(chosen), content_changes=count, content_hz=count/((stop-start)/1e9))
+
+
+def planner_config(algorithm):
+    config = yaml.safe_load(PARAMS.read_text())
+    if algorithm == 'smac2d':
+        config['planner_server']['ros__parameters']['GridBased'] = {
+            'plugin':'nav2_smac_planner/SmacPlanner2D','tolerance':0.,'allow_unknown':False,
+            'downsample_costmap':False,'smoother':{'max_iterations':0},
+        }
+    return config
 
 
 def source_contract(source):
@@ -149,7 +187,7 @@ def replay(args):
     bag,task = source_contract(args.source)
     out = args.output
     out.mkdir()
-    shutil.copyfile(PARAMS,out/PARAMS.name)
+    (out/PARAMS.name).write_text(yaml.safe_dump(planner_config(args.planner)))
     shutil.copyfile(bag/'metadata.yaml',out/'source_metadata.yaml')
     os.environ.update(ROS_DOMAIN_ID=str(args.domain),ROS_LOCALHOST_ONLY='1',ROS_LOG_DIR=str(out/'roslogs'))
     for key in ('ROS_DISCOVERY_SERVER','FASTRTPS_DEFAULT_PROFILES_FILE','FASTDDS_DEFAULT_PROFILES_FILE'):
@@ -168,7 +206,7 @@ def replay(args):
               '--topics',*TOPICS,'--remap',f'{TF}:=/tf']
     report = dict(source=str(args.source),domain=args.domain,feedback_source='svin2',
                   truth_role='excluded from playback and all map/planner inputs',
-                  actuator_authority=False, playback_topics=list(TOPICS), task_ns=task,
+                  actuator_authority=False, playback_topics=list(TOPICS), task_ns=task, planner=args.planner,
                   commands={'planner':planner,'player':player}, input_grid=[], costmap_grid=[])
     last = {}
     clock = 0
@@ -241,7 +279,10 @@ def replay(args):
                     return result
 
                 cmd = ComputePathToPose.Goal()
-                cmd.start,cmd.goal = pose(args.start),pose(args.goal)
+                probe_start,probe_goal = args.start,args.goal
+                if args.observed_positive_probe:
+                    probe_start,probe_goal = positive_probe(*terrain,args.start)
+                cmd.start,cmd.goal = pose(probe_start),pose(probe_goal)
                 cmd.use_start,cmd.planner_id = True,'GridBased'
                 request_grid = terrain
                 request = wait(client.send_goal_async(cmd),3.)
@@ -249,13 +290,18 @@ def replay(args):
                 path = result.result.path if result else None
                 points = [(p.pose.position.x,p.pose.position.y) for p in path.poses] if path else []
                 detail,values = terrain
+                contacts = path_contacts(detail,values,points)
+                before_contacts = path_contacts(*request_grid,points)
                 clear = bool(result and result.status == GoalStatus.STATUS_SUCCEEDED
-                             and path.header.frame_id == FRAME and path_clear(detail,values,points)
-                             and path_clear(*request_grid,points))
-                report['plan'] = dict(start=args.start,goal=args.goal, action_accepted=request.accepted,
+                             and path.header.frame_id == FRAME and points
+                             and not (contacts['count'] or before_contacts['count']))
+                report['plan'] = dict(start=probe_start,goal=probe_goal,action_accepted=request.accepted,
+                    kind='known_free_generic_wiring' if args.observed_positive_probe else 'fixed_probe',
+                    direct_segment_clear=path_clear(*request_grid,[probe_start,probe_goal]),
                     action_status=int(result.status) if result else None, path_xy=points, grid_path_clear=clear,
-                    start_cost=cell(detail,values,args.start), goal_cost=cell(detail,values,args.goal),
+                    start_cost=cell(detail,values,probe_start), goal_cost=cell(detail,values,probe_goal),
                     recommendation='DISPLAY_PATH' if clear else 'STOP', source_clock_ns=clock,
+                    contacts_before=before_contacts, contacts_after=contacts,
                     connectivity=traversable_components(detail,values))
                 (out/'plan_costmap.json').write_text(json.dumps(dict(grid=detail,values=values))+'\n')
             if processes['player'].returncode or request is None:
@@ -295,6 +341,10 @@ def main():
     ap.add_argument('--domain',type=int,required=True)
     ap.add_argument('--start',type=float,nargs=2,required=True)
     ap.add_argument('--goal',type=float,nargs=2,required=True)
+    ap.add_argument('--observed-positive-probe',action='store_true',
+                    help='labelled extra wiring test with endpoints selected inside the observed costmap')
+    ap.add_argument('--planner',choices=('navfn','smac2d'),default='navfn',
+                    help='isolated planner comparison using the same observed costmap and unknown-space rule')
     args = ap.parse_args()
     if not 1 <= args.domain <= 232 or args.domain == 73:
         ap.error('use an unused domain distinct from the simulation domain')
