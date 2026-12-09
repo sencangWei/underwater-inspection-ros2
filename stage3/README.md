@@ -337,3 +337,17 @@ python3 stage3/audit_b0_pipe_native.py \
 `run_t2_fs2d_replay.py` 用原戳声呐峰值和原始 IMU 将双扫投到同一水平朝向，再用上游 FS2D 的第一候选给原恒速拟合提供单个 XY 初值。保留原范围、局部几何和角度留出检查。真值只在落盘后计算相对误差与做缺失段评分探针，没有用于找配准解。原前端不变。
 
 构建和输入约定见 `fs2d_upstream_runner.md`。同一 T2 录包中，只复现已有 7 条约束，没有补回遗漏的 19→20，单墙三对的原始零位移候选均被几何门拒绝。结果不用于三维入图或规划。
+
+### T2 短扫对过去局部子图（离线候选）
+
+`run_t2_acoustic_submap_replay.py` 从已经接纳且完全早于当前波束的扫对生成固定局部子图。短扫在原逐束时刻共同拟合水平速度，保留原转动、性态、几何与留出约束。输出先落盘，随后才能读取真值做相对位移评分。
+
+```bash
+source scripts/env.sh
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 stage3/run_t2_acoustic_submap_replay.py \
+  evidence/phase3/T2_svin2_acoustic_submap_ab_NEW
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 stage3/run_t2_acoustic_submap_replay.py \
+  evidence/phase3/T2_svin2_acoustic_submap_holdout_18_NEW --holdout-18
+```
+
+#19 恢复局部 19→20，但它与 20→21 共用原始波束，不能并列发布为独立因子。#18 独立录包没有新增通过。保留原前端，不启用在线子图回退。
