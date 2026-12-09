@@ -11,6 +11,7 @@ import time
 from types import ModuleType
 
 import psutil
+import yaml
 
 from b0_live_runner_observer import DERIVED, LIVE_TF, LIVE_TF_STATIC
 from run_b0_contour_survey import PROFILE, ROOT, SOURCE
@@ -22,6 +23,17 @@ RUNTIME = ROOT/'.local/stage3-humble/root'
 STEREO = ('left/image_rect', 'right/image_rect', 'left/camera_info', 'right/camera_info')
 PRIVATE_TF = ('-r', f'/tf:={LIVE_TF}', '-r', f'/tf_static:={LIVE_TF_STATIC}')
 MAP_CONFIG = '/**:\n  ros__parameters:\n    Grid/CellSize: "0.1"\n    Grid/3D: "true"\n    Grid/Sensor: "1"\n'
+MAP_UPDATE_PROFILES = {
+    'default': {},
+    'linear-half': {'RGBD/LinearUpdate': '0.05'},
+    'linear-half-2hz': {'RGBD/LinearUpdate': '0.05', 'Rtabmap/DetectionRate': '2'},
+}
+
+
+def map_config_for(profile):
+    config = yaml.safe_load(MAP_CONFIG)
+    config['/**']['ros__parameters'].update(MAP_UPDATE_PROFILES[profile])
+    return config
 
 
 def runtime_environment(runtime):
@@ -87,6 +99,8 @@ def main():
     ap.add_argument('--domain', type=int, default=232)
     ap.add_argument('--sequence', type=int, required=True)
     ap.add_argument('--runtime', type=Path, default=RUNTIME)
+    ap.add_argument('--map-update-profile', choices=tuple(MAP_UPDATE_PROFILES), default='default',
+                    help='optional B0 motion-gate benchmark; does not change estimation or control')
     args = ap.parse_args()
     if args.domain not in range(1,233) or args.domain in (73, 84, 217, 229, 230, 231):
         ap.error('use an unused isolated ROS domain')
@@ -113,7 +127,8 @@ def main():
 
     def snapshot(result, opts):
         scene, assets, directory = snapshot_original(result, opts)
-        (directory/'rtabmap.yaml').write_text(MAP_CONFIG)
+        (directory/'rtabmap.yaml').write_text(yaml.safe_dump(map_config_for(args.map_update_profile)))
+        (directory/'map_update_profile.txt').write_text(args.map_update_profile+'\n')
         for name in ('run_b0_live_rtabmap.py','b0_live_runner_observer.py'):
             shutil.copy2(HERE/name,directory/name)
         if (runtime.parent/'versions.tsv').is_file():

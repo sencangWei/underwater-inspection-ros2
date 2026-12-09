@@ -48,3 +48,26 @@ python3 stage3/run_b0_live_rtabmap.py --domain 232 --sequence 1
 ```
 
 录包、原始观测、数据库、生成的媒体和本机 SDK 不随 Git 同步。运行前需备齐 Stage 1 1.6 control/description、Stage 2 源采样时钟桥和 SVIn2 估计器构建，以及 ROS 2 Humble 的 RTAB-Map/OctoMap。见 [B0 构建与两端版本约定](B0_LIVE_SETUP.md)。
+
+### B0 地图更新率的同包诊断
+
+原本机 B0 的任务窗口内，RTAB-Map 处理 23 帧，其中 13 帧标记为小位移并移除候选节点，恰好对应 13 次没有新占据图内容。三组回放只用同一原始双目、时钟和原戳 SVIn2，不回放已经算好的地图。配置与结果如下。
+
+| 配置 | 实际改变内容的栅格 | 全任务地图更新 | 运动段地图更新 |
+|---|---:|---:|---:|
+| 默认 0.10 m / 1 Hz | 10 | 0.41 Hz | 0.53 Hz |
+| 0.05 m / 1 Hz | 15 | 0.62 Hz | 0.86 Hz |
+| 0.05 m / 2 Hz | 19 | 0.78 Hz | 1.06 Hz |
+
+角度门槛、定位和控制配置不改，开头低速 3 s 均没有新增图。默认仍是 upstream 设置，两个变更仅作为命名的 B0 诊断配置。重复发布相同的栅格不计为内容更新，移动段定义是评测用的速度统计，不是新增门槛。尚未验证 T2、地图精度、回环或 Costmap。
+
+```bash
+source /opt/ros/humble/setup.bash
+python3 stage3/run_b0_rtab_rate_replay.py \
+  evidence/phase3/B0_svin2_live_rtabmap_01 evidence/phase3/B0_rtab_rate_candidate_NEW \
+  --domain 225 --preset linear-half-2hz
+```
+
+如需在同机独立试验实时版，在上述联跑命令后增加 `--map-update-profile linear-half-2hz` 并给一个全新的试次号。回放和联跑使用同一套配置定义；不关闭运动门槛，不强制重复发布凑频率，不修改默认启动配置。
+
+选开 5 cm / 2 Hz 后做了两次本机 B0 联跑。首次在控制端触发原有时钟保护，不计完成。重试完成，但有 8 次短暂停顿，更新实测全段 0.57 Hz、运动段 0.81 Hz。它没有在实时联跑重现同包回放的 1.06 Hz，也没有通过实时地图频率验收。因此暂不替换默认配置或据此决定云端算力。
