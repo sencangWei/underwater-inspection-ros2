@@ -12,6 +12,7 @@ from scipy.spatial.transform import Rotation, Slerp
 
 from t2_acoustic_inertial_shadow import parse_pair, vec
 from t2_causal_xy import CausalXY, NS, MAX_IMU_STEP
+from t2_delayed_map_xy import DelayedMapXY
 from t2_planar_sonar_map import read_topic, source_ns
 from run_t2_sector_capture import TOPIC, STATIC_S
 
@@ -50,7 +51,7 @@ def verify_white_gyro_fixture(env, world):
         raise ValueError("world snapshot does not match the verified white-noise-only gyro model")
 
 
-def run_inertial(imu, fits, start, end, *, white_gyro_fixture=False):
+def run_inertial(imu, fits, start, end, *, white_gyro_fixture=False, estimator=CausalXY):
     stamped = [(source_ns(m.header.stamp), m) for m in imu]
     if any(m.header.frame_id != 't2_sector_fixture/imu' for _,m in stamped):
         raise ValueError("expected body-aligned measured fixture IMU")
@@ -65,7 +66,7 @@ def run_inertial(imu, fits, start, end, *, white_gyro_fixture=False):
     packets = sorted([r for r in fits if r['status']=='accepted' and r['decision_clock_ns']<=end],
                      key=lambda r:r['decision_clock_ns'])
     notes = []
-    estimator = CausalXY(start, lambda event, **details: notes.append(dict(event=event, **details)))
+    engine = estimator(start, lambda event, **details: notes.append(dict(event=event, **details)))
     states = []
     index = 0
     last_tick = None
@@ -75,14 +76,14 @@ def run_inertial(imu, fits, start, end, *, white_gyro_fixture=False):
             r = packets[index]
             xy = r['T_reference_moving']
             fields = [r[k] for k in ('reference_ns','moving_ns','available_ns','support_first_ns','support_last_ns')]
-            estimator.feed_pair(parse_pair(' '.join(map(str, [*fields,xy['x_m'],xy['y_m']]))))
+            engine.feed_pair(parse_pair(' '.join(map(str, [*fields,xy['x_m'],xy['y_m']]))))
             index += 1
         if last_tick is not None:
             if not 0 < tick-last_tick <= MAX_IMU_STEP:
                 raise ValueError("unbridged source IMU gap in standalone orientation estimate")
             q = q * Rotation.from_rotvec((last_gyro+gyro)*(.5*(tick-last_tick)/NS))
-        estimator.feed_attitude(tick,q.as_quat())
-        state = estimator.feed_imu(tick,gyro,accel)
+        engine.feed_attitude(tick,q.as_quat())
+        state = engine.feed_imu(tick,gyro,accel)
         if state is not None:
             states.append(state)
         last_tick,last_gyro = tick,gyro
@@ -128,6 +129,8 @@ def main():
     cli.add_argument('--packet-summary',type=Path,
                      help='use rolling packets already accepted from the same captured raw beams')
     cli.add_argument('--evaluate-truth',action='store_true')
+    cli.add_argument('--delayed-map-xy',action='store_true',
+                     help='evaluate bounded position corrections in the offline map branch')
     cli.add_argument('--white-gyro-fixture',action='store_true',
                      help='use the verified simulated white-noise gyro without subtracting its warm mean')
     args = cli.parse_args()
@@ -150,8 +153,10 @@ def main():
     with sqlite3.connect(bag.resolve().as_uri()+'?mode=ro',uri=True) as db:
         imu = read_topic(db,TOPIC+'/imu',Imu)
         states, notes, warm_mean = run_inertial(imu,fits,audit['task_start_ns'],audit['task_end_ns'],
-                                              white_gyro_fixture=args.white_gyro_fixture)
+                                              white_gyro_fixture=args.white_gyro_fixture,
+                                              estimator=DelayedMapXY if args.delayed_map_xy else CausalXY)
         result = dict(mode='standalone causal MSIS/IMU; static fixture startup; no control',
+                      position_mode='delayed_map_xy' if args.delayed_map_xy else 'continuous_diagnostic',
                       scored_with_truth=args.evaluate_truth, samples=len(states),
                       fresh_samples=sum(s.recent_acoustic for s in states),
                       accepted=sum(e['event']=='accepted' for e in notes),

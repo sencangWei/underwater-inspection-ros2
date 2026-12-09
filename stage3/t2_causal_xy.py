@@ -15,6 +15,7 @@ MAX_PACKET_AGE_NS = 2 * NS
 MAX_PAIR_INTERVAL_NS = 2_500_000_000
 MAX_PAIR_DISPLACEMENT_M = 2.
 MIN_DISJOINT_UPDATES = 2
+ACOUSTIC_VARIANCE = .08**2
 
 
 @dataclass(frozen=True)
@@ -84,10 +85,17 @@ class CausalXY:
             return (1 - alpha) * values[j] + alpha * values[k]
         return None
 
+    def _correct_acoustic(self, packet, residual):
+        dt = (packet.moving - packet.reference) / NS
+        midpoint = ((packet.moving + packet.reference) / 2 - self.start) / NS
+        H = np.array([dt, dt * midpoint])
+        self.normal += np.outer(H, H) / ACOUSTIC_VARIANCE
+        self.rhs += np.outer(H, residual) / ACOUSTIC_VARIANCE
+        self.correction = np.linalg.solve(self.normal, self.rhs)
+
     def _accept_pending(self, tick):
         while self.pending and self.pending[0].available <= tick:
             p = self.pending.popleft()
-            dt = (p.moving - p.reference) / NS
             if (p.first <= self.last_support or not 0 < p.moving-p.reference <= MAX_PAIR_INTERVAL_NS
                     or tick-p.moving > MAX_PACKET_AGE_NS
                     or np.linalg.norm(p.body_xy) > MAX_PAIR_DISPLACEMENT_M):
@@ -102,13 +110,7 @@ class CausalXY:
             forward = forward / np.linalg.norm(forward)
             right = np.array([forward[1], -forward[0]])  # FRD body into native Z-up world.
             acoustic = p.body_xy[0] * forward + p.body_xy[1] * right
-            midpoint = ((p.moving + p.reference) / 2 - self.start) / NS
-            H = np.array([dt, dt * midpoint])
-            residual = acoustic - (base1 - base0)
-            variance = .08**2
-            self.normal += np.outer(H, H) / variance
-            self.rhs += np.outer(H, residual) / variance
-            self.correction = np.linalg.solve(self.normal, self.rhs)
+            self._correct_acoustic(p, acoustic - (base1 - base0))
             self.last_support = p.last
             self.last_moving = p.moving
             self.updates += 1

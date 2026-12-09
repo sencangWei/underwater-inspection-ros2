@@ -11,6 +11,7 @@ from scipy.spatial.transform import Rotation, Slerp
 
 from t2_acoustic_inertial_shadow import load_rows, parse_pair, quat, stamp, vec
 from t2_causal_xy import CausalXY, MAX_IMU_STEP, NS
+from t2_delayed_map_xy import DelayedMapXY
 
 
 IMU = "/bluerov2/imu"
@@ -58,7 +59,7 @@ def score(db, start, samples):
     return results
 
 
-def replay(db, start, end, record):
+def replay(db, start, end, record, *, estimator=CausalXY):
     from nav_msgs.msg import Odometry
     from rclpy.serialization import deserialize_message
     from sensor_msgs.msg import Imu
@@ -68,7 +69,7 @@ def replay(db, start, end, record):
     rows = db.execute(
         "SELECT timestamp, topics.name, data FROM messages JOIN topics ON topics.id=messages.topic_id "
         "WHERE topics.name IN (?, ?, ?) ORDER BY timestamp, messages.id", tuple(types))
-    engine = CausalXY(start, record)
+    engine = estimator(start, record)
     samples = []
     counts = dict.fromkeys(types, 0)
     for _, topic, payload in rows:
@@ -97,6 +98,8 @@ def main():
     p.add_argument("capture", type=Path)
     p.add_argument("out", type=Path)
     p.add_argument("--evaluate-truth", action="store_true")
+    p.add_argument("--delayed-map-xy", action="store_true",
+                   help="evaluate bounded position corrections in the offline map branch")
     args = p.parse_args()
     events = [json.loads(line) for line in (args.capture / "pilot.jsonl").read_text().splitlines()]
     start = int(next(e["source_ns"] for e in events if e["event"] == "task_started"))
@@ -113,9 +116,11 @@ def main():
         with (args.out / "acoustic_events.jsonl").open("x") as log:
             def record(event, **details):
                 log.write(json.dumps(dict(event=event, **details), allow_nan=False) + "\n")
-            samples, counts, updates = replay(db, start, end, record)
+            samples, counts, updates = replay(db, start, end, record,
+                                              estimator=DelayedMapXY if args.delayed_map_xy else CausalXY)
         fresh = [x for x in samples if x.recent_acoustic]
         result = dict(mode="receipt-order horizontal diagnostic, no ROS or control publication",
+                      position_mode="delayed_map_xy" if args.delayed_map_xy else "continuous_diagnostic",
                       capture=str(args.capture.resolve()), truth_loaded=args.evaluate_truth,
                       task_s=(end - start) / NS, input_counts=counts, acoustic_updates=updates,
                       samples=len(samples), fresh_samples=len(fresh),
