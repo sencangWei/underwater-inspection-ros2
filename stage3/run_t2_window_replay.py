@@ -1,4 +1,4 @@
-"""Replay unchanged T2 sensor packets for a historical-state-window comparison."""
+"""Replay unchanged T2 sensor packets on isolated estimator settings."""
 
 import argparse
 import ast
@@ -42,6 +42,7 @@ PASS_ENV = dict(STAGE2_PUBLISH_COVARIANCE='1', STAGE2_VIO_STARTUP_MODE='supporte
                 STAGE2_SQRT_BACKWARD_RANK='1', STAGE2_SQRT_TARGET_QR='1')
 SOURCE_PROFILE = dict(ROS_LOCALHOST_ONLY='1', RMW_IMPLEMENTATION='rmw_fastrtps_cpp',
                       OPENBLAS_NUM_THREADS='1', OMP_NUM_THREADS='1')
+HUBER_ENV = 'STAGE2_RELATIVE_XY_HUBER_SIGMA'
 
 
 def packet_payloads(bag):
@@ -72,13 +73,19 @@ def node_decisions(text, packets, start, end):
             continue
         kind, fields = decisions.get((ref, moving, available), ('NOT_PROCESSED', {}))
         frame = int(fields['frame_ns']) if 'frame_ns' in fields else None
+        def fit_error(x, y):
+            if x not in fields or y not in fields:
+                return None
+            return float(np.hypot(float(fields[x])-float(fields['dx_m']), float(fields[y])-float(fields['dy_m'])))
         result.append(dict(moving_task_s=(moving-start)/1e9, reference_ns=ref, moving_ns=moving,
                            available_ns=available, frame_ns=frame,
                            reference_age_s=(frame-ref)/1e9 if frame is not None else None,
                            decision=kind, reason=fields.get('reason'),
-                           post_fit_error_m=(float(np.hypot(float(fields['predicted_x_m'])-float(fields['dx_m']),
-                                                            float(fields['predicted_y_m'])-float(fields['dy_m'])))
-                                             if 'predicted_x_m' in fields else None),
+                           pre_fit_error_m=fit_error('pre_predicted_x_m','pre_predicted_y_m'),
+                           post_fit_error_m=fit_error('predicted_x_m','predicted_y_m'),
+                           sigma_m=float(fields['sigma_m']) if 'sigma_m' in fields else None,
+                           huber_delta_sigma=(float(fields['huber_cutoff_sigma'])
+                                              if 'huber_cutoff_sigma' in fields else None),
                            reference_bracket_ns=[int(fields[k]) for k in ('ref_lo_ns','ref_hi_ns') if k in fields]))
     return result
 
@@ -87,7 +94,33 @@ def stats(rows):
     return dict(n=len(rows), median_ms=float(np.median(rows)), p95_ms=float(np.percentile(rows,95))) if rows else dict(n=0)
 
 
-def replay(source, out, frames, relative_mode='on', solver_trace=False, solver_iterations=None):
+def experiment_binary(manifest, source_hash):
+    info = json.loads(manifest.read_text())
+    if info['passed'] is not True or info['baseline_preserved_sha256'] != source_hash:
+        raise ValueError('experiment build baseline differs from the frozen capture')
+    binary = Path(info['candidate']).resolve(strict=True)
+    digest = sha256(binary.read_bytes()).hexdigest()
+    if binary.samefile(NATIVE) or digest == source_hash or digest != info['candidate_sha256']:
+        raise ValueError('experiment requires its distinct and verified candidate executable')
+    return binary, digest
+
+
+def huber_proof_errors(decisions, expected):
+    if not decisions or any(d['decision'] != 'FACTOR' for d in decisions):
+        return ['candidate did not attach every frozen task factor']
+    if any(d['huber_delta_sigma'] != expected or d['sigma_m'] != .08 for d in decisions):
+        return ['candidate logs did not verify the requested cutoff and unchanged measurement sigma']
+    if any(not all(v is not None and np.isfinite(v) for v in (d['pre_fit_error_m'], d['post_fit_error_m']))
+           for d in decisions):
+        return ['candidate missing native before/after residual evidence']
+    if any(d['frame_ns'] is None or not d['reference_ns'] < d['moving_ns'] <= d['available_ns'] <= d['frame_ns']
+           for d in decisions):
+        return ['candidate had a noncausal factor attachment']
+    return []
+
+
+def replay(source, out, frames, relative_mode='on', solver_trace=False, solver_iterations=None,
+           huber_build=None, huber_sigma=None):
     bag = source/'raw'
     frozen = (source/'config_snapshot/svin2-application.yaml').read_text()
     cfg, count = re.subn(r'(?m)^numImuFrames: (20|24)$', f'numImuFrames: {frames}', frozen)
@@ -103,6 +136,7 @@ def replay(source, out, frames, relative_mode='on', solver_trace=False, solver_i
     captured_hash = json.loads((source/'summary.json').read_text())['svin2_sha256']
     if sha256(NATIVE.read_bytes()).hexdigest() != captured_hash:
         raise ValueError('installed native executable differs from the capture')
+    binary, binary_hash = experiment_binary(huber_build, captured_hash) if huber_build else (NATIVE, captured_hash)
     packets = packet_payloads(bag)
     if not packets:
         raise ValueError('recording has no frozen acoustic packets')
@@ -111,8 +145,10 @@ def replay(source, out, frames, relative_mode='on', solver_trace=False, solver_i
     snap.mkdir()
     (snap/'svin2-application.yaml').write_text(cfg)
     shutil.copy2(__file__, snap/'run_t2_window_replay.py')
+    if huber_build:
+        shutil.copy2(huber_build, snap/'native-build.json')
     native_index = next(i for i, arg in enumerate(cmd) if Path(arg).name == NATIVE.name)
-    cmd[native_index] = str(NATIVE)
+    cmd[native_index] = str(binary)
     cmd = [f'config_filename:={snap/"svin2-application.yaml"}' if x.startswith('config_filename:=') else x
            for x in cmd]
     play = ['ros2','bag','play',str(bag),'--delay','1','--disable-keyboard-controls','--topics',*ALLOWED]
@@ -122,9 +158,12 @@ def replay(source, out, frames, relative_mode='on', solver_trace=False, solver_i
     pass_env = {**PASS_ENV, 'STAGE2_RELATIVE_XY_MODE': relative_mode}
     if solver_trace:
         pass_env['STAGE2_VIO_SOLVER_TRACE'] = '1'
+    if huber_sigma is not None:
+        pass_env[HUBER_ENV] = str(huber_sigma)
     env = {**os.environ, **pass_env, 'LD_LIBRARY_PATH': ':'.join([*map(str,libs), os.environ.get('LD_LIBRARY_PATH','')])}
     (out/'command.json').write_text(json.dumps(dict(native=cmd, player=play, window=frames, environment=pass_env,
-                                                  capture=str(source), binary_sha256=captured_hash), indent=2)+'\n')
+                                                  capture=str(source), binary_sha256=binary_hash,
+                                                  capture_binary_sha256=captured_hash), indent=2)+'\n')
     events = [json.loads(line) for line in (source/'pilot.jsonl').read_text().splitlines()]
     start = next(e['source_ns'] for e in events if e['event']=='task_started')
     end = next(e['source_ns'] for e in events if e['event'] in ('run_failed','task_finished'))
@@ -188,6 +227,8 @@ def replay(source, out, frames, relative_mode='on', solver_trace=False, solver_i
         errors.append('missing source clock or output positions')
     if packets != observed:
         errors.append(f'frozen packet delivery mismatch: {len(packets)} recorded vs {len(observed)} replayed')
+    if huber_sigma is not None:
+        errors.extend(huber_proof_errors(decisions, huber_sigma))
     clock_by_source = dict(clocks)
     timing = []
     if clock_by_source:
@@ -211,6 +252,7 @@ def replay(source, out, frames, relative_mode='on', solver_trace=False, solver_i
         cw.writerows(poses)
     summary = dict(passed=not errors, issues=errors, window_frames=frames, relative_mode=relative_mode,
                    solver_trace=solver_trace, override_solver_iterations=solver_iterations,
+                   experiment_huber_delta_sigma=huber_sigma, native_sha256=binary_hash,
                    all_frozen_packets=len(packets), observed_frozen_packets=len(observed),
                    native_task_decisions=decisions, decisions=dict(Counter(r['decision'] for r in decisions)),
                    covariance=stats([q['covariance_ms'] for q in qualities if start<=q['source_ns']<=end]),
@@ -233,9 +275,14 @@ def main():
     p.add_argument('--solver-trace', action='store_true', help='record native convergence diagnostics')
     p.add_argument('--solver-iterations', type=int, choices=(20,),
                    help='offline sensitivity check, changes the frozen 10-iteration cap only')
+    p.add_argument('--huber-build', type=Path, help='manifest of the isolated acoustic factor probe')
+    p.add_argument('--huber-sigma', type=int, choices=(1, 3), help='Huber cutoff for the acoustic probe only')
     a = p.parse_args()
     if a.out.exists() or a.out.with_name(a.out.name+'_failed').exists():
         p.error('use a new output name and preserve failed runs')
+    if ((a.huber_build is None) != (a.huber_sigma is None)
+            or (a.huber_build and (a.frames != 24 or a.relative_mode != 'on' or a.solver_iterations is not None))):
+        p.error('use both Huber options with the fixed 24-frame enabled baseline and no iteration override')
     # Exclude unrelated estimator experiment switches inherited from the shell.
     for key in tuple(os.environ):
         if key.startswith('STAGE2_'):
@@ -243,7 +290,7 @@ def main():
     os.environ.update(SOURCE_PROFILE, ROS_DOMAIN_ID=str(a.domain),
                       FASTRTPS_DEFAULT_PROFILES_FILE=str(ROOT/'stage1/config/fastdds.xml'))
     rc = replay(a.source.resolve(), a.out.resolve(), a.frames, a.relative_mode,
-                a.solver_trace, a.solver_iterations)
+                a.solver_trace, a.solver_iterations, a.huber_build, a.huber_sigma)
     if rc:
         a.out.rename(a.out.with_name(a.out.name+'_failed'))
     return rc
