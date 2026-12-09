@@ -68,12 +68,21 @@ def native_acoustic_decisions(text):
 
 def stopping_observation(stamps, xyz, event, terminal_ns, commands):
     cut = event['source_ns']
-    path = xyz[(stamps >= cut) & (stamps <= terminal_ns), :2]
+    take = (stamps >= cut) & (stamps <= terminal_ns)
+    path, ticks = xyz[take, :2], stamps[take]
     span = np.linalg.norm(path-path[0], axis=1) if len(path) else []
     applied = [m.wrench.force for m in commands if cut < source_ns(m.header.stamp) <= terminal_ns]
+    if len(ticks) > 1 and ticks[-1]-ticks[0] >= NS//5:
+        j = int(ticks.searchsorted(ticks[-1]-NS//5))
+        dt = (ticks[-1]-ticks[j])/NS
+        end_speed = float(np.linalg.norm(path[-1]-path[j])/dt) if dt > 0 else None
+    else:
+        end_speed = None
     return dict(trigger=event, observed_source_seconds=(terminal_ns-cut)/NS,
                 truth_pose_samples=len(path), max_planar_slip_m=float(np.max(span)) if len(span) else None,
                 terminal_planar_slip_m=float(span[-1]) if len(span) else None,
+                displacement_ne_m=(path[-1]-path[0]).tolist() if len(path) else None,
+                tail_speed_over_last_0_2_s_mps=end_speed,
                 wrench_count_after_trigger=len(applied),
                 nonzero_horizontal_wrenches_after_trigger=sum(int(abs(f.x)+abs(f.y)>1e-9) for f in applied))
 

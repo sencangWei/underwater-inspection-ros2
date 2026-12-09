@@ -3,6 +3,7 @@
 import argparse
 from hashlib import sha256
 from math import isfinite, radians
+import os
 from pathlib import Path
 import shutil
 import sys
@@ -17,6 +18,27 @@ from t2_sonar_approach_shadow import TRIAL_STANDOFF_M
 
 
 REFERENCE = Path(__file__).with_name('t2_lateral_reference.py')
+
+
+def parse_cpus(value):
+    result = set()
+    for part in value.split(','):
+        lo, sep, hi = part.partition('-')
+        lo, hi = int(lo), int(hi) if sep else int(lo)
+        if not 0 <= lo <= hi < 4096:
+            raise ValueError('invalid CPU range')
+        result.update(range(lo, hi+1))
+    return result
+
+
+def check_native_cpus(parser, selection):
+    if selection is not None:
+        try:
+            cpus = parse_cpus(selection)
+        except ValueError:
+            parser.error('invalid native CPU list')
+        if not cpus <= os.sched_getaffinity(0) or not shutil.which('taskset'):
+            parser.error('taskset and all requested CPUs must be available')
 
 
 def set_spawn_yaw(scene, config):
@@ -41,7 +63,9 @@ def main():
                     help='use a higher threshold for a simulated early-veto positive control')
     ap.add_argument('--proof-at-task-s', type=float,
                     help='only raise the veto threshold at this task time; 2 m stays armed initially')
+    ap.add_argument('--native-cpus', help='optional CPU mask just for SVIn2 on this machine')
     args = ap.parse_args()
+    check_native_cpus(ap, args.native_cpus)
     if args.domain not in range(1, 233) or args.domain in (73, 84, 217, 219, 220, 221, 225, 229, 230, 231):
         ap.error('use an unused isolated local ROS domain')
     if not 1 <= args.sequence <= 99:
@@ -81,6 +105,7 @@ def main():
             f'sonar_standoff_m={args.standoff_m}\nproof_at_task_s={args.proof_at_task_s}\n'
             f'sonar_guard_sector_bins={T2_SECTOR}\n'
             f'sonar_stream_wall_limit_s={SONAR_STREAM_WALL_LIMIT_S}\nzero_wrench_tail_s={ZERO_WRENCH_TAIL_S}\n'
+            f'native_cpus={args.native_cpus}\n'
             f'flags={" ".join(profile)}\nreference_sha256={REFERENCE_SHA}\nrun_sha256={current}\n')
         return scene, assets, conf
 
@@ -93,6 +118,8 @@ def main():
                    'STAGE3_T2_STANDOFF_M': str(args.standoff_m),
                    'STAGE3_T2_STANDOFF_PROOF_S': ('' if args.proof_at_task_s is None
                                                  else str(args.proof_at_task_s))}
+        elif label == 'svin2' and args.native_cpus is not None:
+            argv = ['taskset', '-c', args.native_cpus, *argv]
         return spawn_original(log, processes, label, argv, env)
 
     runner.config_snapshot, runner.spawn = snapshot, spawn
