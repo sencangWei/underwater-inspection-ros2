@@ -253,3 +253,21 @@ OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 stage3/run_b0_guarded_stereo_ra
 使用同包 5 m 光轴范围内、通过双目左右一致性与纹理检查的量测。比较原始射线、多视角确认并按深度缩短自由前缀、增加已有占据冲突否决与独立自由票、只写占据。确认只读取原始时刻以前的两个相互分离的视角。一条射线与先前估计占据的保护区冲突时不写自由。未知体素仍未知，占据优先。真值只在影子体积已经保存之后用于评分。不修改 RTAB-Map、飞控、Nav2 或 OctoMap 生产链，不代表传感器回放的真实运行速度。
 
 三包独立 B0 录制（47 / 119 / 81 采样双目视角）内，末版守门均没有把参考两柱和箱体内部的体素中心标成自由，但在 0.55 m 条件下也都没有合格自由体素。该方法现阶段只适合作为影子评估。若要证明三维绕管，需围绕候选路径增加有重叠的不同深度和角度观测，并在走管上方或下方之前确认整段体积，不以缩小净空或跳过未知换取出路。现有冲突规则只否决新射线，不追溯清除后到障碍背后的全部旧自由票。
+
+### B0 侧柱近距补扫与逐点视差展示候选
+
+固定 12 cm 相机平移门槛会丢掉一部分对远侧柱有横向视差的有效观测。默认双目筛查不变。仅离线显式选开 `--dense-keyframes --compare-ray-parallax` 可在相互有时间和横向基线的两个见证视角都通过原深度及往返回投条件时恢复额外点。额外点仅追加到没有严格点的 6 cm 体素，不更新严格版 XYZ、RGB 或三角面，也不产生自由空间。近距补扫可用 `--max-depth-m 4` 作为限制远点的独立展示对照。
+
+```bash
+source scripts/env.sh
+export STAGE1_BRIDGE_BUILD_ROOT="$PWD/.local/stage2-sample-clock"
+source "$STAGE1_BRIDGE_BUILD_ROOT/bridge-install/local_setup.bash"
+export LD_LIBRARY_PATH="$STAGE1_BRIDGE_BUILD_ROOT/core-install/lib:$LD_LIBRARY_PATH"
+python3 stage3/run_b0_multiview_survey.py --side-pillars --domain 232 --sequence NEW_NUMBER
+python3 stage3/reconstruct_stereo_surface.py \
+  evidence/phase3/B0_svin2_side_pillar_survey_EXISTING \
+  evidence/phase3/B0_side_pillar_reconstruction_NEW \
+  --dense-keyframes --compare-ray-parallax --max-depth-m 4
+```
+
+实际补扫完成一次。共同比较的 352 个侧柱参考片中，原长包稠密采样加逐点视差支持 53 个，单独近距补扫用相同算法、不截到 4 m 时支持 220 个，4 m 仅展示版本支持 176 个。后者更易辨认，但侧柱邻域表面距离 P95 仍约 0.60 m。该结果不是全场地图或路径验收。

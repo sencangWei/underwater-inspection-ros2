@@ -8,6 +8,7 @@ depth and repeat-view support. This is a diagnostic replay, not a control input.
 import argparse
 from collections import Counter
 from dataclasses import dataclass
+from itertools import combinations
 import json
 from pathlib import Path
 import sqlite3
@@ -74,11 +75,12 @@ def read_poses(db):
     return result
 
 
-def select_keys(poses):
+def select_keys(poses, *, dense=False):
+    min_time, min_shift, min_angle = (150_000_000,.02,1.) if dense else (250_000_000,.04,2.)
     selected, last = [], None
     for tick, (p, q, epoch) in sorted(poses.items()):
-        newer = last is None or epoch != last[-1] or (tick-last[0] >= 250_000_000 and (
-            np.linalg.norm(p-last[1]) >= .04 or (last[2].inv()*q).magnitude() >= np.deg2rad(2.)))
+        newer = last is None or epoch != last[-1] or (tick-last[0] >= min_time and (
+            np.linalg.norm(p-last[1]) >= min_shift or (last[2].inv()*q).magnitude() >= np.deg2rad(min_angle)))
         if newer:
             selected.append(tick)
             last = (tick, p, q, epoch)
@@ -128,9 +130,9 @@ def stereo_depth(left, right, fb, matcher):
     return np.where(keep,z,0.), int(np.count_nonzero(zkeep)), int(np.count_nonzero(keep))
 
 
-def read_views(db, poses, scene, counts):
+def read_views(db, poses, scene, counts, *, dense=False):
     mounts, baseline = read_stereo_rig(scene)
-    keys = select_keys(poses)
+    keys = select_keys(poses,dense=dense)
     counts['admitted_odometry'] = len(poses)
     counts['sampled_key_ticks'] = len(keys)
     keep = set(keys)
@@ -222,9 +224,26 @@ def patch_faces(ids, xyz, max_edge=.12):
     return faces[(gap<=max_edge).all(axis=1)]
 
 
-def eligible_pair(view, other):
+def eligible_pair(view, other, min_center_m=MIN_NEIGHBOR_M):
     return (view.epoch == other.epoch and abs(other.tick-view.tick) >= 600_000_000
-            and MIN_NEIGHBOR_M <= np.linalg.norm(other.center-view.center) <= MAX_NEIGHBOR_M)
+            and min_center_m <= np.linalg.norm(other.center-view.center) <= MAX_NEIGHBOR_M)
+
+
+def witness_pair_support(world, witnesses):
+    """Two supporting cameras must also be separated from each other."""
+    supported = np.zeros(len(world), dtype=bool)
+    for (a, valid_a), (b, valid_b) in combinations(witnesses, 2):
+        if not eligible_pair(a,b,min_center_m=MIN_PARALLAX_M):
+            continue
+        pair = np.flatnonzero(valid_a & valid_b & ~supported)
+        shift = b.center-a.center
+        # Remove the component along the first witness's ray; moving straight
+        # toward the same point cannot make duplicate evidence independent.
+        dirs=world[pair]-a.center
+        d2=np.einsum('ij,ij->i',dirs,dirs)
+        transverse_sq=float(shift@shift)-(dirs@shift)**2/np.maximum(d2,1e-12)
+        supported[pair]=(d2>1e-12)&(transverse_sq>=MIN_PARALLAX_M**2)
+    return supported
 
 
 def merge_surfaces(points, rgb, points_support, faces):
@@ -246,9 +265,27 @@ def merge_surfaces(points, rgb, points_support, faces):
     return dict(xyz=voxel_xyz.astype(np.float32),rgb=voxel_rgb,faces=mesh,support=voxel_support)
 
 
-def map_from_views(frames, baseline, consensus, counts):
+def attach_recovered_points(strict, strict_points, extra_points, extra_rgb):
+    """Fill only new measured voxels. Never move or recolor the strict map."""
+    if len(extra_points)==0:
+        return strict,0
+    pts=np.concatenate([strict_points,extra_points])
+    _,inv=np.unique(np.floor(pts/VOXEL_M).astype(np.int64),axis=0,return_inverse=True)
+    occupied=np.zeros(inv.max()+1,dtype=bool)
+    occupied[inv[:len(strict_points)]]=True
+    include=~occupied[inv[len(strict_points):]]
+    extra=merge_surfaces(extra_points[include],extra_rgb[include],
+                         np.full(include.sum(),MIN_SUPPORTS,dtype=np.uint16),
+                         np.empty((0,3),dtype=np.int32))
+    combined={k:np.concatenate([strict[k],extra[k]]) for k in ('xyz','rgb','support')}
+    combined['faces']=strict['faces']
+    return combined,len(extra['xyz'])
+
+
+def map_from_views(frames, baseline, consensus, counts, *, ray_parallax=False):
     chunks, colors, faces, views_per_point=[],[],[],[]
-    offset=0
+    extra_points,extra_rgb=[],[]
+    offset,recovered=0,0
     for view in frames:
         v,u=np.mgrid[0:view.depth.shape[0]:PATCH_STEP_PX,0:view.depth.shape[1]:PATCH_STEP_PX]
         z=view.depth[v,u]
@@ -259,9 +296,21 @@ def map_from_views(frames, baseline, consensus, counts):
             continue
         support=np.zeros(len(xyz),dtype=np.uint16)
         if consensus:
+            witnesses=[]
             for other in frames:
-                if eligible_pair(view, other):
-                    support+=view_support(xyz,u0,v0,view,other,view.k[0]*baseline)
+                primary=eligible_pair(view,other)
+                if not (primary or ray_parallax and eligible_pair(view,other,min_center_m=MIN_PARALLAX_M)):
+                    continue
+                agreement=view_support(xyz,u0,v0,view,other,view.k[0]*baseline)
+                if primary:
+                    support+=agreement
+                if ray_parallax and agreement.any():
+                    witnesses.append((other,agreement))
+            if ray_parallax and len(witnesses)>=2:
+                this_recovered=(support<MIN_SUPPORTS)&witness_pair_support(xyz,witnesses)
+                recovered+=int(this_recovered.sum())
+                extra_points.append(xyz[this_recovered])
+                extra_rgb.append(view.rgb[v0[this_recovered],u0[this_recovered]])
         accepted=(support>=MIN_SUPPORTS) if consensus else np.ones(len(xyz),dtype=bool)
         grid=np.full(good.shape,-1,dtype=np.int32)
         line=np.flatnonzero(good.ravel())[accepted]
@@ -275,8 +324,15 @@ def map_from_views(frames, baseline, consensus, counts):
         offset+=len(a)
     if offset==0:
         raise RuntimeError('no supported stereo surface output')
-    result=merge_surfaces(np.concatenate(chunks),np.concatenate(colors),np.concatenate(views_per_point),
+    strict_points=np.concatenate(chunks)
+    result=merge_surfaces(strict_points,np.concatenate(colors),np.concatenate(views_per_point),
                           np.concatenate(faces) if faces else np.empty((0,3),dtype=np.int32))
+    if ray_parallax:
+        counts['extra_samples']=recovered
+        counts['extra_vertices']=0
+        if recovered:
+            result,counts['extra_vertices']=attach_recovered_points(
+                result,strict_points,np.concatenate(extra_points),np.concatenate(extra_rgb))
     counts.update(samples=offset,vertices=len(result['xyz']),triangles=len(result['faces']))
     return result
 
@@ -285,7 +341,15 @@ def main():
     ap=argparse.ArgumentParser(description=__doc__)
     ap.add_argument('source_run',type=Path)
     ap.add_argument('output',type=Path)
+    ap.add_argument('--compare-ray-parallax',action='store_true',
+                    help='also export an offline point candidate using per-ray transverse view separation')
+    ap.add_argument('--dense-keyframes',action='store_true',
+                    help='offline diagnostic: use 150 ms, 2 cm or 1 degree for stereo frame selection')
+    ap.add_argument('--max-depth-m',type=float,default=DEPTH_RANGE_M[1],
+                    help='optional nearer optical depth cap for the complete offline comparison')
     args=ap.parse_args()
+    if not DEPTH_RANGE_M[0] < args.max_depth_m <= DEPTH_RANGE_M[1]:
+        ap.error('maximum depth must be within the offline stereo depth range')
     source,out=args.source_run.resolve(),args.output.resolve()
     (raw,)=(source/'raw').glob('*.db3')
     out.mkdir(parents=True,exist_ok=False)
@@ -294,9 +358,12 @@ def main():
     counts=Counter()
     with sqlite3.connect(f'{raw.as_uri()}?mode=ro',uri=True) as db:
         poses=read_poses(db)
-        frames,baseline=read_views(db,poses,source/'config_snapshot/robot.scn',counts)
+        frames,baseline=read_views(db,poses,source/'config_snapshot/robot.scn',counts,dense=args.dense_keyframes)
     if len(frames)<3:
         raise RuntimeError('fewer than three time- and pose-validated stereo views')
+    if args.max_depth_m<DEPTH_RANGE_M[1]:
+        for view in frames:
+            view.depth[view.depth>args.max_depth_m]=0.
     anchor=min(poses)
     timing={'reads_and_stereo_s':perf_counter()-start}
     summary={'source_run':str(source),'feedback_source':'svin2','truth_role':'not read by this program',
@@ -304,13 +371,18 @@ def main():
              'map_frame':ODOM,'anchor_tick_ns':anchor,'baseline_m':baseline,'views':len(frames),
              'pose_extent_xyz_m':np.ptp(np.stack([v.center for v in frames]),axis=0).tolist(),
              'counts':dict(counts),'profiles':{},'timing':timing,
-             'parameters':dict(depth_range_m=DEPTH_RANGE_M,voxel_m=VOXEL_M,view_support=MIN_SUPPORTS,
+             'parameters':dict(depth_range_m=(DEPTH_RANGE_M[0],args.max_depth_m),voxel_m=VOXEL_M,view_support=MIN_SUPPORTS,
                                lr_max_diff_px=WITHIN_EYE_MAX_DIFF_PX,min_neighbor_m=MIN_NEIGHBOR_M,
-                               lateral_min_neighbor_m=MIN_PARALLAX_M,patch_step_px=PATCH_STEP_PX)}
-    for profile,consensus in (('stereo_only',False),('stereo_surface',True)):
+                               lateral_min_neighbor_m=MIN_PARALLAX_M,patch_step_px=PATCH_STEP_PX,
+                               dense_keyframes=args.dense_keyframes)}
+    profiles=[('stereo_only',False,False),('stereo_surface',True,False)]
+    if args.compare_ray_parallax:
+        profiles.append(('stereo_surface_ray_parallax',True,True))
+        summary['parameters']['extra_witness_profile']='2 other views, mutually time-separated and transverse; no extra mesh or free-space votes'
+    for profile,consensus,adaptive in profiles:
         t0=perf_counter()
         count={}
-        data=map_from_views(frames,baseline,consensus,count)
+        data=map_from_views(frames,baseline,consensus,count,ray_parallax=adaptive)
         np.savez_compressed(out/f'{profile}.npz',**data,anchor_tick_ns=anchor,frame=ODOM)
         summary['profiles'][profile]=count
         timing[f'{profile}_s']=perf_counter()-t0
