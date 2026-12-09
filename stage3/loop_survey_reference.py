@@ -33,6 +33,16 @@ STABLE_KNOTS = np.array(((0., 0., 0., 0.),
                         (34.5, .47, -.60, -.89),
                         (39., .75, -1.02, -.89),
                         (43., .75, -1.02, -.89)))
+# Positive-control variant. Spend 2 s less on the first hold and 3.5 s
+# more on the return hold, preserving all moving segment durations.
+EARLY_RETURN_KNOTS = STABLE_KNOTS.copy()
+EARLY_RETURN_KNOTS[3:-1, 0] -= 2.
+EARLY_RETURN_KNOTS[-1, 0] = 44.5
+LOOP_ROUTES = {
+    'crate-revisit': KNOTS,
+    'crate-revisit-stable': STABLE_KNOTS,
+    'crate-revisit-early-return': EARLY_RETURN_KNOTS,
+}
 
 
 def add_crate_texture(scene, snapshot):
@@ -80,9 +90,9 @@ def main():
     if os.environ.get('STAGE3_LOOP_SURVEY') != '1':
         raise SystemExit('use the isolated B0 live runner with --route crate-revisit')
     mode = os.environ.get('STAGE3_LOOP_ROUTE', 'crate-revisit')
-    if mode not in ('crate-revisit', 'crate-revisit-stable'):
+    if mode not in LOOP_ROUTES:
         raise SystemExit('invalid B0 loop survey route')
-    knots = STABLE_KNOTS if mode == 'crate-revisit-stable' else KNOTS
+    knots = LOOP_ROUTES[mode]
     survey.reference = lambda anchor, elapsed: reference(anchor, elapsed, knots)
     survey.within_corridor = within_corridor
     survey.TASK_SECONDS = float(knots[-1, 0])

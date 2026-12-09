@@ -1,10 +1,35 @@
 from pathlib import Path
+from hashlib import sha256
 import sys
 
 import numpy as np
+import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from run_t2_window_replay import huber_proof_errors, node_decisions
+from run_t2_window_replay import huber_proof_errors, marginal_environment, node_decisions, replay_binary_hash
+
+
+def test_paired_modes_only_change_three_marginal_switches():
+    planar, full = marginal_environment('horizontal'), marginal_environment('full')
+    assert planar == marginal_environment(None)
+    assert (set(planar)-set(full)) == {'STAGE2_HORIZONTAL_MARGINALS', 'STAGE2_SQRT_TARGET_QR'}
+    assert (set(full)-set(planar)) == {'STAGE2_SQUARE_ROOT_COVARIANCE'}
+    assert all(planar[k] == full[k] for k in set(planar)&set(full))
+    assert marginal_environment('full-target-qr') == {**full, 'STAGE2_SQRT_FULL_TARGET_QR':'1'}
+
+
+def test_original_hash_gate_and_explicitly_new_replay_baseline(tmp_path):
+    binary = tmp_path/'okvis_node'
+    binary.write_bytes(b'current native executable')
+    actual = sha256(binary.read_bytes()).hexdigest()
+    assert replay_binary_hash(binary, actual) == actual
+    with pytest.raises(ValueError, match='differs from the capture'):
+        replay_binary_hash(binary, 'archived')
+    assert replay_binary_hash(binary, 'archived', actual) == actual
+    with pytest.raises(ValueError, match='explicitly verified'):
+        replay_binary_hash(binary, 'archived', 'wrong')
+    with pytest.raises(ValueError, match='explicitly verified'):
+        replay_binary_hash(binary, actual, actual)
 
 
 def test_post_factor_records_native_pre_and_post_fit_with_cutoff():

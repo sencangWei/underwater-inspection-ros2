@@ -6,7 +6,9 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from loop_survey_reference import KNOTS, STABLE_KNOTS, TASK_SECONDS, add_crate_texture, reference, within_corridor
+from loop_survey_reference import (
+    EARLY_RETURN_KNOTS, KNOTS, STABLE_KNOTS, TASK_SECONDS, add_crate_texture, reference, within_corridor,
+)
 
 
 def test_box_circuit_leaves_and_returns_to_same_view_within_corridor():
@@ -47,3 +49,16 @@ def test_texture_control_changes_only_crate_look(tmp_path):
     target = altered.find('./looks/look').attrib.pop('texture')
     assert Path(target).is_file()
     assert ET.tostring(altered) == original
+
+
+def test_early_return_reallocates_dwell_without_changing_motion_or_corridor():
+    early, stable = EARLY_RETURN_KNOTS, STABLE_KNOTS
+    np.testing.assert_array_equal(early[:, 1:], stable[:, 1:])
+    moving = np.any(np.diff(stable[:, 1:], axis=0) != 0, axis=1)
+    np.testing.assert_array_equal(np.diff(early[:, 0])[moving], np.diff(stable[:, 0])[moving])
+    assert early[-2, 0] == stable[-2, 0] - 2.
+    assert early[-1, 0] - early[-2, 0] == 7.5
+    assert early[-1, 0] < 45.
+    anchor = np.array([.2, -.3, 2.5, .4])
+    for t in np.linspace(0., early[-1, 0], 257):
+        assert within_corridor(anchor, reference(anchor, t, early))

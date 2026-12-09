@@ -15,7 +15,7 @@ import yaml
 
 from b0_live_runner_observer import DERIVED, LIVE_TF, LIVE_TF_STATIC
 from contour_survey_reference import CONTACTS, PHASE2
-from loop_survey_reference import add_crate_texture
+from loop_survey_reference import LOOP_ROUTES, add_crate_texture
 from run_b0_contour_survey import PROFILE, ROOT, SOURCE
 
 
@@ -107,7 +107,7 @@ def main():
                     help='window presentation cap; does not change sensor or physics rates')
     ap.add_argument('--trace-graphics', action='store_true',
                     help='record graphics timings and paired stereo publication times in run.log')
-    loop_routes = ('crate-revisit', 'crate-revisit-stable')
+    loop_routes = tuple(LOOP_ROUTES)
     ap.add_argument('--route', choices=('bench', *loop_routes), default='bench',
                     help='opt-in route that returns to a prior box-corner view')
     ap.add_argument('--crate-texture-control', action='store_true',

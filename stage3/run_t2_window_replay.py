@@ -22,6 +22,7 @@ from rclpy.qos import qos_profile_sensor_data
 from rclpy.serialization import deserialize_message
 from nav_msgs.msg import Odometry
 from rosgraph_msgs.msg import Clock
+from sensor_msgs.msg import FluidPressure
 from std_msgs.msg import String
 
 
@@ -121,9 +122,32 @@ def huber_proof_errors(decisions, expected):
     return []
 
 
+def marginal_environment(mode):
+    env = PASS_ENV.copy()
+    if mode in ('full', 'full-target-qr'):
+        del env['STAGE2_HORIZONTAL_MARGINALS'], env['STAGE2_SQRT_TARGET_QR']
+        env['STAGE2_SQUARE_ROOT_COVARIANCE'] = '1'
+        if mode == 'full-target-qr':
+            env['STAGE2_SQRT_FULL_TARGET_QR'] = '1'
+    elif mode not in (None, 'horizontal'):
+        raise ValueError('unknown marginal replay mode')
+    return env
+
+
+def replay_binary_hash(installed, captured, paired_sha=None):
+    actual = sha256(installed.read_bytes()).hexdigest()
+    if paired_sha is not None:
+        if actual != paired_sha or actual == captured:
+            raise ValueError('paired replay requires an explicitly verified different native hash')
+    elif actual != captured:
+        raise ValueError('installed native executable differs from the capture')
+    return actual
+
+
 def replay(source, out, frames, relative_mode='on', solver_trace=False, solver_iterations=None,
            huber_build=None, huber_sigma=None, attribution_build=None, without_bench_pin=False,
-           reprojection_build=None, observer_setup=None):
+           reprojection_build=None, observer_setup=None, paired_sha=None, paired_marginals=None,
+           paired_binary=None):
     bag = source/'raw'
     frozen = (source/'config_snapshot/svin2-application.yaml').read_text()
     cfg, count = re.subn(r'(?m)^numImuFrames: (20|24)$', f'numImuFrames: {frames}', frozen)
@@ -137,10 +161,16 @@ def replay(source, out, frames, relative_mode='on', solver_trace=False, solver_i
     cmd = ast.literal_eval(next(x.removeprefix('START svin2 ') for x in original.splitlines()
                                 if x.startswith('START svin2 ')))
     captured_hash = json.loads((source/'summary.json').read_text())['svin2_sha256']
-    if sha256(NATIVE.read_bytes()).hexdigest() != captured_hash:
-        raise ValueError('installed native executable differs from the capture')
     manifest = huber_build or attribution_build or reprojection_build
-    binary, binary_hash = experiment_binary(manifest, captured_hash) if manifest else (NATIVE, captured_hash)
+    if ((paired_sha is None) != (paired_marginals is None)
+            or (paired_binary is not None and paired_sha is None)
+            or (paired_marginals == 'full-target-qr' and paired_binary is None)
+            or (paired_sha is not None and (manifest or frames != 20 or cfg != frozen
+                or relative_mode != 'on' or solver_trace or without_bench_pin))):
+        raise ValueError('paired replay requires the frozen 20-frame settings and exactly one marginals switch')
+    run_native = paired_binary if paired_binary is not None else NATIVE
+    installed_hash = replay_binary_hash(run_native, captured_hash, paired_sha)
+    binary, binary_hash = experiment_binary(manifest, captured_hash) if manifest else (run_native, installed_hash)
     packets = packet_payloads(bag)
     if not packets:
         raise ValueError('recording has no frozen acoustic packets')
@@ -155,11 +185,14 @@ def replay(source, out, frames, relative_mode='on', solver_trace=False, solver_i
     cmd[native_index] = str(binary)
     cmd = [f'config_filename:={snap/"svin2-application.yaml"}' if x.startswith('config_filename:=') else x
            for x in cmd]
+    from feedback_contract import SOURCE_PRESSURE
     play = ['ros2','bag','play',str(bag),'--delay','1','--disable-keyboard-controls','--topics',*ALLOWED]
+    if paired_sha is not None:
+        play.append(SOURCE_PRESSURE)
     stage2 = ROOT/'.local'
     libs = [stage2/'stage2-svin2-acceptance/build',
             stage2/'stage2-svin2-main/install-vendored-apps-metis-link/okvis_ros/lib']
-    pass_env = {**PASS_ENV, 'STAGE2_RELATIVE_XY_MODE': relative_mode}
+    pass_env = {**marginal_environment(paired_marginals), 'STAGE2_RELATIVE_XY_MODE': relative_mode}
     if solver_trace:
         pass_env['STAGE2_VIO_SOLVER_TRACE'] = '1'
     if huber_sigma is not None:
@@ -170,10 +203,15 @@ def replay(source, out, frames, relative_mode='on', solver_trace=False, solver_i
             pass_env[ATTRIBUTION_GROUP_ENV] = '1'
     if without_bench_pin:
         pass_env.pop('STAGE2_VIO_BENCH_PINNED')
-    env = {**os.environ, **pass_env, 'LD_LIBRARY_PATH': ':'.join([*map(str,libs), os.environ.get('LD_LIBRARY_PATH','')])}
+    ambient = {k:v for k,v in os.environ.items() if paired_sha is None or not k.startswith('STAGE2_')}
+    env = {**ambient, **pass_env, 'LD_LIBRARY_PATH': ':'.join([*map(str,libs), os.environ.get('LD_LIBRARY_PATH','')])}
+    runtime_lib = libs[0]/'libokvis_ros__rosidl_typesupport_cpp.so'
     (out/'command.json').write_text(json.dumps(dict(native=cmd, player=play, window=frames, environment=pass_env,
                                                   capture=str(source), binary_sha256=binary_hash,
-                                                  capture_binary_sha256=captured_hash), indent=2)+'\n')
+                                                  capture_binary_sha256=captured_hash, paired_marginals=paired_marginals,
+                                                  config_sha256=sha256(cfg.encode()).hexdigest(),
+                                                  native_typesupport_sha256=sha256(runtime_lib.read_bytes()).hexdigest()
+                                                  if paired_sha is not None else None), indent=2)+'\n')
     events = [json.loads(line) for line in (source/'pilot.jsonl').read_text().splitlines()]
     start = next(e['source_ns'] for e in events if e['event']=='task_started')
     end = next(e['source_ns'] for e in events if e['event'] in ('run_failed','task_finished'))
@@ -181,15 +219,35 @@ def replay(source, out, frames, relative_mode='on', solver_trace=False, solver_i
     obs = rclpy.create_node('t2_window_replay_audit')
     observed, qualities, odoms, clocks, poses = [], [], [], [], []
     obs.create_subscription(String, RELATIVE_TOPIC, lambda m: observed.append(m.data), 32)
-    obs.create_subscription(String, QUALITY, lambda m: qualities.append(json.loads(m.data)), 64)
+    shadow, admissions = None, []
+    if paired_sha is not None:
+        from feedback_contract import FeedbackContract, RawPressure
+        from feedback_contract_node import to_raw
+        shadow = FeedbackContract('svin2', allow_status_covariance=True,
+                                  horizontal_marginals=paired_marginals=='horizontal')
+        obs.create_subscription(FluidPressure, SOURCE_PRESSURE, lambda m: shadow.observe_pressure(
+            RawPressure(stamp_ns(m.header.stamp),m.header.frame_id,m.fluid_pressure,m.variance),time.monotonic_ns()),
+            qos_profile_sensor_data)
+    def capture_quality(m):
+        row, now = json.loads(m.data), time.monotonic_ns()
+        qualities.append(row)
+        if shadow is not None:
+            shadow.observe_status('svin2', row, now)
+    obs.create_subscription(String, QUALITY, capture_quality, 64)
     def capture_pose(m):
         tick = stamp_ns(m.header.stamp)
         p, q = m.pose.pose.position, m.pose.pose.orientation
         odoms.append((tick, time.monotonic_ns()))
         poses.append((tick, p.x, p.y, p.z, q.x, q.y, q.z, q.w))
+        if shadow is not None:
+            shadow.observe_odom('svin2', to_raw(m), odoms[-1][1])
     obs.create_subscription(Odometry, ODOM, capture_pose, qos_profile_sensor_data)
-    obs.create_subscription(Clock, '/clock', lambda m: clocks.append((stamp_ns(m.clock),time.monotonic_ns())),
-                            qos_profile_sensor_data)
+    def capture_clock(m):
+        tick, now = stamp_ns(m.clock), time.monotonic_ns()
+        clocks.append((tick, now))
+        if shadow is not None:
+            shadow.observe_clock(tick, now)
+    obs.create_subscription(Clock, '/clock', capture_clock, qos_profile_sensor_data)
     if observer_setup is not None:
         observer_setup(obs)
     native = player = None
@@ -198,8 +256,16 @@ def replay(source, out, frames, relative_mode='on', solver_trace=False, solver_i
     with (out/'node.log').open('x') as nl, (out/'player.log').open('x') as pl:
         try:
             native = subprocess.Popen(cmd, env=env, stdout=nl, stderr=subprocess.STDOUT, start_new_session=True)
+            last_shadow_ns = 0
             def spin():
+                nonlocal last_shadow_ns
                 rclpy.spin_once(obs, timeout_sec=.02)
+                now = time.monotonic_ns()
+                if shadow is not None and now-last_shadow_ns >= 20_000_000:
+                    last_shadow_ns = now
+                    verdict = shadow.evaluate(now)
+                    admissions.append(dict(verdict.status, odometry_published=False, shadow_only=True,
+                                           would_publish=verdict.odometry is not None))
                 if (native.poll() is not None or any(obs.count_publishers(t) for t in FORBIDDEN)
                         or obs.count_publishers('/clock') > 1):
                     raise RuntimeError('unexpected graph publisher or native estimator exit')
@@ -243,6 +309,9 @@ def replay(source, out, frames, relative_mode='on', solver_trace=False, solver_i
         errors.extend(huber_proof_errors(decisions, huber_sigma))
     if attribution_build and '[STAGE2_RELATIVE_XY_CERES]' not in (out/'node.log').read_text(errors='replace'):
         errors.append('candidate did not produce the native Ceres graph audit')
+    if paired_marginals == 'full-target-qr' and 'STAGE2_COVARIANCE_SQRT_FULL_TARGET_QR enabled=1' not in (
+            out/'node.log').read_text(errors='replace'):
+        errors.append('candidate did not verify the selected full QR branch')
     clock_by_source = dict(clocks)
     timing = []
     if clock_by_source:
@@ -264,11 +333,16 @@ def replay(source, out, frames, relative_mode='on', solver_trace=False, solver_i
         cw = csv.writer(f)
         cw.writerow(['source_ns', 'x_m', 'y_m', 'z_m', 'qx', 'qy', 'qz', 'qw'])
         cw.writerows(poses)
+    if shadow is not None:
+        with (out/'shadow-admission.jsonl').open('x') as f:
+            for row in admissions:
+                f.write(json.dumps(row, allow_nan=False)+'\n')
     summary = dict(passed=not errors, issues=errors, window_frames=frames, relative_mode=relative_mode,
                    solver_trace=solver_trace, override_solver_iterations=solver_iterations,
                    experiment_huber_delta_sigma=huber_sigma, experiment_graph_attribution=bool(attribution_build),
                    experiment_reprojection_consistency=bool(reprojection_build),
                    bench_pin_enabled=not without_bench_pin, native_sha256=binary_hash,
+                   paired_marginals=paired_marginals, shadow_admission=shadow is not None,
                    all_frozen_packets=len(packets), observed_frozen_packets=len(observed),
                    native_task_decisions=decisions, decisions=dict(Counter(r['decision'] for r in decisions)),
                    covariance=stats([q['covariance_ms'] for q in qualities if start<=q['source_ns']<=end]),
@@ -298,6 +372,10 @@ def main():
                    help='offline disable the simulated first three-second bench factor, retaining supported initialization')
     p.add_argument('--reprojection-build', type=Path,
                    help='manifest of the isolated reprojection residual/Jacobian consistency candidate')
+    p.add_argument('--paired-native-sha256', help='explicitly pin a new native baseline, not the archived executable')
+    p.add_argument('--paired-native-binary', type=Path, help='optional isolated binary used by both paired arms')
+    p.add_argument('--paired-marginals', choices=('horizontal', 'full', 'full-target-qr'),
+                   help='new matched-build comparison, never a historical baseline replay')
     a = p.parse_args()
     if a.out.exists() or a.out.with_name(a.out.name+'_failed').exists():
         p.error('use a new output name and preserve failed runs')
@@ -311,6 +389,9 @@ def main():
     if a.reprojection_build and (a.huber_build or a.attribution_build or a.frames != 24
                                  or a.relative_mode != 'on' or a.solver_iterations is not None):
         p.error('reprojection differential must use the frozen enabled 24-frame configuration only')
+    if ((a.paired_native_sha256 is None) != (a.paired_marginals is None)
+            or (a.paired_native_sha256 and not re.fullmatch('[a-f0-9]{64}', a.paired_native_sha256))):
+        p.error('paired marginal replay needs both a full SHA-256 and a marginal mode')
     # Exclude unrelated estimator experiment switches inherited from the shell.
     for key in tuple(os.environ):
         if key.startswith('STAGE2_'):
@@ -319,7 +400,9 @@ def main():
                       FASTRTPS_DEFAULT_PROFILES_FILE=str(ROOT/'stage1/config/fastdds.xml'))
     rc = replay(a.source.resolve(), a.out.resolve(), a.frames, a.relative_mode,
                 a.solver_trace, a.solver_iterations, a.huber_build, a.huber_sigma,
-                a.attribution_build, a.without_bench_pin, a.reprojection_build)
+                a.attribution_build, a.without_bench_pin, a.reprojection_build,
+                paired_sha=a.paired_native_sha256, paired_marginals=a.paired_marginals,
+                paired_binary=a.paired_native_binary.resolve() if a.paired_native_binary else None)
     if rc:
         a.out.rename(a.out.with_name(a.out.name+'_failed'))
     return rc
