@@ -12,6 +12,7 @@ from pipe_survey_reference import (
     OBLIQUE_SECONDS,
     REVISIT_KNOTS,
     REVISIT_SECONDS,
+    TIMING_SECONDS,
     reference,
     within_corridor,
 )
@@ -35,6 +36,12 @@ def test_default_pipe_survey_reference_is_unchanged():
     anchor = np.array([0.,0.,2.5,0.])
     for t,x,y,z,yaw in KNOTS:
         assert np.allclose(reference(anchor,t),[x,y,2.5+z,yaw])
+
+
+def test_short_timing_prefix_never_enters_the_cross_pipe_zone():
+    anchor = np.array([0.,0.,2.5,0.])
+    assert all(reference(anchor,t,EARLY_KNOTS)[0]<.93 for t in np.linspace(0.,TIMING_SECONDS,251))
+    assert reference(anchor,TIMING_SECONDS,EARLY_KNOTS)[2]>3.65
 
 
 def test_revisit_observations_share_anchor_and_use_displaced_opposing_views():

@@ -23,6 +23,12 @@ SONAR = '/bluerov2/msis/last_beam'
 TRACE = re.compile(
     r'\[(\d+)\.(\d{9})\].*STAGE1_STEREO snapshot=\d+ stamp_ns=(\d+) publish_us=(\d+)'
 )
+ASYNC_TOTAL = re.compile(r'STAGE1_STEREO_ASYNC_TOTAL submitted=(\d+) completed=(\d+) not_ready=(\d+)')
+GRAPHICS = re.compile(
+    r'STAGE1_GRAPHICS .*render_hz=([\d.]+) pipeline_mean_ms=([\d.]+) display_hud_mean_ms=([\d.]+) '
+    r'query_mean_ms=([\d.]+) swap_mean_ms=([\d.]+) gpu_samples=(\d+) gpu_mean_ms=([\d.]+)')
+RENDER_FIELDS = ('render_hz','pipeline_mean_ms','display_hud_mean_ms','query_mean_ms',
+                 'swap_mean_ms','gpu_samples','gpu_mean_ms')
 
 
 def delays(end, start):
@@ -38,6 +44,19 @@ def camera_trace(lines):
             publish_done[sample] = sec * 10**9 + ns
             callback_us[sample] = duration
     return publish_done, callback_us
+
+
+def graphics_trace(lines):
+    windows, readbacks = [], []
+    for line in lines:
+        m = GRAPHICS.search(line)
+        if m:
+            windows.append(dict(zip(RENDER_FIELDS,map(float,m.groups()))))
+        m = ASYNC_TOTAL.search(line)
+        if m:
+            readbacks.append(dict(zip(('submitted','completed','not_ready_polls'),map(int,m.groups()))))
+    return dict(scope='all simulator windows including setup and tail; not per-frame sensor timings',
+                graphics_windows=windows, stereo_async_camera_totals=readbacks)
 
 
 def stale_episodes(snapshots, start, stop):
@@ -92,14 +111,21 @@ def audit(run):
         mapped = {t: origin_wall + round(w) for t, w in zip(stamps, receipt) if np.isfinite(w)}
 
     with (run / 'feedback.jsonl').open() as f:
-        faults = stale_episodes((r for line in f if (r := json.loads(line))['event'] == 'snapshot'), lo, hi)
-    with (run / 'run.log').open() as f:
-        traced, publish_us = camera_trace(f)
+        snapshots = [r for line in f if (r := json.loads(line))['event']=='snapshot']
+    faults = stale_episodes(snapshots,lo,hi)
+    ages = [(r['source_clock_ns']-r['source_ns'])/1e6 for r in snapshots
+            if r.get('full_state_valid') and isinstance(r.get('source_clock_ns'),int)
+            and isinstance(r.get('source_ns'),int) and lo<=r['source_clock_ns']<=hi]
+    lines = (run/'run.log').read_text(errors='replace').splitlines()
+    traced, publish_us = camera_trace(lines)
     traced = {t: w for t, w in traced.items() if t in pair}
     pauses = fault_windows(events, lo, hi)
     return dict(
         run=run.name, terminal=terminal, clock=clock,
-        stereo_pairs=len(pair), matched_native_and_valid_quality=len(pair.keys() & native.keys() & quality.keys()),
+        stereo_pairs=len(pair), stereo_pair_source_hz=len(pair)/((hi-lo)/1e9),
+        stereo_pair_source_gap_ms=stat_ms(np.diff(sorted(pair))/1e6),
+        feedback_source_gap_ms=stat_ms(np.diff(sorted(feedback))/1e6),
+        matched_native_and_valid_quality=len(pair.keys() & native.keys() & quality.keys()),
         matched_feedback=len(pair.keys() & feedback.keys()), sonar_beam_count=len(sonar),
         sonar_beam_source_hz=len(sonar) / ((hi - lo) / 1e9),
         pilot_pauses=len(pauses), pilot_pause_total_s=sum(b - a for a, b in pauses) / 1e9,
@@ -108,8 +134,10 @@ def audit(run):
         clock_to_pair=delays(pair, mapped), clock_to_stereo_publish_log=delays(traced, mapped),
         clock_to_native=delays(native, mapped), clock_to_feedback=delays(feedback, mapped),
         pair_to_native=delays(native, pair), pair_to_feedback=delays(feedback, pair),
+        native_to_feedback=delays(feedback,native), admitted_pose_source_age_ms=stat_ms(ages),
         stereo_publish_callback_ms=stat_ms([publish_us[t] / 1000 for t in traced]),
         covariance_callback_ms=stat_ms(list(quality.values())), recorder_wall_duration_s=wall_duration,
+        graphics=graphics_trace(lines),
     )
 
 

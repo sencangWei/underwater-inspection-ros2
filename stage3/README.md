@@ -332,6 +332,8 @@ python3 stage3/audit_b0_pipe_native.py \
 
 两条补拍诊断路线 `--pipe-revisit` 和 `--pipe-oblique` 与 `--pipe-early` 互斥。它们保留原仿真起点和查询坐标，另外使用上游观测站，分别从管后回看和斜看。斜视路线的远侧区域只有在已过管且仍在原下潜深度约束内才启用。守门回放会记录固定查询点的中心像素是否入镜、是否有合格深度及是否得到缩短射线支持，该诊断不写自由体素。已知 #06 和 #07 在既有 45 s 恢复边界后因同类位姿过期中止，当前仅有失败前缀诊断，不算新正例。
 
+`--cross-pipe --pipe-timing` 复用提前下潜参考的前 25 秒，不经过管轴。可在保持 RGBA、传感器频率和 20 Hz 观察窗口设置不变时，用 `--pipe-stereo-readback async|sync` 分别录制单变量读回对照，再用 `audit_b0_feedback_timing.py` 按原戳拆解双目、原生估计与路由到达延迟。录包统计用于跨进程时延分析，不是 GPU 内部计时。短跑的同步读回尾延迟更差，默认不变。可用 `run_b0_native_timing_replay.py` 回放固定录包，仅用隔离原生探针做内部计时，且不启动 pilot 或回放真值。
+
 ### 舱内预算子链路
 
 `stage3/config/` 保留 Nano、NX 候选和 NX 四分格诊断配置。`stage3/run_b0_capped_docker.sh` 在真正的 cgroup CPU 和内存硬限额内复跑估计 B0 的原生建图和规划。重复发布不计地图更新率。容器不是 ARM/Jetson 实机基准。未完成同任务 T2 前不能将候选档位作为生产定版。

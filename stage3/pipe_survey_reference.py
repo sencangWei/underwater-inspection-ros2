@@ -33,6 +33,7 @@ EARLY_KNOTS = np.array((
     (44., 2.17, .22, 1.46, .05),
 ))
 EARLY_SECONDS = float(EARLY_KNOTS[-1,0])
+TIMING_SECONDS = 25.
 # Two upstream looks before approaching, then a slow turn and a second
 # displaced look from the far side. All are in the same estimator epoch.
 REVISIT_KNOTS = np.array((
@@ -105,12 +106,13 @@ def main():
     early = os.environ.get('STAGE3_CROSS_PIPE_EARLY') == '1'
     revisit = os.environ.get('STAGE3_CROSS_PIPE_REVISIT') == '1'
     oblique = os.environ.get('STAGE3_CROSS_PIPE_OBLIQUE') == '1'
-    if sum((early,revisit,oblique))>1:
+    timing = os.environ.get('STAGE3_CROSS_PIPE_TIMING') == '1'
+    if sum((early,revisit,oblique,timing))>1:
         raise SystemExit('choose a single cross-pipe route')
-    knots = OBLIQUE_KNOTS if oblique else REVISIT_KNOTS if revisit else EARLY_KNOTS if early else KNOTS
+    knots = OBLIQUE_KNOTS if oblique else REVISIT_KNOTS if revisit else EARLY_KNOTS if early or timing else KNOTS
     pilot.reference = lambda anchor, elapsed: reference(anchor, elapsed, knots)
     pilot.within_corridor = lambda anchor, pose: within_corridor(anchor, pose, upstream=revisit or oblique, oblique=oblique)
-    pilot.TASK_SECONDS = float(knots[-1,0])
+    pilot.TASK_SECONDS = TIMING_SECONDS if timing else float(knots[-1,0])
     return pilot.main()
 
 

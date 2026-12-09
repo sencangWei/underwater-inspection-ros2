@@ -13,7 +13,9 @@ from contour_survey_reference import CONTACTS, PHASE2, ROOT
 from contour_multiview_reference import TASK_SECONDS
 from run_b0_contour_survey import PROFILE, SOURCE
 from side_pillar_survey_reference import TASK_SECONDS as SIDE_PILLAR_SECONDS
-from pipe_survey_reference import EARLY_SECONDS, OBLIQUE_SECONDS, REVISIT_SECONDS, TASK_SECONDS as PIPE_SECONDS, install_fixture
+from pipe_survey_reference import (
+    EARLY_SECONDS, OBLIQUE_SECONDS, REVISIT_SECONDS, TASK_SECONDS as PIPE_SECONDS, TIMING_SECONDS, install_fixture,
+)
 
 
 HERE = Path(__file__).resolve().parent
@@ -32,17 +34,23 @@ def main():
     pipe_route.add_argument('--pipe-early', action='store_true', help='finish cross-pipe coverage inside the normal recovery window')
     pipe_route.add_argument('--pipe-revisit', action='store_true', help='observe upstream and return-facing downstream in one camera session')
     pipe_route.add_argument('--pipe-oblique', action='store_true', help='observe upstream and sideways back toward the lower goal')
+    pipe_route.add_argument('--pipe-timing', action='store_true', help='trace the short, fixed early-dive prefix without crossing')
+    ap.add_argument('--pipe-display-hz', type=int, choices=(5,20), help='change only diagnostic spectator presentation rate')
+    ap.add_argument('--pipe-stereo-readback', choices=('async','sync'),
+                    help='compare stereo buffer readback only, with native RGBA retained')
     ap.add_argument('--pipe-full-qr-build', type=Path, help='pin the isolated full-state QR candidate for the early survey')
     args = ap.parse_args()
     if not 1 <= args.domain <= 232 or args.domain in (73, 84, 217, 229, 230):
         ap.error('choose an unused isolated ROS domain')
     if not 1 <= args.sequence <= 99:
         ap.error('sequence must be positive')
-    pipe_diagnostic = args.pipe_early or args.pipe_revisit or args.pipe_oblique
+    pipe_diagnostic = args.pipe_early or args.pipe_revisit or args.pipe_oblique or args.pipe_timing
     if pipe_diagnostic and not args.cross_pipe:
         ap.error('pipe route options require --cross-pipe')
     if args.pipe_full_qr_build and not pipe_diagnostic:
         ap.error('--pipe-full-qr-build is limited to the experimental cross-pipe routes')
+    if (args.pipe_display_hz is not None or args.pipe_stereo_readback is not None) and not args.pipe_timing:
+        ap.error('pipe graphics settings are limited to the short timing diagnostic')
     build = json.loads(args.pipe_full_qr_build.read_text()) if args.pipe_full_qr_build else None
     stem = ('cross_pipe_survey' if args.cross_pipe else
             'side_pillar_survey' if args.side_pillars else 'multiview_survey')
@@ -63,6 +71,13 @@ def main():
     if args.pipe_oblique:
         task_s = OBLIQUE_SECONDS
         route = 'cross-pipe: upstream look then two oblique lower-goal views from far side'
+    graphics_env = {}
+    if args.pipe_timing:
+        task_s = TIMING_SECONDS
+        route = 'cross-pipe: fixed short early-dive timing prefix, no crossing'
+        graphics_env = dict(STAGE1_SPECTATOR_HZ=str(args.pipe_display_hz or 20),
+                            STAGE1_STEREO_ASYNC_READBACK='0' if args.pipe_stereo_readback=='sync' else '1',
+                            STAGE1_GRAPHICS_TIMING='1',STAGE1_STEREO_TRACE='1')
     if out.exists() or out.with_name(out.name+'_failed').exists():
         ap.error('survey path already used. Preserve its raw evidence.')
     src = SOURCE.read_text()
@@ -105,6 +120,8 @@ def main():
             install_fixture(scene)
         if build:
             shutil.copy2(args.pipe_full_qr_build,conf/'native-build.json')
+        if graphics_env:
+            (conf/'graphics_env.json').write_text(json.dumps(graphics_env,indent=2)+'\n')
         filenames = {'contour_multiview_reference.py','contour_survey_reference.py',
                      'run_b0_multiview_survey.py',reference.name}
         for filename in sorted(filenames):
@@ -122,6 +139,8 @@ def main():
             cmd[1] = str(reference)
         if label == 'svin2' and build:
             env = {**env,'STAGE2_SQRT_FULL_TARGET_QR':'1'}
+        if label == 'stonefish' and graphics_env:
+            env = {**(env or {}),**graphics_env}
         return spawn_original(log, processes, label, cmd, env)
 
     runner.spawn, runner.config_snapshot = spawn, config_snapshot
@@ -135,6 +154,7 @@ def main():
         os.environ['STAGE3_CROSS_PIPE_EARLY']='1' if args.pipe_early else '0'
         os.environ['STAGE3_CROSS_PIPE_REVISIT']='1' if args.pipe_revisit else '0'
         os.environ['STAGE3_CROSS_PIPE_OBLIQUE']='1' if args.pipe_oblique else '0'
+        os.environ['STAGE3_CROSS_PIPE_TIMING']='1' if args.pipe_timing else '0'
     sys.argv = [str(SOURCE), 'B0', 'svin2', str(args.sequence), '--domain', str(args.domain), *PROFILE]
     return runner.main()
 
