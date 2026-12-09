@@ -22,6 +22,17 @@ KNOTS = np.array((
     (61., 2.17, .24, 1.23, .03),
     (TASK_SECONDS, 2.17, .24, 1.23, .03),
 ))
+EARLY_KNOTS = np.array((
+    (0., 0., 0., 0., 0.),
+    (8., 0., -.15, .60, .08),
+    (16., .10, .20, 1.17, -.15),
+    (23., .46, -.25, 1.21, .15),
+    (30., 1.10, -.15, 1.21, .12),
+    (39., 1.92, .18, 1.24, -.15),
+    # Leave depth reserve at the far station for the unchanged unpowered tail.
+    (44., 2.17, .22, 1.46, .05),
+))
+EARLY_SECONDS = float(EARLY_KNOTS[-1,0])
 
 
 def install_fixture(world):
@@ -42,10 +53,10 @@ def install_fixture(world):
     tree.write(world, encoding='utf-8', xml_declaration=True)
 
 
-def reference(anchor, elapsed):
-    t = float(np.clip(elapsed, 0., TASK_SECONDS))
-    i = int(np.clip(np.searchsorted(KNOTS[:,0], t, side='right')-1, 0, len(KNOTS)-2))
-    a, b = KNOTS[i:i+2]
+def reference(anchor, elapsed, knots=KNOTS):
+    t = float(np.clip(elapsed, 0., knots[-1,0]))
+    i = int(np.clip(np.searchsorted(knots[:,0], t, side='right')-1, 0, len(knots)-2))
+    a, b = knots[i:i+2]
     s = .5-.5*cos(pi*(t-a[0])/(b[0]-a[0]))
     x, y, depth, yaw = a[1:]+s*(b[1:]-a[1:])
     c, d = cos(anchor[3]), sin(anchor[3])
@@ -65,9 +76,10 @@ def main():
     if os.environ.get('STAGE3_CROSS_PIPE_SURVEY') != '1':
         raise SystemExit('use the isolated B0 cross-pipe survey runner')
     pilot.qualified_pilot.CONTACTS += ('pipeline',)
-    pilot.reference = reference
+    early = os.environ.get('STAGE3_CROSS_PIPE_EARLY') == '1'
+    pilot.reference = (lambda anchor, elapsed: reference(anchor, elapsed, EARLY_KNOTS)) if early else reference
     pilot.within_corridor = within_corridor
-    pilot.TASK_SECONDS = TASK_SECONDS
+    pilot.TASK_SECONDS = EARLY_SECONDS if early else TASK_SECONDS
     return pilot.main()
 
 

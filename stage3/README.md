@@ -328,6 +328,8 @@ python3 stage3/audit_b0_pipe_native.py \
 
 三维审计直接读原生树，不使用场景几何填充未知区域，也不把采集时编好的路径当规划输出。同深、上下自由搜索、管下同深三个查询固定 0.55 m 净空，各自记录能否通过。没有合格路径时输出 STOP。仅排查归档中止录包时，可显式加 `--diagnostic-terminated-pipe`，只取故障时刻之前的数据，不得用作完成的实验或地图放行。
 
+可用 `--cross-pipe --pipe-early` 选择 44 s 的补采路线，先下潜再扫左右，绕过原长路线在 45 s 之后不能恢复跟踪的限制。可另传 `--pipe-full-qr-build evidence/phase3/T2_svin2_full_target_qr_build_01/summary.json`，仅此隔离采集验证使用哈希固定的六轴目标 QR 候选。接触、走廊和时效保护不变，尾段仍不施加推力。净空审计另外记录「只把未知当作阻塞」的覆盖上限，该上限仅做归因，不可供规划。
+
 ### 舱内预算子链路
 
 `stage3/config/` 保留 Nano、NX 候选和 NX 四分格诊断配置。`stage3/run_b0_capped_docker.sh` 在真正的 cgroup CPU 和内存硬限额内复跑估计 B0 的原生建图和规划。重复发布不计地图更新率。容器不是 ARM/Jetson 实机基准。未完成同任务 T2 前不能将候选档位作为生产定版。

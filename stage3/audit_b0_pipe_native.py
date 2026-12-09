@@ -8,6 +8,7 @@ import sys
 from tempfile import TemporaryDirectory
 
 import numpy as np
+from scipy.ndimage import distance_transform_edt
 
 from project_guarded_native_b0 import ODOM, RUNTIME, native_frames
 
@@ -32,6 +33,23 @@ def state(volume, point):
     if any(k < 0 or k >= n for k,n in zip(i, volume.voxels.shape)):
         return 'outside'
     return {UNKNOWN:'unknown', FREE:'free', OCCUPIED:'occupied'}[volume.voxels[i]]
+
+
+def coverage(volume, points):
+    """Measure why a route failed without changing the candidate map."""
+    cells = volume.voxels
+    distance = lambda mask: distance_transform_edt(np.pad(mask,1),sampling=volume.step)[1:-1,1:-1,1:-1]
+    slack = math.sqrt(3.)*volume.step
+    available = np.maximum(0.,distance(cells==FREE)-slack)
+    # Diagnostic upper bound, never supplied to the planner.
+    observed = np.maximum(0.,distance(cells!=UNKNOWN)-slack)
+    indices = [volume.index(p) for p in points]
+    def at(field,i):
+        return float(field[i]) if all(0<=k<n for k,n in zip(i,cells.shape)) else 0.
+    return dict(max_clearance_m=float(available.max()), max_if_only_unknown_blocked_m=float(observed.max()),
+                endpoints=[dict(point_ned_m=tuple(p), state=state(volume,p), clearance_m=at(available,i),
+                                clearance_if_only_unknown_blocked_m=at(observed,i))
+                           for p,i in zip(points,indices)])
 
 
 def assess(native, out):
@@ -64,7 +82,8 @@ def assess(native, out):
                       native_messages=manifest['messages'], clearance_m=.55, resolution_m=resolution,
                       states={name:int(np.count_nonzero(vol.voxels==i)) for name,i in
                               (('occupied',OCCUPIED),('free',FREE),('unknown',UNKNOWN))},
-                      certified_free_voxels=int(cert.safe.sum()), tests=tests)
+                      certified_free_voxels=int(cert.safe.sum()), tests=tests,
+                      coverage=coverage(vol,(start,goal,lower_start,lower_goal,(1.60,0.,3.70))))
         (out/'summary.json').write_text(json.dumps(report, indent=2)+'\n')
         print(json.dumps(report, indent=2), file=log)
     return report

@@ -1,6 +1,8 @@
 """Run the existing B0 estimator plus the isolated complementary pilot."""
 
 import argparse
+from hashlib import sha256
+import json
 import os
 from pathlib import Path
 import shutil
@@ -11,7 +13,7 @@ from contour_survey_reference import CONTACTS, PHASE2, ROOT
 from contour_multiview_reference import TASK_SECONDS
 from run_b0_contour_survey import PROFILE, SOURCE
 from side_pillar_survey_reference import TASK_SECONDS as SIDE_PILLAR_SECONDS
-from pipe_survey_reference import TASK_SECONDS as PIPE_SECONDS, install_fixture
+from pipe_survey_reference import EARLY_SECONDS, TASK_SECONDS as PIPE_SECONDS, install_fixture
 
 
 HERE = Path(__file__).resolve().parent
@@ -26,11 +28,18 @@ def main():
     mode = ap.add_mutually_exclusive_group()
     mode.add_argument('--side-pillars', action='store_true', help='record a separate B0 overlapping pillar survey')
     mode.add_argument('--cross-pipe', action='store_true', help='record a separate three-dimensional pipe fixture')
+    ap.add_argument('--pipe-early', action='store_true', help='finish cross-pipe coverage inside the normal recovery window')
+    ap.add_argument('--pipe-full-qr-build', type=Path, help='pin the isolated full-state QR candidate for the early survey')
     args = ap.parse_args()
     if not 1 <= args.domain <= 232 or args.domain in (73, 84, 217, 229, 230):
         ap.error('choose an unused isolated ROS domain')
     if not 1 <= args.sequence <= 99:
         ap.error('sequence must be positive')
+    if args.pipe_early and not args.cross_pipe:
+        ap.error('--pipe-early requires --cross-pipe')
+    if args.pipe_full_qr_build and not args.pipe_early:
+        ap.error('--pipe-full-qr-build is limited to the early cross-pipe diagnostic')
+    build = json.loads(args.pipe_full_qr_build.read_text()) if args.pipe_full_qr_build else None
     stem = ('cross_pipe_survey' if args.cross_pipe else
             'side_pillar_survey' if args.side_pillars else 'multiview_survey')
     out = ROOT / f'evidence/phase3/B0_svin2_{stem}_{args.sequence:02d}'
@@ -41,13 +50,28 @@ def main():
     route = ('cross-pipe multiview acquisition with an independently scripted reference' if args.cross_pipe else
              'main and side pillars from overlapping right-hand views' if args.side_pillars else
              'east to north face plus shallow and deep pressure targets')
+    if args.pipe_early:
+        task_s = EARLY_SECONDS
+        route = 'cross-pipe: early descent, alternating stereo views through the lower corridor'
     if out.exists() or out.with_name(out.name+'_failed').exists():
         ap.error('survey path already used. Preserve its raw evidence.')
     src = SOURCE.read_text()
-    for old, new in (
+    edits = [
         ("    out=HERE/f'{args.case}_{args.feedback_source}_{args.sequence:02d}{suffix}'", '    out=STAGE3_OUTPUT'),
         ('            end=time.monotonic()+65', '            end=time.monotonic()+STAGE3_WALL_TIMEOUT'),
-    ):
+    ]
+    if build:
+        edits += [
+            ("native_build=NATIVE.parents[3]/'build'",'native_build=STAGE3_NATIVE_LIB_BUILD'),
+            ("            launch('router',route)",
+             "            summary['covariance_algorithm']='full_target_qr'\n            launch('router',route)"),
+            ("            if args.covariance_target_qr and ",
+             "            if 'STAGE2_COVARIANCE_SQRT_FULL_TARGET_QR enabled=1' not in (out/'run.log').read_text():\n"
+             "                summary['completed']=False\n"
+             "                raise RuntimeError('requested full-state QR marker missing')\n"
+             "            if args.covariance_target_qr and "),
+        ]
+    for old, new in edits:
         if src.count(old) != 1:
             raise RuntimeError('comparison runner output or timeout contract changed')
         src = src.replace(old, new)
@@ -55,12 +79,22 @@ def main():
     runner.__file__ = str(SOURCE)
     runner.__dict__.update(STAGE3_OUTPUT=out, STAGE3_WALL_TIMEOUT=timeout_s)
     exec(compile(src, str(SOURCE), 'exec'), runner.__dict__)
+    if build:
+        candidate = Path(build['candidate']).resolve()
+        if (build.get('passed') is not True or build.get('only_replaced_archive_members')!=['Map.cpp.o']
+                or sha256(runner.NATIVE.read_bytes()).hexdigest()!=build.get('baseline_preserved_sha256')
+                or sha256(candidate.read_bytes()).hexdigest()!=build.get('candidate_sha256')):
+            ap.error('isolated native build provenance does not match the current locked baseline')
+        runner.__dict__['STAGE3_NATIVE_LIB_BUILD'] = runner.NATIVE.parents[3]/'build'
+        runner.NATIVE = candidate
     spawn_original, config_original = runner.spawn, runner.config_snapshot
 
     def config_snapshot(result, options):
         scene, assets, conf = config_original(result, options)
         if args.cross_pipe:
             install_fixture(scene)
+        if build:
+            shutil.copy2(args.pipe_full_qr_build,conf/'native-build.json')
         filenames = {'contour_multiview_reference.py','contour_survey_reference.py',
                      'run_b0_multiview_survey.py',reference.name}
         for filename in sorted(filenames):
@@ -76,6 +110,8 @@ def main():
             if Path(cmd[1]).resolve() != PHASE2 / 'pilot.py':
                 raise RuntimeError('comparison runner pilot contract changed')
             cmd[1] = str(reference)
+        if label == 'svin2' and build:
+            env = {**env,'STAGE2_SQRT_FULL_TARGET_QR':'1'}
         return spawn_original(log, processes, label, cmd, env)
 
     runner.spawn, runner.config_snapshot = spawn, config_snapshot
@@ -86,6 +122,7 @@ def main():
         os.environ['STAGE3_SIDE_PILLAR_SURVEY']='1'
     if args.cross_pipe:
         os.environ['STAGE3_CROSS_PIPE_SURVEY']='1'
+        os.environ['STAGE3_CROSS_PIPE_EARLY']='1' if args.pipe_early else '0'
     sys.argv = [str(SOURCE), 'B0', 'svin2', str(args.sequence), '--domain', str(args.domain), *PROFILE]
     return runner.main()
 
