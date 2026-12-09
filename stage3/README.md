@@ -227,3 +227,17 @@ T2 #07 原速 DDS 对照两次，水平 RMS 由 4.265 ± 0.026 m 降到 0.503 ±
 同一 B0 原始双目和估计录包，在原地图参数上仅启用 `Grid/RayTracing` 后，任务末图的已观测自由格为 19→1538，最大四连通自由区为 6→1397。经 Costmap 膨胀后仍有 702 格的最大连通区域。原固定起终点查询因为起点未知、目标处于安全膨胀区，输出 STOP。0.907 Hz 是隔离回放中 24.25 s 内 22 次不同内容更新，不是在线端到端或 Jetson 的频率验收。
 
 在该 Costmap 已观测的内部选取一对通用显示测试点。直连不通，原生 NavFn 能返回路径，但独立逐格核对发现经过未知格，保留 STOP。同一张 Costmap 和同一坐标改用原生 SmacPlanner2D，未知仍禁止，保持原通胀和圆形半径，禁用路径平滑，输出 51 个点的 6.16 m 路线且独立核验通过。结果只作静态显示，不替代原任务起终点，也不算动态绕障或控制测试。
+
+### B0 长航迹彩色点云对照
+
+用独立 B0 多视角录包 `B0_svin2_multiview_survey_02` 的原始双目、原戳估计位姿和时钟进行原速回放。`--multiview-survey` 仅显式放行这个录包。回放不播放真值、声呐或控制。使用该数据库的已存优化位姿对比不限光轴深度、5 m、4 m 及 4 m 加 SOR（24 邻点、1σ），不改建图或规划默认值。
+
+```bash
+python3 stage3/run_b0_rtab_rate_replay.py \
+  evidence/phase3/B0_svin2_multiview_survey_02 evidence/phase3/B0_rtab_long_multiview_NEW \
+  --domain 219 --preset linear-half-2hz --octomap-raytrace --octomap-3d --multiview-survey
+python3 stage3/export_b0_colored_variants.py \
+  evidence/phase3/B0_rtab_long_multiview_NEW/rtabmap.db evidence/phase3/B0_rtab_long_rgb_variants_NEW
+```
+
+长航迹生成 61 个已存关键帧，短航迹为 29 个。4 m 下，长航迹补到了箱体的匹配表面，侧柱只有在 5 m 或不截断的导出里匹配到。SOR 从长航迹的 4 m 导出移除 5,396 个点，但也降低了主柱参考表面片的有效覆盖。距离截断和 SOR 仅作用于展示点云，未使未知空间成为已验证的可通行空间。离线结构评测可用 `stage3/score_b0_rtab_exports.py`，用首个匹配真值位姿确定世界坐标对齐，不进行 ICP，不把真值反馈给建图。

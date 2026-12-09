@@ -1,11 +1,16 @@
 from pathlib import Path
+import json
 import sys
 
+import pytest
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from run_b0_live_rtabmap import LIVE_TF, LIVE_TF_STATIC, MAP_CONFIG
-from run_b0_rtab_rate_replay import OCTOMAP_3D_TOPIC, PLAY_TOPICS, RECORD_TOPICS, config_for, metadata_counts
+from run_b0_rtab_rate_replay import (
+    OCTOMAP_3D_TOPIC, PLAY_TOPICS, RECORD_TOPICS, SURVEY_SOURCE_NAME,
+    config_for, metadata_counts, source_counts,
+)
 
 
 def test_replay_uses_only_original_observations_and_preserves_private_frames():
@@ -53,3 +58,21 @@ def test_count_reads_actual_message_totals(tmp_path):
     metadata = tmp_path/'metadata.yaml'
     metadata.write_text(yaml.safe_dump(doc))
     assert metadata_counts(metadata) == {'/stage3/map/info': 24, '/stage3/map/octomap_grid': 0}
+
+
+def test_long_survey_requires_the_explicit_completed_b0_source(tmp_path):
+    source = tmp_path/SURVEY_SOURCE_NAME
+    (source/'raw').mkdir(parents=True)
+    (source/'raw/metadata.yaml').write_text(yaml.safe_dump({
+        'rosbag2_bagfile_information': {'topics_with_message_count': []},
+    }))
+    manifest = source/'summary.json'
+    manifest.write_text(json.dumps(dict(case='B0',feedback_source='svin2',
+                                         capture_complete=True,trial_run_completed=True)))
+    assert source_counts(source,multiview_survey=True)=={}
+    with pytest.raises(ValueError,match='recorded B0 source'):
+        source_counts(source)
+    manifest.write_text(json.dumps(dict(case='B0',feedback_source='truth',
+                                         capture_complete=True,trial_run_completed=True)))
+    with pytest.raises(ValueError,match='estimated-only'):
+        source_counts(source,multiview_survey=True)

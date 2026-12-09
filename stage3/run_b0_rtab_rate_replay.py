@@ -25,6 +25,7 @@ PLAY_TOPICS = ('/clock', *STEREO_TOPICS, *PROVISIONAL)
 RECORD_TOPICS = ('/clock', *(topic for topic in DERIVED if topic != '/stage3/sonar/points'))
 OCTOMAP_3D_TOPIC = '/stage3/map/octomap_full'
 SOURCE_NAME = 'B0_svin2_live_rtabmap_01'
+SURVEY_SOURCE_NAME = 'B0_svin2_multiview_survey_02'
 
 
 def config_for(preset, *, octomap_raytrace=False):
@@ -52,9 +53,22 @@ def metadata_counts(metadata):
     return {row['topic_metadata']['name']: row['message_count'] for row in info['topics_with_message_count']}
 
 
-def run(source, out, runtime, domain, preset, *, octomap_raytrace=False, octomap_3d=False):
+def source_counts(source, multiview_survey=False):
+    expected = SURVEY_SOURCE_NAME if multiview_survey else SOURCE_NAME
+    if source.name != expected:
+        raise ValueError(f'expected recorded B0 source {expected}')
+    if multiview_survey:
+        summary = json.loads((source/'summary.json').read_text())
+        if (summary.get('case') != 'B0' or summary.get('feedback_source') != 'svin2'
+                or not summary.get('capture_complete') or not summary.get('trial_run_completed')):
+            raise ValueError('expected the completed estimated-only B0 multiview source')
+    return metadata_counts(source/'raw/metadata.yaml')
+
+
+def run(source, out, runtime, domain, preset, *, octomap_raytrace=False, octomap_3d=False,
+        multiview_survey=False):
     raw = source/'raw'
-    counts = metadata_counts(raw/'metadata.yaml') if source.name == SOURCE_NAME else {}
+    counts = source_counts(source,multiview_survey)
     if not all(counts.get(topic, 0) for topic in PLAY_TOPICS):
         raise ValueError('the original complete B0 live reference bag with all input topics is required')
     out.mkdir()
@@ -89,6 +103,7 @@ def run(source, out, runtime, domain, preset, *, octomap_raytrace=False, octomap
     metadata = dict(source=str(source), source_sha256=hashes, preset=preset, domain=domain,
                     playback_topics=PLAY_TOPICS, record_topics=record_topics, commands=commands,
                     octomap_raytrace=octomap_raytrace, octomap_3d=octomap_3d,
+                    multiview_survey=multiview_survey,
                     playback_seconds=None, completed=False)
     processes = {}
     with ExitStack() as stack:
@@ -151,6 +166,8 @@ def main():
                     help='offline only: enable native 3D ray tracing for observed free cells')
     ap.add_argument('--octomap-3d', action='store_true',
                     help='also record the native full ColorOcTree, not just its 2D projection')
+    ap.add_argument('--multiview-survey', action='store_true',
+                    help='replay the separately recorded completed B0 eastern/northern survey')
     ap.add_argument('--runtime', type=Path, default=RUNTIME)
     args = ap.parse_args()
     if args.domain not in range(1,233) or args.domain in (73,84,217,229,230,231,232):
@@ -167,7 +184,7 @@ def main():
         except BlockingIOError:
             ap.error('another B0 replay owns this domain')
         ok = run(src, out, runtime, args.domain, args.preset, octomap_raytrace=args.octomap_raytrace,
-                 octomap_3d=args.octomap_3d)
+                 octomap_3d=args.octomap_3d,multiview_survey=args.multiview_survey)
     if not ok:
         out.rename(out.with_name(f'{out.name}_failed'))
     return 0 if ok else 1
