@@ -1,0 +1,59 @@
+from pathlib import Path
+import sys
+from types import SimpleNamespace
+
+import pytest
+
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+
+from run_b0_costmap_replay import FRAME, cell, path_clear, snapshot, traversable_components, window_stats
+
+
+def grid(values, *, width=3, height=3, frame=FRAME, origin_x=-.05):
+    pose = SimpleNamespace(position=SimpleNamespace(x=origin_x,y=-.05),
+                           orientation=SimpleNamespace(x=0.,y=0.,z=0.,w=1.))
+    info = SimpleNamespace(width=width,height=height,origin=pose,resolution=.1)
+    return SimpleNamespace(header=SimpleNamespace(frame_id=frame),info=info,data=values)
+
+
+def test_grid_size_expansion_in_unknown_does_not_count_as_new_content():
+    first = grid([0,100,-1,-1],width=2,height=2)
+    expanded = grid([0,100,-1,-1,-1,-1],width=3,height=2)
+    _,original,_ = snapshot(first)
+    detail,later,_ = snapshot(expanded)
+    assert original == later == {(0,0):0,(1,0):100}
+    assert detail['unknown_cells'] == 4
+    assert detail['occupied_cells'] == 1
+
+
+def test_invalid_geometry_or_frame_is_rejected():
+    with pytest.raises(ValueError,match='dimensions'):
+        snapshot(grid([0,100]))
+    with pytest.raises(ValueError,match='stage3_map'):
+        snapshot(grid([0]*9,frame='world_ned'))
+
+
+def test_unknown_inscribed_and_lethal_interrupt_path():
+    detail,_,_ = snapshot(grid([0]*9))
+    x = [(0.,0.),(.2,0.)]
+    assert path_clear(detail,[0]*9,x)
+    for cost in (253,254,255):
+        assert not path_clear(detail,[0,cost]+[0]*7,x)
+    assert not path_clear(detail,[0]*9,[(0.,0.),(.5,0.)])
+    assert cell(detail,[0]*9,(-.2,0.)) is None
+
+
+def test_repeated_costmap_publications_do_not_inflate_rate():
+    ticks = [0,1_000_000_000,1_800_000_000,2_000_000_000,3_000_000_000]
+    rows = [dict(source_ns=t,content_changed=c) for t,c in zip(ticks,[True,False,True,True,False])]
+    assert window_stats(rows,ticks[1],ticks[-1],'source_ns') == {
+        'messages':4,'content_changes':2,'content_hz':1.
+    }
+
+
+def test_traversable_component_does_not_wrap_rows_or_bridge_unknown():
+    detail,_,_ = snapshot(grid([0]*9))
+    costs = [255,255,0,0,253,255,0,0,254]
+    assert traversable_components(detail,costs) == {
+        'traversable_cells':4,'components':2,'largest_component_cells':3
+    }

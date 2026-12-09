@@ -1,0 +1,36 @@
+planner_server:
+  ros__parameters:
+    use_sim_time: true
+    planner_plugins: [GridBased]
+    GridBased:
+      plugin: nav2_navfn_planner/NavfnPlanner
+      tolerance: 0.0
+      use_astar: true
+      allow_unknown: false
+
+global_costmap:
+  global_costmap:
+    ros__parameters:
+      use_sim_time: true
+      global_frame: stage3_map
+      robot_base_frame: stage3_base_link
+      transform_tolerance: 0.3
+      rolling_window: false
+      resolution: 0.1
+      robot_radius: 0.4
+      track_unknown_space: true
+      update_frequency: 5.0
+      publish_frequency: 5.0
+      always_send_full_costmap: true
+      plugins: [octomap_projection, inflation]
+      octomap_projection:
+        plugin: nav2_costmap_2d::StaticLayer
+        map_topic: /stage3/map/octomap_grid
+        map_subscribe_transient_local: true
+        subscribe_to_updates: false
+        footprint_clearing_enabled: false
+      inflation:
+        plugin: nav2_costmap_2d::InflationLayer
+        inflation_radius: 0.95
+        cost_scaling_factor: 3.0
+        inflate_unknown: false
