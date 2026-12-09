@@ -20,6 +20,7 @@ from audit_t2_lateral_capture import (
 from run_t2_sector_capture import TOPIC
 from t2_planar_sonar_map import NS, ROOT, read_topic, source_ns
 from t2_sector_warm_start import damping_retry, retry, transported_seed
+from t2_velocity_modes import profile_solver, axis
 
 
 # The prior envelope used hypot(.30, .18), which only bounds orthogonal motion.
@@ -103,7 +104,7 @@ def replay_phase(scans, imu, pressure, clocks, bounds, start, end, lever, mount,
 
 
 def score_capture(capture, out, *, fixture_speed_envelope=False, causal_warm_start=False,
-                  oscillation_retry=False):
+                  oscillation_retry=False, audit_velocity_modes=False):
     from nav_msgs.msg import Odometry
     from rosgraph_msgs.msg import Clock
     from sensor_msgs.msg import FluidPressure, Imu, LaserScan
@@ -135,6 +136,8 @@ def score_capture(capture, out, *, fixture_speed_envelope=False, causal_warm_sta
                 kwargs['velocity_fitter'] = damped
             elif warm_start is not None:
                 kwargs['velocity_fitter'] = solver
+            if audit_velocity_modes:
+                kwargs['velocity_fitter'] = partial(profile_solver, fit, kwargs.get('velocity_fitter', solver))
             return evaluate(job, *args, **kwargs)
         finally:
             fit.POLICY = previous
@@ -239,6 +242,14 @@ def score_capture(capture, out, *, fixture_speed_envelope=False, causal_warm_sta
         errors = []
         motions = []
         for row in fits:
+            modes = row.get('velocity_mode_audit')
+            if modes and ticks[0] <= row['reference_ns'] <= ticks[-1]:
+                task_yaw = np.interp(row['reference_ns'], ticks, np.unwrap(yaw))
+                c, s = np.cos(task_yaw), np.sin(task_yaw)
+                frame = np.array([[c, -s], [s, c]])
+                for mode in modes:
+                    if mode['weak_body_fr'] is not None:
+                        mode['weak_ned_ne_offline'] = axis(frame@mode['weak_body_fr']).tolist()
             expected = relative_body_xy(ticks, xyz[:,:2], yaw, row['reference_ns'],
                                         row['moving_ns'], 30_000_000)
             if expected is not None:
@@ -291,6 +302,7 @@ def score_capture(capture, out, *, fixture_speed_envelope=False, causal_warm_sta
                  speed_search_envelope_mps=policy['maximum_horizontal_speed_mps'],
                  causal_warm_start_enabled=causal_warm_start,
                  oscillation_retry_enabled=oscillation_retry,
+                 velocity_modes_audited=audit_velocity_modes,
                  frozen_speed_search_envelope_mps=frozen_policy['maximum_horizontal_speed_mps'],
                  warp_window_s=policy['maximum_warp_window_s'],
                  translation_search_limit_m=fit.R['search_maximum_translation_m'],
@@ -309,9 +321,12 @@ def main():
                      help='offline only: retry non-convergence with the previously observed velocity')
     cli.add_argument('--oscillation-retry',action='store_true',
                      help='offline only: damp reversing ICP steps when frozen search fails to converge')
+    cli.add_argument('--audit-velocity-modes',action='store_true',
+                     help='offline only: record weak and strong directions without changing the fitter')
     args = cli.parse_args()
     score_capture(args.capture.resolve(),args.out.resolve(),fixture_speed_envelope=args.fixture_speed_envelope,
-                  causal_warm_start=args.causal_warm_start,oscillation_retry=args.oscillation_retry)
+                  causal_warm_start=args.causal_warm_start,oscillation_retry=args.oscillation_retry,
+                  audit_velocity_modes=args.audit_velocity_modes)
 
 
 if __name__ == '__main__':

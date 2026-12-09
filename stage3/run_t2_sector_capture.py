@@ -27,11 +27,26 @@ SECTORS = {'reference': (-32, 16), 'wide': (-124, 16)}
 # wide run's returns, not fed to any estimator or inferred as live policy.
 STAGED_SECTOR = ((15., -63, 1), (22.2, -84, -20), (29., -120, -56))
 STAGED_EXTENDED_DWELL = (STAGED_SECTOR[0], (22.65, *STAGED_SECTOR[1][1:]), STAGED_SECTOR[2])
+STAGED_EXTENDED_UPPER = (STAGED_SECTOR[0], (*STAGED_SECTOR[1][:2], -12), STAGED_SECTOR[2])
 STATIC_S = 3.6
 TAIL_S = 1.
+# The complete +22.2…29 s mechanical epoch has no added translation velocity.
+VIEWPOINT_TIMES_S = (18.9, 22.2, 29., 34.)
 
 
-def prepare(source, out, sectors):
+def viewpoint_delta(task_s, offset_ne):
+    start, hold, release, stop = VIEWPOINT_TIMES_S
+    if task_s <= start or task_s >= stop:
+        return 0., 0.
+    if hold <= task_s <= release:
+        return offset_ne
+    progress = ((task_s-start)/(hold-start) if task_s < hold
+                else (stop-task_s)/(stop-release))
+    blend = progress**2 * (3.-2.*progress)
+    return offset_ne[0]*blend, offset_ne[1]*blend
+
+
+def prepare(source, out, sectors, *, viewpoint_offset=None):
     from nav_msgs.msg import Odometry
 
     events = [json.loads(line) for line in (source/'pilot.jsonl').read_text().splitlines()]
@@ -47,6 +62,9 @@ def prepare(source, out, sectors):
         raise ValueError('task pose fixtures do not begin at the original task start')
     if any(not 0 < b[0]-a[0] <= 30_000_000 for a, b in zip(samples, samples[1:])):
         raise ValueError('task pose fixtures have a gap or reversed source time')
+    duration = (last-first)/NS
+    if viewpoint_offset is not None and duration < VIEWPOINT_TIMES_S[-1]:
+        raise ValueError('source trajectory ends before the viewpoint offset returns to zero')
 
     snap = out / 'config_snapshot'
     snap.mkdir()
@@ -70,21 +88,22 @@ def prepare(source, out, sectors):
     rig = ET.SubElement(scene, 'animated', name='t2_sector_fixture', type='empty', collisions='false')
     trajectory = ET.SubElement(rig, 'trajectory', type='pwl', playback='onetime')
 
-    def key(t, pose):
+    def key(t, pose, delta=(0., 0.)):
         p, q = pose.position, pose.orientation
         angle = Rotation.from_quat((q.x,q.y,q.z,q.w)).as_euler('xyz')
         values = lambda v: ' '.join(format(i, '.12g') for i in v)
         ET.SubElement(trajectory, 'keypoint', time=format(t,'.9f'),
-                      xyz=values((p.x,p.y,p.z)), rpy=values(angle))
+                      xyz=values((p.x+delta[0],p.y+delta[1],p.z)), rpy=values(angle))
 
     key(0., samples[0][1])
     # Keep the initial pose still for the same bounded inertial warm-up in both arms.
     # Then reproduce the measured task poses using 50 ms PWL knots.
     for tick, pose in samples[::5]:
-        key(STATIC_S + (tick-first)/NS, pose)
+        task_s = (tick-first)/NS
+        key(STATIC_S + task_s, pose, viewpoint_delta(task_s, viewpoint_offset)
+            if viewpoint_offset is not None else (0., 0.))
     if (len(samples)-1) % 5:
         key(STATIC_S + (samples[-1][0]-first)/NS, samples[-1][1])
-    duration = (last-first)/NS
     key(STATIC_S + duration + TAIL_S, samples[-1][1])
     ET.SubElement(rig, 'ros_publisher', topic=TOPIC+'/odometry')
 
@@ -203,9 +222,21 @@ def main():
     cli.add_argument('--staged', action='store_true')
     cli.add_argument('--extend-first-staged-dwell', action='store_true',
                      help='fixture only: delay the middle sector switch from 22.20 to 22.65 s')
+    cli.add_argument('--viewpoint-offset-ne-m', nargs=2, type=float, metavar=('NORTH','EAST'),
+                     help='fixture only: translate the viewpoint through the unmodified middle scan epoch')
+    cli.add_argument('--extend-middle-upper-bound', action='store_true',
+                     help='fixture only: move the middle upper scan turnaround from bin -20 to -12')
     args = cli.parse_args()
     if args.extend_first_staged_dwell and not args.staged:
         cli.error('--extend-first-staged-dwell requires --staged')
+    if args.viewpoint_offset_ne_m is not None:
+        if not args.staged or args.extend_first_staged_dwell:
+            cli.error('--viewpoint-offset-ne-m requires the original --staged schedule')
+        if not all(np.isfinite(args.viewpoint_offset_ne_m)) or not any(args.viewpoint_offset_ne_m):
+            cli.error('--viewpoint-offset-ne-m requires a finite, nonzero N/E offset')
+    if args.extend_middle_upper_bound and (not args.staged or args.extend_first_staged_dwell
+                                           or args.viewpoint_offset_ne_m is not None):
+        cli.error('--extend-middle-upper-bound requires the unshifted original --staged schedule')
     out = args.out.resolve()
     failed = out.with_name(out.name+'_failed')
     if out.exists() or failed.exists():
@@ -215,8 +246,11 @@ def main():
     schedule = STAGED_SECTOR if args.staged else ()
     if args.extend_first_staged_dwell:
         schedule = STAGED_EXTENDED_DWELL
+    if args.extend_middle_upper_bound:
+        schedule = STAGED_EXTENDED_UPPER
     try:
-        duration = prepare(args.source.resolve(), out, sectors)
+        kwargs = {'viewpoint_offset': tuple(args.viewpoint_offset_ne_m)} if args.viewpoint_offset_ne_m else {}
+        duration = prepare(args.source.resolve(), out, sectors, **kwargs)
         first_clock, changes = acquire(out, duration, args.domain, sectors, schedule)
         result = dict(capture='actual_stonefish_beam_rendering', mode='programmed_sensor_fixture',
                       source=str(args.source.resolve()), first_observed_clock_ns=first_clock,
@@ -225,6 +259,12 @@ def main():
                       truth_usage='original task poses drive fixture; new poses for offline scoring only')
         if args.extend_first_staged_dwell:
             result['fixture_dwell_experiment'] = dict(original_switch_s=22.2, tested_schedule=schedule)
+        if args.viewpoint_offset_ne_m is not None:
+            result['fixture_viewpoint_experiment'] = dict(offset_world_north_east_m=args.viewpoint_offset_ne_m,
+                transition_task_s=VIEWPOINT_TIMES_S, blend='smoothstep', tested_schedule=schedule)
+        if args.extend_middle_upper_bound:
+            result['fixture_turnaround_experiment'] = dict(original_middle_upper_bin=-20,
+                                                          tested_schedule=schedule)
         (out/'acquisition.json').write_text(json.dumps(result, indent=2)+'\n')
     except Exception:
         out.rename(failed)
