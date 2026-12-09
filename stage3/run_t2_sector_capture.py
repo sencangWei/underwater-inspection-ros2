@@ -1,0 +1,226 @@
+"""Acquire real Stonefish MSIS beams for two sectors on one programmed T2 path."""
+
+import argparse
+from copy import deepcopy
+import json
+import os
+from pathlib import Path
+import shutil
+import signal
+import sqlite3
+import subprocess
+import sys
+import time
+from xml.etree import ElementTree as ET
+
+import numpy as np
+from scipy.spatial.transform import Rotation
+
+from t2_planar_sonar_map import ROOT, NS, read_topic, source_ns
+
+
+SOURCE = ROOT / 'evidence/phase3/T2_svin2_lateral_capture_07_failed'
+BRIDGE = ROOT / '.local/stage2-sample-clock/bridge-install'
+TOPIC = '/t2_sector_fixture'
+SECTORS = {'reference': (-32, 16), 'wide': (-124, 16)}
+# Predeclared fixture-only rotary windows. Bounds are based on the observed
+# wide run's returns, not fed to any estimator or inferred as live policy.
+STAGED_SECTOR = ((15., -63, 1), (22.2, -84, -20), (29., -120, -56))
+STATIC_S = 3.6
+TAIL_S = 1.
+
+
+def prepare(source, out, sectors):
+    from nav_msgs.msg import Odometry
+
+    events = [json.loads(line) for line in (source/'pilot.jsonl').read_text().splitlines()]
+    first = next(e['source_ns'] for e in events if e['event'] == 'task_started')
+    last = next(e['source_ns'] for e in events if e['event'] == 'task_finished')
+    raw, = (source/'raw').glob('*.db3')
+    with sqlite3.connect(raw.as_uri()+'?mode=ro', uri=True) as db:
+        samples = read_topic(db, '/bluerov2/odometry', Odometry)
+    samples = [(source_ns(m.header.stamp), m.pose.pose)
+               for m in samples if m.header.frame_id == 'world_ned'
+               and first <= source_ns(m.header.stamp) <= last]
+    if len(samples) < 2 or samples[0][0] - first > 20_000_000:
+        raise ValueError('task pose fixtures do not begin at the original task start')
+    if any(not 0 < b[0]-a[0] <= 30_000_000 for a, b in zip(samples, samples[1:])):
+        raise ValueError('task pose fixtures have a gap or reversed source time')
+
+    snap = out / 'config_snapshot'
+    snap.mkdir()
+    original = source / 'config_snapshot'
+    for name in ('condition.yaml', 'robot.scn', 'seabed_u16.png', 'fastdds.xml'):
+        shutil.copy2(original/name, snap)
+    document = ET.parse(original/'world.scn')
+    scene = document.getroot()
+    for node in list(scene):
+        if (node.tag in ('glue', 'robot', 'contact') or
+                node.tag == 'include' and Path(node.get('file', '')).name == 'robot.scn'):
+            scene.remove(node)
+    for node in scene.findall('.//ros_subscriber'):
+        for parent in scene.iter():
+            if node in list(parent):
+                parent.remove(node)
+                break
+    height = scene.find('./static[@name="seafloor"]/height_map')
+    height.set('filename', str(snap/'seabed_u16.png'))
+
+    rig = ET.SubElement(scene, 'animated', name='t2_sector_fixture', type='empty', collisions='false')
+    trajectory = ET.SubElement(rig, 'trajectory', type='pwl', playback='onetime')
+
+    def key(t, pose):
+        p, q = pose.position, pose.orientation
+        angle = Rotation.from_quat((q.x,q.y,q.z,q.w)).as_euler('xyz')
+        values = lambda v: ' '.join(format(i, '.12g') for i in v)
+        ET.SubElement(trajectory, 'keypoint', time=format(t,'.9f'),
+                      xyz=values((p.x,p.y,p.z)), rpy=values(angle))
+
+    key(0., samples[0][1])
+    # Keep the initial pose still for the same bounded inertial warm-up in both arms.
+    # Then reproduce the measured task poses using 50 ms PWL knots.
+    for tick, pose in samples[::5]:
+        key(STATIC_S + (tick-first)/NS, pose)
+    if (len(samples)-1) % 5:
+        key(STATIC_S + (samples[-1][0]-first)/NS, samples[-1][1])
+    duration = (last-first)/NS
+    key(STATIC_S + duration + TAIL_S, samples[-1][1])
+    ET.SubElement(rig, 'ros_publisher', topic=TOPIC+'/odometry')
+
+    vehicle = ET.parse(original/'robot.scn')
+    sensor = lambda name: deepcopy(vehicle.find(f'.//sensor[@name="{name}"]'))
+    for name, (lo, hi) in sectors.items():
+        sonar = sensor('msis')
+        sonar.set('name', f'msis_{name}')
+        sonar.remove(sonar.find('link'))
+        sonar.find('ros_publisher').set('topic', TOPIC+f'/{name}')
+        sonar.find('settings').set('rotation_min', f'{lo*.9:.1f}')
+        sonar.find('settings').set('rotation_max', f'{hi*.9:.1f}')
+        rig.append(sonar)
+    for name in ('imu','pressure'):
+        node = sensor(name)
+        node.remove(node.find('link'))
+        node.find('ros_publisher').set('topic', TOPIC+'/'+name)
+        rig.append(node)
+    (snap/'world.scn').write_bytes(ET.tostring(scene, encoding='utf-8', xml_declaration=True))
+    return duration
+
+
+def stop(proc):
+    if proc is None or proc.poll() is not None:
+        return
+    os.killpg(proc.pid, signal.SIGINT)
+    try:
+        proc.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        os.killpg(proc.pid, signal.SIGTERM)
+        proc.wait(timeout=5)
+
+
+def acquire(out, duration, domain, sectors, schedule):
+    import rclpy
+    from rclpy.qos import qos_profile_sensor_data
+    from rosgraph_msgs.msg import Clock
+
+    os.environ.update(ROS_DOMAIN_ID=str(domain), ROS_LOCALHOST_ONLY='1',
+                      RMW_IMPLEMENTATION='rmw_fastrtps_cpp',
+                      FASTRTPS_DEFAULT_PROFILES_FILE=str(out/'config_snapshot/fastdds.xml'),
+                      STAGE1_CAPTURE_ONLY='1', STAGE2_SAMPLE_CLOCK='1',
+                      STAGE1_MSIS_ASYNC_READBACK='1', STAGE1_MSIS_EXTERNAL_PREVIEW='1',
+                      OPENBLAS_NUM_THREADS='1', OMP_NUM_THREADS='1')
+    os.environ.pop('STAGE2_TEST_PUBLISH_DELAY_MS', None)
+    # The stamped simulator interface must load its matching core, not the
+    # system's stock library with a different BeamSample layout.
+    libdirs = (BRIDGE/'lib', BRIDGE.parent/'core-install/lib')
+    env = {**os.environ, 'LD_LIBRARY_PATH': ':'.join([*map(str, libdirs), os.environ.get('LD_LIBRARY_PATH','')])}
+    topics = ['/clock', TOPIC+'/odometry', TOPIC+'/imu', TOPIC+'/pressure',
+              *(TOPIC+f'/{side}/last_beam' for side in sectors)]
+    sim_cmd = [str(BRIDGE/'lib/stonefish_ros2/stonefish_simulator'),
+               str(ROOT/'install/share/stonefish_description'), str(out/'config_snapshot/world.scn'),
+               '100.0','640','480','low','--ros-args','-r','__ns:=/stage1_sim',
+               '-p','use_sim_time:=true']
+    bag_cmd = ['ros2','bag','record','--storage','sqlite3','-o',str(out/'raw'),*topics]
+    rclpy.init()
+    observer = rclpy.create_node('t2_sector_acquisition_monitor')
+    clocks = []
+    changes = []
+    observer.create_subscription(Clock, '/clock', lambda msg: clocks.append(source_ns(msg.clock)),
+                                 qos_profile_sensor_data)
+    if schedule:
+        from stonefish_ros2.srv import SonarSettings2
+        service = observer.create_client(SonarSettings2, TOPIC+'/staged/settings')
+    recorder = sim = None
+    try:
+        with (out/'run.log').open('x', buffering=1) as log:
+            log.write(f'START recorder {bag_cmd!r}\nSTART simulator {sim_cmd!r}\n')
+            recorder = subprocess.Popen(bag_cmd, stdout=log, stderr=subprocess.STDOUT,
+                                        env=env, start_new_session=True)
+            time.sleep(.6)
+            sim = subprocess.Popen(sim_cmd, stdout=log, stderr=subprocess.STDOUT,
+                                   env=env, start_new_session=True)
+            deadline = time.monotonic()+100.
+            pending = None
+            while not clocks or clocks[-1]-clocks[0] < round((STATIC_S+duration+TAIL_S)*NS):
+                rclpy.spin_once(observer, timeout_sec=.1)
+                if any(proc.poll() is not None for proc in (recorder,sim)):
+                    raise RuntimeError(f'acquisition process exited: recorder={recorder.poll()}, Stonefish={sim.poll()}')
+                if time.monotonic() >= deadline:
+                    raise RuntimeError('Stonefish source clock did not reach the prescribed endpoint')
+                if pending is not None and pending.done():
+                    response = pending.result()
+                    if response is None or not response.success:
+                        raise RuntimeError('Stonefish rejected a fixture scan sector')
+                    changes[-1]['ack_source_ns'] = clocks[-1]
+                    log.write(f'SECTOR_APPLIED {changes[-1]}\n')
+                    pending = None
+                if pending is None and clocks and len(changes) < len(schedule):
+                    seconds, lo, hi = schedule[len(changes)]
+                    if clocks[-1]-clocks[0] >= round((STATIC_S+seconds)*NS):
+                        if not service.service_is_ready():
+                            raise RuntimeError('fixture scan service is missing')
+                        req = SonarSettings2.Request()
+                        req.range_min, req.range_max, req.gain = .75, 20., 1.1
+                        req.rotation_min, req.rotation_max = lo*.9, hi*.9
+                        pending = service.call_async(req)
+                        changes.append(dict(requested_source_ns=clocks[-1], sector=[lo,hi]))
+            if len(changes) != len(schedule) or pending is not None:
+                raise RuntimeError('a programmed sector did not finish applying')
+            log.write(f'END source_clock first_ns={clocks[0]} last_ns={clocks[-1]}\n')
+    finally:
+        stop(sim)
+        stop(recorder)
+        observer.destroy_node()
+        rclpy.try_shutdown()
+    return clocks[0], changes
+
+
+def main():
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument('out', type=Path)
+    cli.add_argument('--source', type=Path, default=SOURCE)
+    cli.add_argument('--domain', type=int, default=218, choices=(218, 224))
+    cli.add_argument('--staged', action='store_true')
+    args = cli.parse_args()
+    out = args.out.resolve()
+    failed = out.with_name(out.name+'_failed')
+    if out.exists() or failed.exists():
+        cli.error('choose a fresh output name')
+    out.mkdir(parents=True)
+    sectors = {'reference': SECTORS['reference'], 'staged': SECTORS['reference']} if args.staged else SECTORS
+    schedule = STAGED_SECTOR if args.staged else ()
+    try:
+        duration = prepare(args.source.resolve(), out, sectors)
+        first_clock, changes = acquire(out, duration, args.domain, sectors, schedule)
+        result = dict(capture='actual_stonefish_beam_rendering', mode='programmed_sensor_fixture',
+                      source=str(args.source.resolve()), first_observed_clock_ns=first_clock,
+                      task_offset_s=STATIC_S, task_duration_s=duration,
+                      sectors=sectors, staged_sector_changes=changes, raised_no_controller=True,
+                      truth_usage='original task poses drive fixture; new poses for offline scoring only')
+        (out/'acquisition.json').write_text(json.dumps(result, indent=2)+'\n')
+    except Exception:
+        out.rename(failed)
+        raise
+
+
+if __name__ == '__main__':
+    main()
