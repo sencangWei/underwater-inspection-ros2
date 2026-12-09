@@ -332,6 +332,8 @@ python3 stage3/audit_b0_pipe_native.py \
 
 两条补拍诊断路线 `--pipe-revisit` 和 `--pipe-oblique` 与 `--pipe-early` 互斥。它们保留原仿真起点和查询坐标，另外使用上游观测站，分别从管后回看和斜看。斜视路线的远侧区域只有在已过管且仍在原下潜深度约束内才启用。守门回放会记录固定查询点的中心像素是否入镜、是否有合格深度及是否得到缩短射线支持，该诊断不写自由体素。已知 #06 和 #07 在既有 45 s 恢复边界后因同类位姿过期中止，当前仅有失败前缀诊断，不算新正例。
 
+`--pipe-stations` 用 42 s 在管前后退并分深度驻留，借现有主柱作背景。`--pipe-floor-look` 是另一个 42 s 诊断，使用中层驻留和下俯 18° 的隔离双目向海床取证，同步更新录制快照中 SVIn2 的两眼外参。两者都不穿管，不改变默认相机、净空门或时效门，也不把脚本动作当规划结果。先用 `audit_b0_pipe_goal_feasibility.py` 对采集快照的 `world.scn` 检查理想几何对照。原浅层目标保留不变，`audit_b0_pipe_native.py --station-goal` 另查预先声明的右移浅层目标。只有估计地图自身的自由体素可以进入该查询，解析几何只用于独立对照。
+
 `--cross-pipe --pipe-timing` 复用提前下潜参考的前 25 秒，不经过管轴。可在保持 RGBA、传感器频率和 20 Hz 观察窗口设置不变时，用 `--pipe-stereo-readback async|sync` 分别录制单变量读回对照，再用 `audit_b0_feedback_timing.py` 按原戳拆解双目、原生估计与路由到达延迟。录包统计用于跨进程时延分析，不是 GPU 内部计时。短跑的同步读回尾延迟更差，默认不变。可用 `run_b0_native_timing_replay.py` 回放固定录包，仅用隔离原生探针做内部计时，且不启动 pilot 或回放真值。
 
 边缘化细分用 `build_b0_marginal_latency_probe.py` 生成隔离探针，回放同时传入 `--trace-flag STAGE2_B0_PIPE_LATENCY_TRACE` 和 `--trace-flag STAGE2_B0_MARGINAL_LATENCY_TRACE`，用 `audit_b0_marginal_latency.py` 按量测源戳连接两类日志。对照回放另加 `--record-state`，用 `audit_b0_native_equivalence.py` 在相同原戳上比较时间、状态和质量。快速删除只可在 `build_b0_marginal_fast_removal_candidate.py` 的隔离二进制上通过 `--experiment-flag STAGE2_B0_MARGINAL_FAST_REMOVAL` 启用，复跑原设置衡量回放波动。局部耗时改善不算实时场景通过，也不改变当前源时效或净空要求。

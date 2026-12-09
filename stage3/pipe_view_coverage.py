@@ -15,6 +15,10 @@ PIPE_PROBES_NED = {
 }
 
 
+# Separate diagnostic endpoint with room for the original net clearance.
+# Keep the original upper_goal unchanged for comparison.
+ALTERNATE_GOAL_NED = (2.52, .85, 2.50)
+
 def classify_depth_support(view, local_ned_point, baseline):
     x,y,z = view.rotation.inv().apply(FLIP.apply(local_ned_point)-view.center)
     if z<=0.:

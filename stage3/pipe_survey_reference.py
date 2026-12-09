@@ -2,9 +2,12 @@
 
 from math import cos, pi, sin
 import os
+from pathlib import Path
+import re
 from xml.etree import ElementTree as ET
 
 import numpy as np
+from scipy.spatial.transform import Rotation
 
 import contour_multiview_reference as pilot
 
@@ -58,6 +61,63 @@ OBLIQUE_KNOTS = np.vstack((REVISIT_KNOTS[:5],(
 )))
 OBLIQUE_SECONDS = float(OBLIQUE_KNOTS[-1,0])
 
+# Measure the route before crossing. Look forward toward the existing pillar
+# and seafloor beyond the tube instead of turning back into untextured water.
+# Hold three lower stations with separated stereo rays, all upstream of x=.93.
+STATION_KNOTS = np.array((
+    (0., 0., 0., 0., 0.),
+    (6., -.50, 0., 0., 0.),
+    (9., -.50, 0., 0., 0.),
+    (19., -.48, -.26, 1.11, .10),
+    (22., -.48, -.26, 1.11, .10),
+    (29., .16, .30, 1.24, -.11),
+    (32., .16, .30, 1.24, -.11),
+    (39., .54, -.02, 1.45, .01),
+    (42., .54, -.02, 1.45, .01),
+))
+STATION_SECONDS = float(STATION_KNOTS[-1,0])
+
+# The middle views are above the lower corridor and look down through it
+# toward the existing seafloor. Retain a low forward view of the far pillar.
+FLOOR_LOOK_DEG = 18.
+FLOOR_KNOTS = np.array((
+    (0., 0., 0., 0., 0.),
+    (6., -.52, -.20, 0., .02),
+    (9., -.52, -.20, 0., .02),
+    (20., .43, -.20, .66, .13),
+    (23., .43, -.20, .66, .13),
+    (30., .47, .35, .74, -.24),
+    (33., .47, .35, .74, -.24),
+    (40., .55, -.01, 1.45, .02),
+    (42., .55, -.01, 1.45, .02),
+))
+
+
+def install_floor_look_rig(robot, estimator):
+    """Repoint both simulated sensors and update their matched IMU extrinsics."""
+    tree = ET.parse(robot)
+    config = Path(estimator).read_text()
+    fields = tuple(re.finditer(r'T_SC: \[([^]]+)\]', config))
+    if len(fields) != 2:
+        raise ValueError('expected two original camera-to-IMU transforms')
+    turn = Rotation.from_euler('y', -FLOOR_LOOK_DEG, degrees=True)
+    for side, field in reversed(tuple(zip(('left','right'), fields))):
+        origin = tree.find(f'.//sensor[@name="camera_{side}"]/origin')
+        matrix = np.array(list(map(float, field[1].split(',')))).reshape(4,4)
+        mount = Rotation.from_euler('xyz', tuple(map(float, origin.attrib['rpy'].split())))
+        xyz = tuple(map(float, origin.attrib['xyz'].split()))
+        if not (np.allclose(matrix[:3,:3],mount.as_matrix(),atol=1e-8)
+                and np.allclose(matrix[:3,3],xyz,atol=1e-8)
+                and np.allclose(matrix[3],(0,0,0,1),atol=1e-8)):
+            raise ValueError('captured mount and original camera extrinsics differ')
+        new_mount = turn * mount
+        origin.set('rpy',' '.join(format(k,'.14g') for k in new_mount.as_euler('xyz')))
+        matrix[:3,:3] = new_mount.as_matrix()
+        numbers = ', '.join(format(k,'.14g') for k in matrix.ravel())
+        config = config[:field.start(1)]+numbers+config[field.end(1):]
+    tree.write(robot,encoding='utf-8',xml_declaration=True)
+    Path(estimator).write_text(config)
+
 
 def install_fixture(world):
     tree = ET.parse(world)
@@ -107,11 +167,16 @@ def main():
     revisit = os.environ.get('STAGE3_CROSS_PIPE_REVISIT') == '1'
     oblique = os.environ.get('STAGE3_CROSS_PIPE_OBLIQUE') == '1'
     timing = os.environ.get('STAGE3_CROSS_PIPE_TIMING') == '1'
-    if sum((early,revisit,oblique,timing))>1:
+    stations = os.environ.get('STAGE3_CROSS_PIPE_STATIONS') == '1'
+    floor_look = os.environ.get('STAGE3_CROSS_PIPE_FLOOR_LOOK') == '1'
+    if sum((early,revisit,oblique,timing,stations,floor_look))>1:
         raise SystemExit('choose a single cross-pipe route')
-    knots = OBLIQUE_KNOTS if oblique else REVISIT_KNOTS if revisit else EARLY_KNOTS if early or timing else KNOTS
+    knots = (FLOOR_KNOTS if floor_look else STATION_KNOTS if stations else
+             OBLIQUE_KNOTS if oblique else REVISIT_KNOTS if revisit else
+             EARLY_KNOTS if early or timing else KNOTS)
     pilot.reference = lambda anchor, elapsed: reference(anchor, elapsed, knots)
-    pilot.within_corridor = lambda anchor, pose: within_corridor(anchor, pose, upstream=revisit or oblique, oblique=oblique)
+    pilot.within_corridor = lambda anchor, pose: within_corridor(
+        anchor, pose, upstream=revisit or oblique or stations or floor_look, oblique=oblique)
     pilot.TASK_SECONDS = TIMING_SECONDS if timing else float(knots[-1,0])
     return pilot.main()
 

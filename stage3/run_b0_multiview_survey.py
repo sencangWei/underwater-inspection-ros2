@@ -14,7 +14,8 @@ from contour_multiview_reference import TASK_SECONDS
 from run_b0_contour_survey import PROFILE, SOURCE
 from side_pillar_survey_reference import TASK_SECONDS as SIDE_PILLAR_SECONDS
 from pipe_survey_reference import (
-    EARLY_SECONDS, OBLIQUE_SECONDS, REVISIT_SECONDS, TASK_SECONDS as PIPE_SECONDS, TIMING_SECONDS, install_fixture,
+    EARLY_SECONDS, OBLIQUE_SECONDS, REVISIT_SECONDS, TASK_SECONDS as PIPE_SECONDS,
+    STATION_SECONDS, TIMING_SECONDS, install_fixture, install_floor_look_rig,
 )
 
 
@@ -35,6 +36,8 @@ def main():
     pipe_route.add_argument('--pipe-revisit', action='store_true', help='observe upstream and return-facing downstream in one camera session')
     pipe_route.add_argument('--pipe-oblique', action='store_true', help='observe upstream and sideways back toward the lower goal')
     pipe_route.add_argument('--pipe-timing', action='store_true', help='trace the short, fixed early-dive prefix without crossing')
+    pipe_route.add_argument('--pipe-stations', action='store_true', help='short forward-facing survey holds before the pipe')
+    pipe_route.add_argument('--pipe-floor-look', action='store_true', help='short stations with an isolated downward stereo mount')
     ap.add_argument('--pipe-display-hz', type=int, choices=(5,20), help='change only diagnostic spectator presentation rate')
     ap.add_argument('--pipe-stereo-readback', choices=('async','sync'),
                     help='compare stereo buffer readback only, with native RGBA retained')
@@ -44,7 +47,8 @@ def main():
         ap.error('choose an unused isolated ROS domain')
     if not 1 <= args.sequence <= 99:
         ap.error('sequence must be positive')
-    pipe_diagnostic = args.pipe_early or args.pipe_revisit or args.pipe_oblique or args.pipe_timing
+    pipe_diagnostic = (args.pipe_early or args.pipe_revisit or args.pipe_oblique or
+                       args.pipe_timing or args.pipe_stations or args.pipe_floor_look)
     if pipe_diagnostic and not args.cross_pipe:
         ap.error('pipe route options require --cross-pipe')
     if args.pipe_full_qr_build and not pipe_diagnostic:
@@ -71,6 +75,12 @@ def main():
     if args.pipe_oblique:
         task_s = OBLIQUE_SECONDS
         route = 'cross-pipe: upstream look then two oblique lower-goal views from far side'
+    if args.pipe_stations:
+        task_s = STATION_SECONDS
+        route = 'cross-pipe: held forward-looking stations, no scripted crossing'
+    if args.pipe_floor_look:
+        task_s = STATION_SECONDS
+        route = 'cross-pipe: short floor-directed stereo station diagnostic'
     graphics_env = {}
     if args.pipe_timing:
         task_s = TIMING_SECONDS
@@ -118,6 +128,8 @@ def main():
         scene, assets, conf = config_original(result, options)
         if args.cross_pipe:
             install_fixture(scene)
+        if args.pipe_floor_look:
+            install_floor_look_rig(conf/'robot.scn',conf/'svin2-application.yaml')
         if build:
             shutil.copy2(args.pipe_full_qr_build,conf/'native-build.json')
         if graphics_env:
@@ -155,6 +167,8 @@ def main():
         os.environ['STAGE3_CROSS_PIPE_REVISIT']='1' if args.pipe_revisit else '0'
         os.environ['STAGE3_CROSS_PIPE_OBLIQUE']='1' if args.pipe_oblique else '0'
         os.environ['STAGE3_CROSS_PIPE_TIMING']='1' if args.pipe_timing else '0'
+        os.environ['STAGE3_CROSS_PIPE_STATIONS']='1' if args.pipe_stations else '0'
+        os.environ['STAGE3_CROSS_PIPE_FLOOR_LOOK']='1' if args.pipe_floor_look else '0'
     sys.argv = [str(SOURCE), 'B0', 'svin2', str(args.sequence), '--domain', str(args.domain), *PROFILE]
     return runner.main()
 
