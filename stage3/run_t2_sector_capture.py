@@ -33,6 +33,7 @@ STAGED_EXTENDED_UPPER = (STAGED_SECTOR[0], (*STAGED_SECTOR[1][:2], -12), STAGED_
 # legs plus the previous midpoint age can fit the existing 3.5 s gate.
 BUDGET_PING_HZ = 56.
 BUDGET_FIRST_SECTOR = (-44, 16)  # Keep the initial anchor interval above 1 s.
+BUDGET_LATE_UPPER_BIN = -48
 STATIC_S = 3.6
 TAIL_S = 1.
 # The complete +22.2…29 s mechanical epoch has no added translation velocity.
@@ -242,6 +243,8 @@ def main():
                      help='fixture only: no concurrent reference head competing for render time')
     cli.add_argument('--cadence-window-budget', action='store_true',
                      help='fixture only: 56 Hz and a wider first sector to retain the original 1 s gate')
+    cli.add_argument('--extend-late-upper-bound', action='store_true',
+                     help='fixture only: retain more side-pillar rays at the late sector turnaround')
     args = cli.parse_args()
     if args.extend_first_staged_dwell and not args.staged:
         cli.error('--extend-first-staged-dwell requires --staged')
@@ -259,6 +262,8 @@ def main():
         cli.error('--single-staged-head requires --staged')
     if args.cadence_window_budget and not (args.short_range_fast_pings and args.single_staged_head):
         cli.error('--cadence-window-budget requires single-head short-range capture')
+    if args.extend_late_upper_bound and not args.cadence_window_budget:
+        cli.error('--extend-late-upper-bound requires the cadence-budget fixture')
     out = args.out.resolve()
     failed = out.with_name(out.name+'_failed')
     if out.exists() or failed.exists():
@@ -272,6 +277,8 @@ def main():
         schedule = STAGED_EXTENDED_DWELL
     if args.extend_middle_upper_bound:
         schedule = STAGED_EXTENDED_UPPER
+    if args.extend_late_upper_bound:
+        schedule = (*schedule[:-1], (*schedule[-1][:2], BUDGET_LATE_UPPER_BIN))
     try:
         kwargs = {'viewpoint_offset': tuple(args.viewpoint_offset_ne_m)} if args.viewpoint_offset_ne_m else {}
         short = {'short_range': True} if args.short_range_fast_pings else {}
@@ -293,6 +300,9 @@ def main():
         if args.extend_middle_upper_bound:
             result['fixture_turnaround_experiment'] = dict(original_middle_upper_bin=-20,
                                                           tested_schedule=schedule)
+        if args.extend_late_upper_bound:
+            result['fixture_late_turnaround_experiment'] = dict(original_late_upper_bin=-56,
+                                                               tested_late_upper_bin=BUDGET_LATE_UPPER_BIN)
         if args.short_range_fast_pings:
             result['fixture_short_range_experiment'] = dict(ranges_m=[.75, SHORT_RANGE_M],
                 native_bins=SHORT_BINS, nominal_pings_hz=BUDGET_PING_HZ

@@ -69,7 +69,7 @@ def sector_phases(beams, initial, changes):
 
 
 def replay_phase(scans, imu, pressure, clocks, bounds, start, end, lever, mount, stream, warm=None,
-                 beam_parser=None):
+                 beam_parser=None, *, task_only_support=False):
     """Source-causal benchmark of the existing fitter on one mechanical epoch."""
     Inputs, evaluate, old = stream
     trace = []
@@ -96,9 +96,14 @@ def replay_phase(scans, imu, pressure, clocks, bounds, start, end, lever, mount,
             if warm is not None:
                 options['warm_start'] = (warm.get('last'), clock, imu[:bisect_right(imu_ticks, clock)])
             estimate = evaluate(job,lever,mount,sector=bounds,fast_surfels=True,**options)
-            if estimate['status'] == 'accepted':
+            in_task = start <= estimate['reference_ns'] < estimate['moving_ns'] <= end
+            if estimate['status'] == 'accepted' and (in_task or not task_only_support):
                 inp.last_emitted_support_ns = estimate['support_last_ns']
-            if not start <= estimate['reference_ns'] < estimate['moving_ns'] <= end:
+            if not in_task:
+                if estimate['status'] == 'accepted' and task_only_support:
+                    trace.append(dict(event='not_emitted', reason='outside_task_anchor_window',
+                                      reference_ns=estimate['reference_ns'], moving_ns=estimate['moving_ns'],
+                                      decision_clock_ns=clock))
                 continue
             estimate['decision_clock_ns'] = clock
             fits.append(estimate)
@@ -108,7 +113,7 @@ def replay_phase(scans, imu, pressure, clocks, bounds, start, end, lever, mount,
 
 
 def score_capture(capture, out, *, fixture_speed_envelope=False, causal_warm_start=False,
-                  oscillation_retry=False, audit_velocity_modes=False):
+                  oscillation_retry=False, audit_velocity_modes=False, task_only_support=False):
     from nav_msgs.msg import Odometry
     from rosgraph_msgs.msg import Clock
     from sensor_msgs.msg import FluidPressure, Imu, LaserScan
@@ -240,7 +245,8 @@ def score_capture(capture, out, *, fixture_speed_envelope=False, causal_warm_sta
                 continue
             messages_in_phase = [by_tick[row['stamp_ns']] for row in phase]
             events, estimates = replay_phase(messages_in_phase,imu,pressure,clocks,mechanical,
-                                             start,end,lever,mount,(Inputs,evaluate_pair,old),warm,beam_parser)
+                                             start,end,lever,mount,(Inputs,evaluate_pair,old),warm,beam_parser,
+                                             task_only_support=task_only_support)
             trace.extend(dict(row,sector_native_bins=mechanical) for row in events)
             fits.extend(dict(row,sector_native_bins=mechanical) for row in estimates)
         accepted = [f for f in fits if f['status'] == 'accepted']
@@ -309,6 +315,7 @@ def score_capture(capture, out, *, fixture_speed_envelope=False, causal_warm_sta
                  speed_search_envelope_mps=policy['maximum_horizontal_speed_mps'],
                  causal_warm_start_enabled=causal_warm_start,
                  oscillation_retry_enabled=oscillation_retry,
+                 task_only_support=task_only_support,
                  velocity_modes_audited=audit_velocity_modes,
                  fixture_short_range_experiment=settings.get('fixture_short_range_experiment'),
                  frozen_speed_search_envelope_mps=frozen_policy['maximum_horizontal_speed_mps'],
@@ -331,10 +338,12 @@ def main():
                      help='offline only: damp reversing ICP steps when frozen search fails to converge')
     cli.add_argument('--audit-velocity-modes',action='store_true',
                      help='offline only: record weak and strong directions without changing the fitter')
+    cli.add_argument('--task-only-support',action='store_true',
+                     help='do not consume beams for anchors the task-only observer cannot ingest')
     args = cli.parse_args()
     score_capture(args.capture.resolve(),args.out.resolve(),fixture_speed_envelope=args.fixture_speed_envelope,
                   causal_warm_start=args.causal_warm_start,oscillation_retry=args.oscillation_retry,
-                  audit_velocity_modes=args.audit_velocity_modes)
+                  audit_velocity_modes=args.audit_velocity_modes,task_only_support=args.task_only_support)
 
 
 if __name__ == '__main__':

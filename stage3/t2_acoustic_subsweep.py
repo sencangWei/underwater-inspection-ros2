@@ -1,4 +1,4 @@
-"""Offline causal replay of measured, disjoint sweeps ending at a scheduled switch."""
+"""Offline causal replay of measured, disjoint sweep fragments and prefixes."""
 
 import argparse
 from bisect import bisect_left, bisect_right
@@ -53,6 +53,14 @@ def timed_candidate(first, last, clock, imu, pressure, imu_ticks, pressure_ticks
     return first, last, dict(doc, available_ns=ready, submitted_clock_ns=ready), motion, power
 
 
+def measured_prefix_events(earlier, prefix, minimum_bins, first_tick, stop_tick):
+    """Emit only measured prefixes within a half-open clock interval."""
+    for width in range(minimum_bins, len(prefix), 4):
+        closing = prefix[width-1]['stamp_ns']
+        if first_tick <= closing < stop_tick:
+            yield closing, 'partial', (earlier, prefix[:width], 'measured_reversing_prefix')
+
+
 def acoustic_freshness(rows, start, end, age_ns, minimum_updates):
     """Measure only source-time sonar freshness, not estimator/ROS health."""
     spans = []
@@ -75,7 +83,7 @@ def acoustic_freshness(rows, start, end, age_ns, minimum_updates):
                 intervals_ns=spans)
 
 
-def replay(capture, baseline, out, *, rolling=False):
+def replay(capture, baseline, out, *, rolling=False, whole_task=False):
     from rosgraph_msgs.msg import Clock
     from sensor_msgs.msg import FluidPressure, Imu, LaserScan
 
@@ -84,6 +92,8 @@ def replay(capture, baseline, out, *, rolling=False):
     from t2_acoustic_inertial_shadow import MAX_ACOUSTIC_AGE
     from t2_causal_xy import MIN_DISJOINT_UPDATES
 
+    if whole_task and not rolling:
+        raise ValueError('whole-task prefixes require rolling mode')
     if out.exists():
         raise ValueError("use a new output directory")
     settings = json.loads((capture/'acquisition.json').read_text())
@@ -122,7 +132,7 @@ def replay(capture, baseline, out, *, rolling=False):
     if base_origins['task_start_ns'] != start or base_origins['task_end_ns'] != end:
         raise ValueError('baseline and bag have different task clocks')
     lever, basis = old.mount(capture)
-    # One fallback per known switch plus optional middle prefixes. No
+    # One fallback per known switch plus optional rolling prefixes. No
     # retrospective optimization over accepted candidate schedules.
     events = [(row['decision_clock_ns'], 'full', row) for row in unmodified]
     for index, ((lo, hi), rows) in enumerate(phases):
@@ -136,19 +146,14 @@ def replay(capture, baseline, out, *, rolling=False):
                 events.append((switch, 'partial', (last_leg, fragment, 'measured_switch_fragment')))
         if rolling:
             minimum = old.HI-old.LO+1
-            # Repeat with four more observed bins, limiting to the middle
-            # diagnostic interval (not a configuration hint fed to the fit).
-            # The previous leg is complete, but the new prefix need not finish.
+            first_tick, stop_tick = (start, end) if whole_task else (start+15*NS, start+29*NS)
             moves = [right[1] for right in legs[1:]]
             if legs:
                 moves.append([r for r in rows if r['stamp_ns'] >= legs[-1][1][-1]['stamp_ns']])
             for (meta, earlier), prefix in zip(legs, moves):
                 if meta['status'] != 'native_ready':
                     continue
-                for width in range(minimum, len(prefix), 4):
-                    closing = prefix[width-1]['stamp_ns']
-                    if start+15*NS <= closing < start+29*NS:
-                        events.append((closing, 'partial', (earlier, prefix[:width], 'measured_reversing_prefix')))
+                events.extend(measured_prefix_events(earlier, prefix, minimum, first_tick, stop_tick))
     result = []
     attempts = []
     consumed = 0
@@ -177,6 +182,10 @@ def replay(capture, baseline, out, *, rolling=False):
                 attempts.append(dict(status='rejected', reason='invalid_measured_strip', decision_clock_ns=clock))
                 continue
             pair = timed_candidate(legs[0][0],legs[1][0],clock,imu,pressure,imu_ticks,pressure_ticks)
+            if pair and whole_task and pair[2]['reference_ns'] < start:
+                attempts.append(dict(status='not_emitted', reason='outside_task_anchor_window',
+                                     decision_clock_ns=clock, reference_ns=pair[2]['reference_ns']))
+                continue
             tick = bisect_left(clocks,pair[2]['available_ns']) if pair else len(clocks)
             if tick==len(clocks) or clocks[tick]>end:
                 attempts.append(dict(status='rejected', reason='no_task_available_motion_bracket', decision_clock_ns=clock))
@@ -210,6 +219,7 @@ def replay(capture, baseline, out, *, rolling=False):
                     MAX_ACOUSTIC_AGE,MIN_DISJOINT_UPDATES) if mid_start < mid_end else None)}
     summary = {'scope':'causal fixture-only audit; no truth input; no controller',
                'capture':str(capture), 'baseline_score':str(baseline), 'rolling_prefixes':rolling,
+               'whole_task_prefixes':whole_task, 'task_only_support':base_origins.get('task_only_support',False),
                'beam_grid':'short_range_native' if is_short_range else 'frozen_native',
                'start_ns':start, 'end_ns':end, 'baseline':metrics(unmodified), 'candidate':metrics(result),
                'attempts':attempts, 'packets':result}
@@ -222,7 +232,10 @@ if __name__=='__main__':
     cli=argparse.ArgumentParser(description=__doc__)
     for arg in ('capture','baseline','out'):
         cli.add_argument(arg,type=Path)
-    cli.add_argument('--rolling', action='store_true', help='also test middle-age measured reversing prefixes')
+    cli.add_argument('--rolling', action='store_true', help='also test middle-interval measured reversing prefixes')
+    cli.add_argument('--whole-task', action='store_true', help='test rolling prefixes outside the middle interval too')
     a=cli.parse_args()
-    s=replay(a.capture.resolve(),a.baseline.resolve(),a.out.resolve(),rolling=a.rolling)
+    if a.whole_task and not a.rolling:
+        cli.error('--whole-task requires --rolling')
+    s=replay(a.capture.resolve(),a.baseline.resolve(),a.out.resolve(),rolling=a.rolling,whole_task=a.whole_task)
     print(json.dumps({key:s[key] for key in ('baseline','candidate')}, indent=2))
