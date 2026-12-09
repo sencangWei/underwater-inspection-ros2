@@ -1,0 +1,221 @@
+"""Replay unchanged T2 sensor packets for a historical-state-window comparison."""
+
+import argparse
+import ast
+from collections import Counter
+from contextlib import closing
+import csv
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+import re
+import sqlite3
+import subprocess
+import sys
+import time
+
+import numpy as np
+import rclpy
+from rclpy.qos import qos_profile_sensor_data
+from rclpy.serialization import deserialize_message
+from nav_msgs.msg import Odometry
+from rosgraph_msgs.msg import Clock
+from std_msgs.msg import String
+
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT/'stage2'))
+from run_b0_vio_smoke import CAMERAS, FORBIDDEN, IMU, ODOM, RELATIVE_TOPIC, stamp_ns, stop
+
+
+DEPTH = '/stage2/feedback/svin2_pressure'
+QUALITY = '/stage2_vio/stage2_state_quality'
+ALLOWED = (*CAMERAS, IMU, DEPTH, RELATIVE_TOPIC, '/clock')
+NATIVE = ROOT/'.local/stage2-svin2-acceptance/install/lib/okvis_ros/okvis_node'
+PASS_ENV = dict(STAGE2_PUBLISH_COVARIANCE='1', STAGE2_VIO_STARTUP_MODE='supported_stationary',
+                STAGE2_DEPTH_FACTOR_TRACE='1', STAGE2_MSIS_TRACE='1', STAGE2_RELATIVE_XY_STREAM='1',
+                STAGE2_RELATIVE_XY_MODE='on', STAGE2_VIO_FAIL_CLOSED_TEMPORAL='1',
+                STAGE2_VIO_RANSAC_BUDGET_GATE='1', STAGE2_VIO_BENCH_PINNED='verified_fixture_prefix_3s',
+                STAGE2_VIO_LM='1', STAGE2_HORIZONTAL_MARGINALS='1',
+                STAGE2_SQRT_BACKWARD_RANK='1', STAGE2_SQRT_TARGET_QR='1')
+SOURCE_PROFILE = dict(ROS_LOCALHOST_ONLY='1', RMW_IMPLEMENTATION='rmw_fastrtps_cpp',
+                      OPENBLAS_NUM_THREADS='1', OMP_NUM_THREADS='1')
+
+
+def packet_payloads(bag):
+    (db,) = bag.glob('*.db3')
+    with closing(sqlite3.connect(db.as_uri()+'?mode=ro', uri=True)) as conn:
+        return [deserialize_message(buf, String).data for (buf,) in conn.execute(
+            'SELECT data FROM messages WHERE topic_id=(SELECT id FROM topics WHERE name=?) ORDER BY id',
+            (RELATIVE_TOPIC,))]
+
+
+def node_decisions(text, packets, start, end):
+    decisions = {}
+    for kind, line in re.findall(r'\[STAGE2_RELATIVE_XY_(FACTOR|REJECT)\] ([^\n]+)', text):
+        fields = dict(v.split('=', 1) for v in line.split() if '=' in v)
+        pair = tuple(int(fields[k]) for k in ('reference_ns', 'moving_ns', 'available_ns'))
+        if pair in decisions:
+            raise ValueError(f'duplicate native decision for {pair}')
+        decisions[pair] = (kind, fields)
+    result = []
+    for data in packets:
+        ref, moving, available = map(int, data.split()[:3])
+        if not start <= ref < moving <= end:
+            continue
+        kind, fields = decisions.get((ref, moving, available), ('NOT_PROCESSED', {}))
+        frame = int(fields['frame_ns']) if 'frame_ns' in fields else None
+        result.append(dict(moving_task_s=(moving-start)/1e9, reference_ns=ref, moving_ns=moving,
+                           available_ns=available, frame_ns=frame,
+                           reference_age_s=(frame-ref)/1e9 if frame is not None else None,
+                           decision=kind, reason=fields.get('reason'),
+                           reference_bracket_ns=[int(fields[k]) for k in ('ref_lo_ns','ref_hi_ns') if k in fields]))
+    return result
+
+
+def stats(rows):
+    return dict(n=len(rows), median_ms=float(np.median(rows)), p95_ms=float(np.percentile(rows,95))) if rows else dict(n=0)
+
+
+def replay(source, out, frames):
+    bag = source/'raw'
+    frozen = (source/'config_snapshot/svin2-application.yaml').read_text()
+    cfg, count = re.subn(r'(?m)^numImuFrames: 20$', f'numImuFrames: {frames}', frozen)
+    if count != 1:
+        raise ValueError('expected the recorded 20-frame configuration')
+    original = (source/'run.log').read_text()
+    cmd = ast.literal_eval(next(x.removeprefix('START svin2 ') for x in original.splitlines()
+                                if x.startswith('START svin2 ')))
+    captured_hash = json.loads((source/'summary.json').read_text())['svin2_sha256']
+    if sha256(NATIVE.read_bytes()).hexdigest() != captured_hash:
+        raise ValueError('installed native executable differs from the capture')
+    packets = packet_payloads(bag)
+    if not packets:
+        raise ValueError('recording has no frozen acoustic packets')
+    out.mkdir(parents=True)
+    snap = out/'config_snapshot'
+    snap.mkdir()
+    (snap/'svin2-application.yaml').write_text(cfg)
+    cmd[0] = str(NATIVE)
+    cmd = [f'config_filename:={snap/"svin2-application.yaml"}' if x.startswith('config_filename:=') else x
+           for x in cmd]
+    play = ['ros2','bag','play',str(bag),'--delay','1','--disable-keyboard-controls','--topics',*ALLOWED]
+    stage2 = ROOT/'.local'
+    libs = [stage2/'stage2-svin2-acceptance/build',
+            stage2/'stage2-svin2-main/install-vendored-apps-metis-link/okvis_ros/lib']
+    env = {**os.environ, **PASS_ENV, 'LD_LIBRARY_PATH': ':'.join([*map(str,libs), os.environ.get('LD_LIBRARY_PATH','')])}
+    (out/'command.json').write_text(json.dumps(dict(native=cmd, player=play, window=frames, environment=PASS_ENV,
+                                                  binary_sha256=captured_hash), indent=2)+'\n')
+    events = [json.loads(line) for line in (source/'pilot.jsonl').read_text().splitlines()]
+    start = next(e['source_ns'] for e in events if e['event']=='task_started')
+    end = next(e['source_ns'] for e in events if e['event'] in ('run_failed','task_finished'))
+    rclpy.init()
+    obs = rclpy.create_node('t2_window_replay_audit')
+    observed, qualities, odoms, clocks = [], [], [], []
+    obs.create_subscription(String, RELATIVE_TOPIC, lambda m: observed.append(m.data), 32)
+    obs.create_subscription(String, QUALITY, lambda m: qualities.append(json.loads(m.data)), 64)
+    obs.create_subscription(Odometry, ODOM,
+                            lambda m: odoms.append((stamp_ns(m.header.stamp),time.monotonic_ns())),
+                            qos_profile_sensor_data)
+    obs.create_subscription(Clock, '/clock', lambda m: clocks.append((stamp_ns(m.clock),time.monotonic_ns())),
+                            qos_profile_sensor_data)
+    native = player = None
+    wall_start = wall_end = cpu_seconds = None
+    errors = []
+    with (out/'node.log').open('x') as nl, (out/'player.log').open('x') as pl:
+        try:
+            native = subprocess.Popen(cmd, env=env, stdout=nl, stderr=subprocess.STDOUT, start_new_session=True)
+            def spin():
+                rclpy.spin_once(obs, timeout_sec=.02)
+                if (native.poll() is not None or any(obs.count_publishers(t) for t in FORBIDDEN)
+                        or obs.count_publishers('/clock') > 1):
+                    raise RuntimeError('unexpected graph publisher or native estimator exit')
+            def cpu_time():
+                fields = Path(f'/proc/{native.pid}/stat').read_text().rsplit(')',1)[1].split()
+                return (int(fields[11])+int(fields[12]))/os.sysconf('SC_CLK_TCK')
+            deadline = time.monotonic()+15
+            while not all(any((p.node_namespace,p.node_name)==('/stage2_vio','okvis_node')
+                              for p in obs.get_subscriptions_info_by_topic(t))
+                          for t in (*CAMERAS, IMU, DEPTH, RELATIVE_TOPIC)):
+                spin()
+                if time.monotonic() > deadline:
+                    raise RuntimeError('native sensor/relative subscriptions did not appear')
+            wall_start, cpu_start = time.monotonic(), cpu_time()
+            player = subprocess.Popen(play, stdout=pl, stderr=subprocess.STDOUT, start_new_session=True)
+            deadline = time.monotonic()+55
+            while player.poll() is None:
+                spin()
+                if time.monotonic() > deadline:
+                    raise RuntimeError('original-rate bag replay exceeded deadline')
+            wall_end, cpu_seconds = time.monotonic(), cpu_time()-cpu_start
+            if player.returncode:
+                raise RuntimeError(f'bag player exit {player.returncode}')
+            until = time.monotonic()+2
+            while time.monotonic() < until:
+                spin()
+        except (OSError, RuntimeError) as error:
+            errors.append(str(error))
+        finally:
+            for child in (player, native):
+                if child is not None:
+                    stop(child)
+            obs.destroy_node()
+            rclpy.try_shutdown()
+    decisions = node_decisions((out/'node.log').read_text(errors='replace'), packets, start, end)
+    if not odoms or not clocks:
+        errors.append('missing source clock or output positions')
+    if packets != observed:
+        errors.append(f'frozen packet delivery mismatch: {len(packets)} recorded vs {len(observed)} replayed')
+    clock_by_source = dict(clocks)
+    timing = []
+    if clock_by_source:
+        ticks = sorted(clock_by_source)
+        zero = clock_by_source[ticks[0]]
+        for stamp, wall in odoms:
+            if start <= stamp <= end and ticks[0] <= stamp <= ticks[-1]:
+                acquisition_wall = np.interp(stamp-ticks[0],[t-ticks[0] for t in ticks],
+                                             [clock_by_source[t]-zero for t in ticks])
+                timing.append(float((wall-zero-acquisition_wall)/1e6))
+    with (out/'state-quality.jsonl').open('x') as f:
+        for row in qualities:
+            f.write(json.dumps(row)+'\n')
+    with (out/'odometry-receipt.csv').open('x',newline='') as f:
+        cw = csv.writer(f)
+        cw.writerow(['source_ns','observer_monotonic_receipt_ns'])
+        cw.writerows(odoms)
+    summary = dict(passed=not errors, issues=errors, window_frames=frames,
+                   all_frozen_packets=len(packets), observed_frozen_packets=len(observed),
+                   native_task_decisions=decisions, decisions=dict(Counter(r['decision'] for r in decisions)),
+                   covariance=stats([q['covariance_ms'] for q in qualities if start<=q['source_ns']<=end]),
+                   clock_to_odometry_observer=stats(timing), native_cpu_s=cpu_seconds,
+                   playback_wall_s=wall_end-wall_start if wall_end is not None else None,
+                   truth_or_actuation_replayed=False)
+    (out/'summary.json').write_text(json.dumps(summary,indent=2,allow_nan=False)+'\n')
+    print(json.dumps(summary,indent=2,allow_nan=False),flush=True)
+    return int(bool(errors))
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument('source',type=Path)
+    p.add_argument('out',type=Path)
+    p.add_argument('--frames',type=int,choices=(20,24),required=True)
+    p.add_argument('--domain',type=int,choices=(220,221),required=True)
+    a = p.parse_args()
+    if a.out.exists() or a.out.with_name(a.out.name+'_failed').exists():
+        p.error('use a new output name and preserve failed runs')
+    # Exclude unrelated estimator experiment switches inherited from the shell.
+    for key in tuple(os.environ):
+        if key.startswith('STAGE2_'):
+            del os.environ[key]
+    os.environ.update(SOURCE_PROFILE, ROS_DOMAIN_ID=str(a.domain),
+                      FASTRTPS_DEFAULT_PROFILES_FILE=str(ROOT/'stage1/config/fastdds.xml'))
+    rc = replay(a.source.resolve(),a.out.resolve(),a.frames)
+    if rc:
+        a.out.rename(a.out.with_name(a.out.name+'_failed'))
+    return rc
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

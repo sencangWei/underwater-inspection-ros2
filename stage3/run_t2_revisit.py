@@ -21,7 +21,7 @@ PROFILE = ('--resume-bench-task', '--horizontal-marginals', '--covariance-target
            '--backward-rank', '--imu-noise-vectors', '--sim-imu-density',
            '--strict-visual-temporal', '--visual-ransac-budget-gate', '--stereo-rate-hz', '8',
            '--native-lm', '--bench-pinned-prefix', '--sim-static-bias-diagnostic',
-           '--ping360-relative', 'on', '--relative-window-frames', '20',
+           '--ping360-relative', 'on',
            '--msis-sector', 'turn', '--msis-beam-rate-hz', '34', '--imu-conditioned-msis',
            '--relative-sonar-only')
 
@@ -32,6 +32,8 @@ def main():
     ap.add_argument('--sequence', type=int, required=True)
     ap.add_argument('--trace-native', action='store_true',
                     help='enable verbose per-frame native estimator diagnostics')
+    ap.add_argument('--history-frames', type=int, choices=(20, 24), default=20,
+                    help='24 is the delayed-factor comparison candidate, not a validated flight setting')
     args = ap.parse_args()
     if args.domain not in range(1, 233) or args.domain in (73, 84, 217, 219, 225, 229, 230, 231):
         ap.error('use an unused isolated local ROS domain')
@@ -49,7 +51,8 @@ def main():
     runner.STAGE3_OUTPUT = out
     exec(compile(src.replace(old, '    out=STAGE3_OUTPUT'), str(SOURCE), 'exec'), runner.__dict__)
     snapshot_original, spawn_original = runner.config_snapshot, runner.spawn
-    profile = PROFILE + (('--trace-native',) if args.trace_native else ())
+    profile = (PROFILE + ('--relative-window-frames', str(args.history_frames))
+               + (('--trace-native',) if args.trace_native else ()))
 
     def snapshot(result, options):
         scene, assets, conf = snapshot_original(result, options)
