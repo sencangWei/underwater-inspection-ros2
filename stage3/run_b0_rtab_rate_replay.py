@@ -23,6 +23,7 @@ from run_b0_replay import PROVISIONAL, STEREO_TOPICS
 
 PLAY_TOPICS = ('/clock', *STEREO_TOPICS, *PROVISIONAL)
 RECORD_TOPICS = ('/clock', *(topic for topic in DERIVED if topic != '/stage3/sonar/points'))
+OCTOMAP_3D_TOPIC = '/stage3/map/octomap_full'
 SOURCE_NAME = 'B0_svin2_live_rtabmap_01'
 
 
@@ -51,7 +52,7 @@ def metadata_counts(metadata):
     return {row['topic_metadata']['name']: row['message_count'] for row in info['topics_with_message_count']}
 
 
-def run(source, out, runtime, domain, preset, *, octomap_raytrace=False):
+def run(source, out, runtime, domain, preset, *, octomap_raytrace=False, octomap_3d=False):
     raw = source/'raw'
     counts = metadata_counts(raw/'metadata.yaml') if source.name == SOURCE_NAME else {}
     if not all(counts.get(topic, 0) for topic in PLAY_TOPICS):
@@ -81,12 +82,14 @@ def run(source, out, runtime, domain, preset, *, octomap_raytrace=False):
                FASTRTPS_DEFAULT_PROFILES_FILE=str(snap/'fastdds.xml'),
                PYTHONUNBUFFERED='1', ROS_LOG_DIR=str(out/'roslogs'))
     commands = mapping_jobs(out, snap)
-    commands['recorder'] = ['ros2', 'bag', 'record', '-s', 'sqlite3', '-o', str(out/'derived'), *RECORD_TOPICS]
+    record_topics = (*RECORD_TOPICS, OCTOMAP_3D_TOPIC) if octomap_3d else RECORD_TOPICS
+    commands['recorder'] = ['ros2', 'bag', 'record', '-s', 'sqlite3', '-o', str(out/'derived'), *record_topics]
     commands['playback'] = ['ros2', 'bag', 'play', str(raw), '--rate', '1.0',
                             '--disable-keyboard-controls', '--topics', *PLAY_TOPICS]
     metadata = dict(source=str(source), source_sha256=hashes, preset=preset, domain=domain,
-                    playback_topics=PLAY_TOPICS, record_topics=RECORD_TOPICS, commands=commands,
-                    octomap_raytrace=octomap_raytrace, playback_seconds=None, completed=False)
+                    playback_topics=PLAY_TOPICS, record_topics=record_topics, commands=commands,
+                    octomap_raytrace=octomap_raytrace, octomap_3d=octomap_3d,
+                    playback_seconds=None, completed=False)
     processes = {}
     with ExitStack() as stack:
         log = stack.enter_context((out/'run.log').open('x', buffering=1))
@@ -132,7 +135,7 @@ def run(source, out, runtime, domain, preset, *, octomap_raytrace=False):
                 metadata['recorded_counts'] = metadata_counts(bag)
             metadata['completed'] = ('error' not in metadata and metadata['playback_seconds'] is not None
                                      and all(code == 0 for code in metadata['process_exit'].values())
-                                     and all(metadata.get('recorded_counts', {}).get(t, 0) for t in RECORD_TOPICS)
+                                     and all(metadata.get('recorded_counts', {}).get(t, 0) for t in record_topics)
                                      and (out/'stage3_observer/cloud_samples.npz').is_file())
             (out/'run_metadata.json').write_text(json.dumps(metadata, indent=2)+'\n')
     return metadata['completed']
@@ -146,6 +149,8 @@ def main():
     ap.add_argument('--preset', choices=MAP_UPDATE_PROFILES, required=True)
     ap.add_argument('--octomap-raytrace', action='store_true',
                     help='offline only: enable native 3D ray tracing for observed free cells')
+    ap.add_argument('--octomap-3d', action='store_true',
+                    help='also record the native full ColorOcTree, not just its 2D projection')
     ap.add_argument('--runtime', type=Path, default=RUNTIME)
     args = ap.parse_args()
     if args.domain not in range(1,233) or args.domain in (73,84,217,229,230,231,232):
@@ -161,7 +166,8 @@ def main():
             fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             ap.error('another B0 replay owns this domain')
-        ok = run(src, out, runtime, args.domain, args.preset, octomap_raytrace=args.octomap_raytrace)
+        ok = run(src, out, runtime, args.domain, args.preset, octomap_raytrace=args.octomap_raytrace,
+                 octomap_3d=args.octomap_3d)
     if not ok:
         out.rename(out.with_name(f'{out.name}_failed'))
     return 0 if ok else 1

@@ -5,7 +5,7 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from run_b0_live_rtabmap import LIVE_TF, LIVE_TF_STATIC, MAP_CONFIG
-from run_b0_rtab_rate_replay import PLAY_TOPICS, RECORD_TOPICS, config_for, metadata_counts
+from run_b0_rtab_rate_replay import OCTOMAP_3D_TOPIC, PLAY_TOPICS, RECORD_TOPICS, config_for, metadata_counts
 
 
 def test_replay_uses_only_original_observations_and_preserves_private_frames():
@@ -22,6 +22,8 @@ def test_replay_uses_only_original_observations_and_preserves_private_frames():
         LIVE_TF, LIVE_TF_STATIC,
     } <= set(RECORD_TOPICS)
     assert not any(topic.endswith(('/image_color','/image_rect','/cloud_map')) for topic in RECORD_TOPICS)
+    assert OCTOMAP_3D_TOPIC == '/stage3/map/octomap_full'
+    assert OCTOMAP_3D_TOPIC not in {*PLAY_TOPICS, *RECORD_TOPICS}
 
 
 def test_rate_preset_changes_one_typed_parameter_only():
