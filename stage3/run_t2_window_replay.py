@@ -43,6 +43,8 @@ PASS_ENV = dict(STAGE2_PUBLISH_COVARIANCE='1', STAGE2_VIO_STARTUP_MODE='supporte
 SOURCE_PROFILE = dict(ROS_LOCALHOST_ONLY='1', RMW_IMPLEMENTATION='rmw_fastrtps_cpp',
                       OPENBLAS_NUM_THREADS='1', OMP_NUM_THREADS='1')
 HUBER_ENV = 'STAGE2_RELATIVE_XY_HUBER_SIGMA'
+ATTRIBUTION_ENV = 'STAGE2_RELATIVE_XY_ATTRIBUTION'
+ATTRIBUTION_GROUP_ENV = 'STAGE2_RELATIVE_XY_ATTRIBUTION_GROUPS'
 
 
 def packet_payloads(bag):
@@ -120,7 +122,8 @@ def huber_proof_errors(decisions, expected):
 
 
 def replay(source, out, frames, relative_mode='on', solver_trace=False, solver_iterations=None,
-           huber_build=None, huber_sigma=None):
+           huber_build=None, huber_sigma=None, attribution_build=None, without_bench_pin=False,
+           reprojection_build=None):
     bag = source/'raw'
     frozen = (source/'config_snapshot/svin2-application.yaml').read_text()
     cfg, count = re.subn(r'(?m)^numImuFrames: (20|24)$', f'numImuFrames: {frames}', frozen)
@@ -136,7 +139,8 @@ def replay(source, out, frames, relative_mode='on', solver_trace=False, solver_i
     captured_hash = json.loads((source/'summary.json').read_text())['svin2_sha256']
     if sha256(NATIVE.read_bytes()).hexdigest() != captured_hash:
         raise ValueError('installed native executable differs from the capture')
-    binary, binary_hash = experiment_binary(huber_build, captured_hash) if huber_build else (NATIVE, captured_hash)
+    manifest = huber_build or attribution_build or reprojection_build
+    binary, binary_hash = experiment_binary(manifest, captured_hash) if manifest else (NATIVE, captured_hash)
     packets = packet_payloads(bag)
     if not packets:
         raise ValueError('recording has no frozen acoustic packets')
@@ -145,8 +149,8 @@ def replay(source, out, frames, relative_mode='on', solver_trace=False, solver_i
     snap.mkdir()
     (snap/'svin2-application.yaml').write_text(cfg)
     shutil.copy2(__file__, snap/'run_t2_window_replay.py')
-    if huber_build:
-        shutil.copy2(huber_build, snap/'native-build.json')
+    if manifest:
+        shutil.copy2(manifest, snap/'native-build.json')
     native_index = next(i for i, arg in enumerate(cmd) if Path(arg).name == NATIVE.name)
     cmd[native_index] = str(binary)
     cmd = [f'config_filename:={snap/"svin2-application.yaml"}' if x.startswith('config_filename:=') else x
@@ -160,6 +164,12 @@ def replay(source, out, frames, relative_mode='on', solver_trace=False, solver_i
         pass_env['STAGE2_VIO_SOLVER_TRACE'] = '1'
     if huber_sigma is not None:
         pass_env[HUBER_ENV] = str(huber_sigma)
+    if attribution_build:
+        pass_env[ATTRIBUTION_ENV] = '1'
+        if json.loads(attribution_build.read_text()).get('group_audit') is True:
+            pass_env[ATTRIBUTION_GROUP_ENV] = '1'
+    if without_bench_pin:
+        pass_env.pop('STAGE2_VIO_BENCH_PINNED')
     env = {**os.environ, **pass_env, 'LD_LIBRARY_PATH': ':'.join([*map(str,libs), os.environ.get('LD_LIBRARY_PATH','')])}
     (out/'command.json').write_text(json.dumps(dict(native=cmd, player=play, window=frames, environment=pass_env,
                                                   capture=str(source), binary_sha256=binary_hash,
@@ -229,6 +239,8 @@ def replay(source, out, frames, relative_mode='on', solver_trace=False, solver_i
         errors.append(f'frozen packet delivery mismatch: {len(packets)} recorded vs {len(observed)} replayed')
     if huber_sigma is not None:
         errors.extend(huber_proof_errors(decisions, huber_sigma))
+    if attribution_build and '[STAGE2_RELATIVE_XY_CERES]' not in (out/'node.log').read_text(errors='replace'):
+        errors.append('candidate did not produce the native Ceres graph audit')
     clock_by_source = dict(clocks)
     timing = []
     if clock_by_source:
@@ -252,7 +264,9 @@ def replay(source, out, frames, relative_mode='on', solver_trace=False, solver_i
         cw.writerows(poses)
     summary = dict(passed=not errors, issues=errors, window_frames=frames, relative_mode=relative_mode,
                    solver_trace=solver_trace, override_solver_iterations=solver_iterations,
-                   experiment_huber_delta_sigma=huber_sigma, native_sha256=binary_hash,
+                   experiment_huber_delta_sigma=huber_sigma, experiment_graph_attribution=bool(attribution_build),
+                   experiment_reprojection_consistency=bool(reprojection_build),
+                   bench_pin_enabled=not without_bench_pin, native_sha256=binary_hash,
                    all_frozen_packets=len(packets), observed_frozen_packets=len(observed),
                    native_task_decisions=decisions, decisions=dict(Counter(r['decision'] for r in decisions)),
                    covariance=stats([q['covariance_ms'] for q in qualities if start<=q['source_ns']<=end]),
@@ -268,7 +282,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('source',type=Path)
     p.add_argument('out',type=Path)
-    p.add_argument('--frames',type=int,choices=(20,24),required=True)
+    p.add_argument('--frames', type=int, choices=(20, 24), required=True)
     p.add_argument('--domain',type=int,choices=(220,221),required=True)
     p.add_argument('--relative-mode', choices=('on', 'off'), default='on',
                    help='off receives the same packets and evaluates them as probes only')
@@ -277,12 +291,24 @@ def main():
                    help='offline sensitivity check, changes the frozen 10-iteration cap only')
     p.add_argument('--huber-build', type=Path, help='manifest of the isolated acoustic factor probe')
     p.add_argument('--huber-sigma', type=int, choices=(1, 3), help='Huber cutoff for the acoustic probe only')
+    p.add_argument('--attribution-build', type=Path, help='manifest of the isolated native graph audit')
+    p.add_argument('--without-bench-pin', action='store_true',
+                   help='offline disable the simulated first three-second bench factor, retaining supported initialization')
+    p.add_argument('--reprojection-build', type=Path,
+                   help='manifest of the isolated reprojection residual/Jacobian consistency candidate')
     a = p.parse_args()
     if a.out.exists() or a.out.with_name(a.out.name+'_failed').exists():
         p.error('use a new output name and preserve failed runs')
     if ((a.huber_build is None) != (a.huber_sigma is None)
             or (a.huber_build and (a.frames != 24 or a.relative_mode != 'on' or a.solver_iterations is not None))):
         p.error('use both Huber options with the fixed 24-frame enabled baseline and no iteration override')
+    if a.attribution_build and (a.huber_build or a.relative_mode != 'on' or a.solver_iterations is not None):
+        p.error('the graph audit cannot be combined with a loss or iteration experiment')
+    if a.without_bench_pin and (not a.attribution_build or a.frames != 24):
+        p.error('bench pin differential needs the same isolated 24-frame graph audit')
+    if a.reprojection_build and (a.huber_build or a.attribution_build or a.frames != 24
+                                 or a.relative_mode != 'on' or a.solver_iterations is not None):
+        p.error('reprojection differential must use the frozen enabled 24-frame configuration only')
     # Exclude unrelated estimator experiment switches inherited from the shell.
     for key in tuple(os.environ):
         if key.startswith('STAGE2_'):
@@ -290,7 +316,8 @@ def main():
     os.environ.update(SOURCE_PROFILE, ROS_DOMAIN_ID=str(a.domain),
                       FASTRTPS_DEFAULT_PROFILES_FILE=str(ROOT/'stage1/config/fastdds.xml'))
     rc = replay(a.source.resolve(), a.out.resolve(), a.frames, a.relative_mode,
-                a.solver_trace, a.solver_iterations, a.huber_build, a.huber_sigma)
+                a.solver_trace, a.solver_iterations, a.huber_build, a.huber_sigma,
+                a.attribution_build, a.without_bench_pin, a.reprojection_build)
     if rc:
         a.out.rename(a.out.with_name(a.out.name+'_failed'))
     return rc
