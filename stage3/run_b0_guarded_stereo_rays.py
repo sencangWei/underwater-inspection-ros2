@@ -253,12 +253,26 @@ def main():
                     help='record isolated native ColorOcTree snapshots after guarded updates')
     ap.add_argument('--voxel-end-reserve',action='store_true',
                     help='reserve a half voxel diagonal in the guarded free ray prefix')
+    ap.add_argument('--diagnostic-terminated-pipe',action='store_true',
+                    help='diagnose the recorded prefix of an aborted cross-pipe capture, never for release')
     a = ap.parse_args()
     source,out = a.source.resolve(),a.out.resolve()
     provenance = json.loads((source/'summary.json').read_text())
+    qualified = bool(provenance.get('completed') and provenance.get('trial_run_completed'))
     if (provenance.get('case')!='B0' or provenance.get('feedback_source')!='svin2'
-            or not (provenance.get('capture_complete') and provenance.get('trial_run_completed'))):
+            or not provenance.get('capture_complete')):
         ap.error('requires a completed B0 recording with admitted SVIn2 feedback')
+    stop_tick = None
+    if a.diagnostic_terminated_pipe:
+        if qualified or not (source.name.startswith('B0_svin2_cross_pipe_survey_') and source.name.endswith('_failed')):
+            ap.error('terminated-prefix mode is limited to an archived failed B0 cross-pipe survey')
+        events = [json.loads(row) for row in (source/'pilot.jsonl').read_text().splitlines()]
+        started = next((e['source_ns'] for e in events if e['event']=='task_started'), None)
+        stop_tick = next((e['source_ns'] for e in events if e['event']=='run_failed'), None)
+        if not started or not stop_tick or started >= stop_tick:
+            ap.error('terminated capture lacks a valid original task window and failure event')
+    elif not qualified:
+        ap.error('requires a fully completed B0 recording outside terminated diagnostic mode')
     (raw,) = (source/'raw').glob('*.db3')
     if out.with_name(f'{out.name}_failed').exists():
         ap.error('choose a new evidence directory')
@@ -276,6 +290,8 @@ def main():
         orientation_min = .65 if a.orientation_gate else 0.
         with sqlite3.connect(raw.as_uri()+'?mode=ro',uri=True) as db:
             poses = read_poses(db)
+            if stop_tick is not None:
+                poses = {tick: pose for tick, pose in poses.items() if tick < stop_tick}
             frames,baseline = read_views(db,poses,source/'config_snapshot/robot.scn',counts,
                                          orientation_min=orientation_min)
         read_s = perf_counter()-t
@@ -303,6 +319,7 @@ def main():
         t = perf_counter()
         result, pose_delta = inspect(raw,source,poses,frames,volumes,clouds,logs)
         report = dict(source=str(source),views=len(frames),feedback='svin2',scope='offline shadow; no controller',
+                      source_completed=qualified, terminated_prefix_cutoff_ns=stop_tick,
                       parameters=dict(optical_depth_limit_m=DEPTH_LIMIT_M, voxel_m=STEP_M,
                                       clearance_m=CLEARANCE_M, reference_optical_depth_margin_m=MARGIN_M,
                                       orientation_min=orientation_min,

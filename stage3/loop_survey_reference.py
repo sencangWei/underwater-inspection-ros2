@@ -20,6 +20,19 @@ KNOTS = np.array(((0., 0., 0., 0.),
                   (36., .75, -.90, -.89),
                   (40., .75, -.90, -.89)))
 TASK_SECONDS = float(KNOTS[-1, 0])
+# The first trial overshot its return laterally and saw few repeatable
+# features. Retain the same outer envelope and return via the same final
+# approach as the outbound observation, with both observation dwells longer.
+# Complete under the qualified pilot's 45 s recovery ceiling without changing it.
+STABLE_KNOTS = np.array(((0., 0., 0., 0.),
+                        (6., .47, -.60, -.89),
+                        (10.5, .75, -1.02, -.89),
+                        (14.5, .75, -1.02, -.89),
+                        (21., 1.64, -1.02, -1.32),
+                        (28.5, .68, -1.45, -.42),
+                        (34.5, .47, -.60, -.89),
+                        (39., .75, -1.02, -.89),
+                        (43., .75, -1.02, -.89)))
 
 
 def add_crate_texture(scene, snapshot):
@@ -45,10 +58,10 @@ def add_crate_texture(scene, snapshot):
     doc.write(scene, encoding='utf-8', xml_declaration=True)
 
 
-def reference(anchor, elapsed):
-    t = float(np.clip(elapsed, 0., TASK_SECONDS))
-    i = int(np.clip(np.searchsorted(KNOTS[:, 0], t, side='right') - 1, 0, len(KNOTS) - 2))
-    lo, hi = KNOTS[i:i+2]
+def reference(anchor, elapsed, knots=KNOTS):
+    t = float(np.clip(elapsed, 0., knots[-1, 0]))
+    i = int(np.clip(np.searchsorted(knots[:, 0], t, side='right') - 1, 0, len(knots) - 2))
+    lo, hi = knots[i:i+2]
     u = (t - lo[0]) / (hi[0] - lo[0])
     forward, lateral, yaw = lo[1:] + (.5 - .5 * cos(pi * u)) * (hi[1:] - lo[1:])
     c, s = cos(anchor[3]), sin(anchor[3])
@@ -66,9 +79,13 @@ def within_corridor(anchor, pose):
 def main():
     if os.environ.get('STAGE3_LOOP_SURVEY') != '1':
         raise SystemExit('use the isolated B0 live runner with --route crate-revisit')
-    survey.reference = reference
+    mode = os.environ.get('STAGE3_LOOP_ROUTE', 'crate-revisit')
+    if mode not in ('crate-revisit', 'crate-revisit-stable'):
+        raise SystemExit('invalid B0 loop survey route')
+    knots = STABLE_KNOTS if mode == 'crate-revisit-stable' else KNOTS
+    survey.reference = lambda anchor, elapsed: reference(anchor, elapsed, knots)
     survey.within_corridor = within_corridor
-    survey.TASK_SECONDS = TASK_SECONDS
+    survey.TASK_SECONDS = float(knots[-1, 0])
     return survey.main()
 
 

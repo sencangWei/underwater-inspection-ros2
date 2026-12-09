@@ -24,6 +24,8 @@ from run_b0_replay import PROVISIONAL, STEREO_TOPICS
 PLAY_TOPICS = ('/clock', *STEREO_TOPICS, *PROVISIONAL)
 RECORD_TOPICS = ('/clock', *(topic for topic in DERIVED if topic != '/stage3/sonar/points'))
 OCTOMAP_3D_TOPIC = '/stage3/map/octomap_full'
+SONAR_INPUT = '/bluerov2/msis/last_beam'
+SONAR_OUTPUT = '/stage3/sonar/points'
 SOURCE_NAME = 'B0_svin2_live_rtabmap_01'
 SURVEY_SOURCE_NAME = 'B0_svin2_multiview_survey_02'
 
@@ -66,11 +68,12 @@ def source_counts(source, multiview_survey=False):
 
 
 def run(source, out, runtime, domain, preset, *, octomap_raytrace=False, octomap_3d=False,
-        multiview_survey=False):
+        multiview_survey=False, source_validator=None, record_sonar=False):
     raw = source/'raw'
-    counts = source_counts(source,multiview_survey)
-    if not all(counts.get(topic, 0) for topic in PLAY_TOPICS):
-        raise ValueError('the original complete B0 live reference bag with all input topics is required')
+    counts = source_counts(source,multiview_survey) if source_validator is None else source_validator(source)
+    play_topics = (*PLAY_TOPICS, SONAR_INPUT) if record_sonar else PLAY_TOPICS
+    if not all(counts.get(topic, 0) for topic in play_topics):
+        raise ValueError('the validated source bag must have all required input topics')
     out.mkdir()
     snap = out/'config_snapshot'
     snap.mkdir()
@@ -97,11 +100,13 @@ def run(source, out, runtime, domain, preset, *, octomap_raytrace=False, octomap
                PYTHONUNBUFFERED='1', ROS_LOG_DIR=str(out/'roslogs'))
     commands = mapping_jobs(out, snap)
     record_topics = (*RECORD_TOPICS, OCTOMAP_3D_TOPIC) if octomap_3d else RECORD_TOPICS
+    if record_sonar:
+        record_topics = (*record_topics, SONAR_OUTPUT)
     commands['recorder'] = ['ros2', 'bag', 'record', '-s', 'sqlite3', '-o', str(out/'derived'), *record_topics]
     commands['playback'] = ['ros2', 'bag', 'play', str(raw), '--rate', '1.0',
-                            '--disable-keyboard-controls', '--topics', *PLAY_TOPICS]
+                            '--disable-keyboard-controls', '--topics', *play_topics]
     metadata = dict(source=str(source), source_sha256=hashes, preset=preset, domain=domain,
-                    playback_topics=PLAY_TOPICS, record_topics=record_topics, commands=commands,
+                    playback_topics=play_topics, record_topics=record_topics, commands=commands,
                     octomap_raytrace=octomap_raytrace, octomap_3d=octomap_3d,
                     multiview_survey=multiview_survey,
                     playback_seconds=None, completed=False)

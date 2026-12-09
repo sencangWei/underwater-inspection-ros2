@@ -107,17 +107,18 @@ def main():
                     help='window presentation cap; does not change sensor or physics rates')
     ap.add_argument('--trace-graphics', action='store_true',
                     help='record graphics timings and paired stereo publication times in run.log')
-    ap.add_argument('--route', choices=('bench', 'crate-revisit'), default='bench',
+    loop_routes = ('crate-revisit', 'crate-revisit-stable')
+    ap.add_argument('--route', choices=('bench', *loop_routes), default='bench',
                     help='opt-in route that returns to a prior box-corner view')
     ap.add_argument('--crate-texture-control', action='store_true',
-                    help='crate-revisit only: add fixed surface texture as a loop diagnostic')
+                    help='loop routes only: add fixed surface texture as a positive-control diagnostic')
     args = ap.parse_args()
     if args.domain not in range(1,233) or args.domain in (73, 84, 217, 229, 230, 231):
         ap.error('use an unused isolated ROS domain')
     if args.sequence not in range(1,100):
         ap.error('sequence must be 1–99')
-    if args.crate_texture_control and args.route != 'crate-revisit':
-        ap.error('--crate-texture-control requires --route crate-revisit')
+    if args.crate_texture_control and args.route not in loop_routes:
+        ap.error('--crate-texture-control requires a box-corner revisit route')
     prefix = 'B0_svin2_live_rtabmap' if args.route == 'bench' else 'B0_svin2_live_loop'
     out = EVIDENCE/f'{prefix}_{args.sequence:02d}'
     if out.exists() or out.with_name(out.name+'_failed').exists():
@@ -147,7 +148,8 @@ def main():
         (directory/'map_update_profile.txt').write_text(args.map_update_profile+'\n')
         (directory/'graphics_env.json').write_text(json.dumps(graphics_env, indent=2)+'\n')
         (directory/'route.txt').write_text(args.route+'\n')
-        if args.route == 'crate-revisit':
+        (directory/'crate_texture_control.txt').write_text(str(args.crate_texture_control).lower()+'\n')
+        if args.route in loop_routes:
             for name in ('loop_survey_reference.py', 'contour_survey_reference.py'):
                 shutil.copy2(HERE/name, directory/name)
             if args.crate_texture_control:
@@ -162,11 +164,12 @@ def main():
 
     def spawn(log, processes, label, argv, env=None):
         nonlocal monitor
-        if label == 'pilot' and args.route == 'crate-revisit':
+        if label == 'pilot' and args.route in loop_routes:
             if Path(argv[1]).resolve() != PHASE2/'pilot.py':
                 raise RuntimeError('comparison runner pilot contract changed')
             argv = [argv[0], HERE/'loop_survey_reference.py', *argv[2:]]
-            env = {**(env or {}), 'STAGE3_LOOP_SURVEY': '1', 'STAGE3_CONTOUR_SURVEY': '1'}
+            env = {**(env or {}), 'STAGE3_LOOP_SURVEY': '1', 'STAGE3_CONTOUR_SURVEY': '1',
+                   'STAGE3_LOOP_ROUTE': args.route}
         if label=='stonefish':
             for name, command in mapping_jobs(out,out/'config_snapshot').items():
                 spawn_original(log,processes,name,command,runtime_environment(runtime))
@@ -184,7 +187,7 @@ def main():
 
     runner.config_snapshot,runner.spawn=snapshot,spawn
     runner.TOPICS.extend(DERIVED)
-    if args.route == 'crate-revisit':
+    if args.route in loop_routes:
         runner.TOPICS.extend('/inspection/contact/'+item for item in CONTACTS)
     sys.argv=[str(SOURCE),'B0','svin2',str(args.sequence),'--domain',str(args.domain),*PROFILE]
     try:

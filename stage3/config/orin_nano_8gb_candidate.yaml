@@ -1,0 +1,11 @@
+# Phase 3.5 lower-bound candidate. Not an approved deployment profile.
+cpu_cores: 6
+memory_gib: 8
+minimum_hz: 0.5
+resolution_m: 0.2
+rtabmap:
+  Rtabmap/DetectionRate: "1"
+  Rtabmap/MemoryThr: "100"
+  RGBD/LinearUpdate: "0.05"
+  # Keep sampling density for the default 0.1 m cluster radius before the 0.2 m grid.
+  Grid/PreVoxelFiltering: "false"

@@ -6,7 +6,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from loop_survey_reference import KNOTS, TASK_SECONDS, add_crate_texture, reference, within_corridor
+from loop_survey_reference import KNOTS, STABLE_KNOTS, TASK_SECONDS, add_crate_texture, reference, within_corridor
 
 
 def test_box_circuit_leaves_and_returns_to_same_view_within_corridor():
@@ -25,6 +25,16 @@ def test_corridor_rejects_motion_toward_box_beyond_route():
     anchor = np.array([0., 0., 2.5, 0.])
     assert within_corridor(anchor, reference(anchor, KNOTS[4, 0]))
     assert not within_corridor(anchor, np.array([1.5, -2.02, 2.5, 0.]))
+
+
+def test_stable_revisit_repeats_the_approach_and_holds_within_the_same_corridor():
+    anchor = np.array([.2, -.3, 2.5, .4])
+    assert STABLE_KNOTS[-1,0] < 45.
+    for before, after in ((6.,34.5),(7.5,36.),(10.5,39.),(14.,42.5)):
+        np.testing.assert_allclose(reference(anchor,before,STABLE_KNOTS),
+                                   reference(anchor,after,STABLE_KNOTS))
+    for t in np.linspace(0.,STABLE_KNOTS[-1,0],257):
+        assert within_corridor(anchor, reference(anchor,t,STABLE_KNOTS))
 
 
 def test_texture_control_changes_only_crate_look(tmp_path):

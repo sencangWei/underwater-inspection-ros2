@@ -1,0 +1,8 @@
+# Phase 3.5 lower-bound candidate. Not an approved deployment profile.
+cpu_cores: 8
+memory_gib: 16
+minimum_hz: 1.0
+resolution_m: 0.1
+rtabmap:
+  Rtabmap/DetectionRate: "2"
+  RGBD/LinearUpdate: "0.05"

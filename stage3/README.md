@@ -301,3 +301,33 @@ python3 stage3/run_b0_costmap_replay.py \
 ```
 
 建树及解码需已准备好的 Humble OctoMap 运行时和 C++ 编译器，Nav2 回放另需原生 `planner_server` 和 SmacPlanner2D。固定深度投影中，一列有任何占据就记作占据，整列均明确空闲才记作空闲。未探到的区域仍未知。旁路仅供 B0 静态地图接口及拒绝行为验证，不切换实时建图输入，不给控制器发送路径，也不证明三维上绕或下绕已通过。
+
+### B0 在线动态加障
+
+源时钟桥接按上面的 B0 实时联跑准备。仅开启阶段一已有的动画障碍物并改轨迹，RTAB-Map 原生地图直接进 Nav2。两次用相同固定起终点请求路径。真值仅录包后审计障碍是否确实进场，不参与地图或规划。
+
+```bash
+python3 stage3/run_b0_dynamic_trial.py --sequence NEW_NUMBER --domain 213 --goal-x 1.60
+python3 stage3/audit_b0_dynamic_trial.py evidence/phase3/B0_svin2_live_dynamic_EXISTING
+```
+
+预设 pilot 负责采集，规划器无推进权限。`dynamic_audit.json` 分开记录实际地图变化、两次原生 action 和旧路线在后图上的逐段复核。若前后都 STOP，不能算旧路线取消成功。`--goal-x` 只改变显示请求，不改变 pilot 或地图。`--quarter-cell` 用于同场景另一次试验，复测 NX 候选的 0.025 m 线运动门能否使在线更新率超过下限，不作为默认配置。
+
+### B0 隔离横管、多深度原生占据验证
+
+本工况只作额外三维验证，不计入原 B0 基线的独立重复。将原有圆柱管转到横跨水路，保留管径、长度和材料。先观测管上方，再按独立脚本潜到下面采集。只对通过既有 SVIn2 位姿准入与多视角守门的量测建树。
+
+```bash
+python3 stage3/run_b0_multiview_survey.py --cross-pipe --sequence NEW_NUMBER --domain 212
+python3 stage3/run_b0_guarded_stereo_rays.py \
+  evidence/phase3/B0_svin2_cross_pipe_survey_EXISTING evidence/phase3/B0_guarded_cross_pipe_NEW \
+  --orientation-gate --voxel-end-reserve --native-octomap
+python3 stage3/audit_b0_pipe_native.py \
+  evidence/phase3/B0_guarded_cross_pipe_NEW/native_octomap evidence/phase3/B0_cross_pipe_route_NEW
+```
+
+三维审计直接读原生树，不使用场景几何填充未知区域，也不把采集时编好的路径当规划输出。同深、上下自由搜索、管下同深三个查询固定 0.55 m 净空，各自记录能否通过。没有合格路径时输出 STOP。仅排查归档中止录包时，可显式加 `--diagnostic-terminated-pipe`，只取故障时刻之前的数据，不得用作完成的实验或地图放行。
+
+### 舱内预算子链路
+
+`stage3/config/` 保留 Nano、NX 候选和 NX 四分格诊断配置。`stage3/run_b0_capped_docker.sh` 在真正的 cgroup CPU 和内存硬限额内复跑估计 B0 的原生建图和规划。重复发布不计地图更新率。容器不是 ARM/Jetson 实机基准。未完成同任务 T2 前不能将候选档位作为生产定版。
