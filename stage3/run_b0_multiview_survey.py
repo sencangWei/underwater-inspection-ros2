@@ -13,7 +13,7 @@ from contour_survey_reference import CONTACTS, PHASE2, ROOT
 from contour_multiview_reference import TASK_SECONDS
 from run_b0_contour_survey import PROFILE, SOURCE
 from side_pillar_survey_reference import TASK_SECONDS as SIDE_PILLAR_SECONDS
-from pipe_survey_reference import EARLY_SECONDS, TASK_SECONDS as PIPE_SECONDS, install_fixture
+from pipe_survey_reference import EARLY_SECONDS, OBLIQUE_SECONDS, REVISIT_SECONDS, TASK_SECONDS as PIPE_SECONDS, install_fixture
 
 
 HERE = Path(__file__).resolve().parent
@@ -28,17 +28,21 @@ def main():
     mode = ap.add_mutually_exclusive_group()
     mode.add_argument('--side-pillars', action='store_true', help='record a separate B0 overlapping pillar survey')
     mode.add_argument('--cross-pipe', action='store_true', help='record a separate three-dimensional pipe fixture')
-    ap.add_argument('--pipe-early', action='store_true', help='finish cross-pipe coverage inside the normal recovery window')
+    pipe_route = ap.add_mutually_exclusive_group()
+    pipe_route.add_argument('--pipe-early', action='store_true', help='finish cross-pipe coverage inside the normal recovery window')
+    pipe_route.add_argument('--pipe-revisit', action='store_true', help='observe upstream and return-facing downstream in one camera session')
+    pipe_route.add_argument('--pipe-oblique', action='store_true', help='observe upstream and sideways back toward the lower goal')
     ap.add_argument('--pipe-full-qr-build', type=Path, help='pin the isolated full-state QR candidate for the early survey')
     args = ap.parse_args()
     if not 1 <= args.domain <= 232 or args.domain in (73, 84, 217, 229, 230):
         ap.error('choose an unused isolated ROS domain')
     if not 1 <= args.sequence <= 99:
         ap.error('sequence must be positive')
-    if args.pipe_early and not args.cross_pipe:
-        ap.error('--pipe-early requires --cross-pipe')
-    if args.pipe_full_qr_build and not args.pipe_early:
-        ap.error('--pipe-full-qr-build is limited to the early cross-pipe diagnostic')
+    pipe_diagnostic = args.pipe_early or args.pipe_revisit or args.pipe_oblique
+    if pipe_diagnostic and not args.cross_pipe:
+        ap.error('pipe route options require --cross-pipe')
+    if args.pipe_full_qr_build and not pipe_diagnostic:
+        ap.error('--pipe-full-qr-build is limited to the experimental cross-pipe routes')
     build = json.loads(args.pipe_full_qr_build.read_text()) if args.pipe_full_qr_build else None
     stem = ('cross_pipe_survey' if args.cross_pipe else
             'side_pillar_survey' if args.side_pillars else 'multiview_survey')
@@ -53,6 +57,12 @@ def main():
     if args.pipe_early:
         task_s = EARLY_SECONDS
         route = 'cross-pipe: early descent, alternating stereo views through the lower corridor'
+    if args.pipe_revisit:
+        task_s = REVISIT_SECONDS
+        route = 'cross-pipe: upstream look and two downstream look-back views in one estimator epoch'
+    if args.pipe_oblique:
+        task_s = OBLIQUE_SECONDS
+        route = 'cross-pipe: upstream look then two oblique lower-goal views from far side'
     if out.exists() or out.with_name(out.name+'_failed').exists():
         ap.error('survey path already used. Preserve its raw evidence.')
     src = SOURCE.read_text()
@@ -123,6 +133,8 @@ def main():
     if args.cross_pipe:
         os.environ['STAGE3_CROSS_PIPE_SURVEY']='1'
         os.environ['STAGE3_CROSS_PIPE_EARLY']='1' if args.pipe_early else '0'
+        os.environ['STAGE3_CROSS_PIPE_REVISIT']='1' if args.pipe_revisit else '0'
+        os.environ['STAGE3_CROSS_PIPE_OBLIQUE']='1' if args.pipe_oblique else '0'
     sys.argv = [str(SOURCE), 'B0', 'svin2', str(args.sequence), '--domain', str(args.domain), *PROFILE]
     return runner.main()
 

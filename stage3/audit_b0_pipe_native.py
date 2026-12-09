@@ -11,6 +11,7 @@ import numpy as np
 from scipy.ndimage import distance_transform_edt
 
 from project_guarded_native_b0 import ODOM, RUNTIME, native_frames
+from pipe_view_coverage import PIPE_PROBES_NED
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'stage4'))
 from volume_planner import CertifiedSpace, FREE, OCCUPIED, UNKNOWN, Volume
@@ -65,8 +66,8 @@ def assess(native, out):
         vol = local_volume(cells, occupied, resolution)
         vol.write(out/'native_pipe_volume.npz', 'estimated guarded native ColorOcTree, no truth input')
         cert = CertifiedSpace(vol, .55)
-        start, goal = (.60, .0, 2.50), (2.38, .24, 2.50)
-        lower_start, lower_goal = (.65, .0, 3.70), (2.17, .24, 3.70)
+        start,goal = (PIPE_PROBES_NED[k] for k in ('upper_start','upper_goal'))
+        lower_start,lower_goal = (PIPE_PROBES_NED[k] for k in ('lower_start','lower_goal'))
         probes = {'same_depth_baseline': (start, goal, True), 'cross_pipe_3d': (start, goal, False),
                   'same_depth_under_pipe': (lower_start, lower_goal, True)}
         tests = {}
@@ -83,7 +84,7 @@ def assess(native, out):
                       states={name:int(np.count_nonzero(vol.voxels==i)) for name,i in
                               (('occupied',OCCUPIED),('free',FREE),('unknown',UNKNOWN))},
                       certified_free_voxels=int(cert.safe.sum()), tests=tests,
-                      coverage=coverage(vol,(start,goal,lower_start,lower_goal,(1.60,0.,3.70))))
+                      coverage=coverage(vol,PIPE_PROBES_NED.values()))
         (out/'summary.json').write_text(json.dumps(report, indent=2)+'\n')
         print(json.dumps(report, indent=2), file=log)
     return report

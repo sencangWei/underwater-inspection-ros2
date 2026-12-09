@@ -33,6 +33,29 @@ EARLY_KNOTS = np.array((
     (44., 2.17, .22, 1.46, .05),
 ))
 EARLY_SECONDS = float(EARLY_KNOTS[-1,0])
+# Two upstream looks before approaching, then a slow turn and a second
+# displaced look from the far side. All are in the same estimator epoch.
+REVISIT_KNOTS = np.array((
+    (0., 0., 0., 0., 0.),
+    (8., -.78, -.24, 0., .08),
+    (14., -.76, .24, .10, -.16),
+    (26., .22, .24, 1.22, -.10),
+    (34., 1.00, -.14, 1.24, .12),
+    (46., 2.16, .24, 1.44, -.10),
+    (61., 2.16, .23, 1.46, -2.97),
+    (67., 2.15, -.20, 1.46, -3.07),
+    (70., 2.15, -.20, 1.46, -3.07),
+))
+REVISIT_SECONDS = float(REVISIT_KNOTS[-1,0])
+# Near-reciprocal viewing puts the forward camera behind the far query point.
+# Step sideways instead to see the lower goal and pipe center in the same view.
+OBLIQUE_KNOTS = np.vstack((REVISIT_KNOTS[:5],(
+    (45., 2.10, .34, 1.24, -.10),
+    (56., 2.22, 1.45, 1.24, -1.72),
+    (62., 2.27, 1.72, 1.23, -1.89),
+    (68., 2.26, 1.60, 1.47, -1.75),
+)))
+OBLIQUE_SECONDS = float(OBLIQUE_KNOTS[-1,0])
 
 
 def install_fixture(world):
@@ -63,12 +86,15 @@ def reference(anchor, elapsed, knots=KNOTS):
     return np.array([anchor[0]+c*x-d*y, anchor[1]+d*x+c*y, anchor[2]+depth, anchor[3]+yaw])
 
 
-def within_corridor(anchor, pose):
+def within_corridor(anchor, pose, *, upstream=False, oblique=False):
     dx, dy = pose[:2]-anchor[:2]
     c, d = cos(anchor[3]), sin(anchor[3])
     x, y = c*dx+d*dy, -d*dx+c*dy
     depth = pose[2]-anchor[2]
-    return (-.40 <= x <= 2.54 and -.87 <= y <= .95 and -.45 <= depth <= 1.64
+    # The independent upstream station is outside the default survey box.
+    # The forward bound and minimum crossing depth stay identical.
+    side_max = 2.0 if oblique and x>=1.85 and depth>=1.00 else .95
+    return ((-1.12 if upstream else -.40) <= x <= 2.54 and -.87 <= y <= side_max and -.45 <= depth <= 1.64
             and (x <= .93 or 1.00 <= depth))
 
 
@@ -77,9 +103,14 @@ def main():
         raise SystemExit('use the isolated B0 cross-pipe survey runner')
     pilot.qualified_pilot.CONTACTS += ('pipeline',)
     early = os.environ.get('STAGE3_CROSS_PIPE_EARLY') == '1'
-    pilot.reference = (lambda anchor, elapsed: reference(anchor, elapsed, EARLY_KNOTS)) if early else reference
-    pilot.within_corridor = within_corridor
-    pilot.TASK_SECONDS = EARLY_SECONDS if early else TASK_SECONDS
+    revisit = os.environ.get('STAGE3_CROSS_PIPE_REVISIT') == '1'
+    oblique = os.environ.get('STAGE3_CROSS_PIPE_OBLIQUE') == '1'
+    if sum((early,revisit,oblique))>1:
+        raise SystemExit('choose a single cross-pipe route')
+    knots = OBLIQUE_KNOTS if oblique else REVISIT_KNOTS if revisit else EARLY_KNOTS if early else KNOTS
+    pilot.reference = lambda anchor, elapsed: reference(anchor, elapsed, knots)
+    pilot.within_corridor = lambda anchor, pose: within_corridor(anchor, pose, upstream=revisit or oblique, oblique=oblique)
+    pilot.TASK_SECONDS = float(knots[-1,0])
     return pilot.main()
 
 

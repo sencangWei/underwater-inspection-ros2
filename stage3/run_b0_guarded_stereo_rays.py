@@ -329,6 +329,12 @@ def main():
                       timing_s=dict(read_and_stereo=read_s,fusion_and_save=fusion_s,reference_scoring=perf_counter()-t),
                       counts=dict(counts),gauged_camera_error=pose_delta,profiles=result,
                       native_octomap=None if native_summary is None else 'native_octomap/summary.json')
+        if source.name.startswith('B0_svin2_cross_pipe_survey_'):
+            from pipe_view_coverage import pipe_view_coverage
+            events = [json.loads(row) for row in (source/'pilot.jsonl').read_text().splitlines()]
+            started = next(e['source_ns'] for e in events if e['event']=='task_started')
+            finished = next(e['source_ns'] for e in events if e['event'] in ('task_finished','run_failed'))
+            report['probe_view_coverage'] = pipe_view_coverage(frames,baseline,started,finished)
         (out/'summary.json').write_text(json.dumps(report,indent=2,allow_nan=False)+'\n')
         print(json.dumps({k:v['rays'] for k,v in result.items()},indent=2))
     except Exception:
