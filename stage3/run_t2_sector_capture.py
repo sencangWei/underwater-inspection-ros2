@@ -26,6 +26,7 @@ SECTORS = {'reference': (-32, 16), 'wide': (-124, 16)}
 # Predeclared fixture-only rotary windows. Bounds are based on the observed
 # wide run's returns, not fed to any estimator or inferred as live policy.
 STAGED_SECTOR = ((15., -63, 1), (22.2, -84, -20), (29., -120, -56))
+STAGED_EXTENDED_DWELL = (STAGED_SECTOR[0], (22.65, *STAGED_SECTOR[1][1:]), STAGED_SECTOR[2])
 STATIC_S = 3.6
 TAIL_S = 1.
 
@@ -200,7 +201,11 @@ def main():
     cli.add_argument('--source', type=Path, default=SOURCE)
     cli.add_argument('--domain', type=int, default=218, choices=(218, 224))
     cli.add_argument('--staged', action='store_true')
+    cli.add_argument('--extend-first-staged-dwell', action='store_true',
+                     help='fixture only: delay the middle sector switch from 22.20 to 22.65 s')
     args = cli.parse_args()
+    if args.extend_first_staged_dwell and not args.staged:
+        cli.error('--extend-first-staged-dwell requires --staged')
     out = args.out.resolve()
     failed = out.with_name(out.name+'_failed')
     if out.exists() or failed.exists():
@@ -208,6 +213,8 @@ def main():
     out.mkdir(parents=True)
     sectors = {'reference': SECTORS['reference'], 'staged': SECTORS['reference']} if args.staged else SECTORS
     schedule = STAGED_SECTOR if args.staged else ()
+    if args.extend_first_staged_dwell:
+        schedule = STAGED_EXTENDED_DWELL
     try:
         duration = prepare(args.source.resolve(), out, sectors)
         first_clock, changes = acquire(out, duration, args.domain, sectors, schedule)
@@ -216,6 +223,8 @@ def main():
                       task_offset_s=STATIC_S, task_duration_s=duration,
                       sectors=sectors, staged_sector_changes=changes, raised_no_controller=True,
                       truth_usage='original task poses drive fixture; new poses for offline scoring only')
+        if args.extend_first_staged_dwell:
+            result['fixture_dwell_experiment'] = dict(original_switch_s=22.2, tested_schedule=schedule)
         (out/'acquisition.json').write_text(json.dumps(result, indent=2)+'\n')
     except Exception:
         out.rename(failed)

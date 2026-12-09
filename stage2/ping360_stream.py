@@ -221,7 +221,7 @@ def sim_rotation_point_bound(imu, common, anchor, lever, calibration):
 
 
 def evaluate(job, lever, basis, *, max_warp_s=None, sector=(old.LO, old.HI), fast_surfels=False,
-             verified_sim_gyro=None):
+             verified_sim_gyro=None, velocity_fitter=None):
     first, last, doc, imu, power, consumed_ns = job
     a, b = first[0], last[0]
     samples = [[r for r in leg if r["stamp_ns"] > consumed_ns] for _, leg in (first, last)]
@@ -246,7 +246,8 @@ def evaluate(job, lever, basis, *, max_warp_s=None, sector=(old.LO, old.HI), fas
         if verified_sim_gyro is not None:
             kwargs['imu_rotation_point_bound_m'] = sim_rotation_point_bound(imu, common, mids[0], lever, verified_sim_gyro)
         dt = (mids[1]-mids[0])/old.NS
-        result = fit.fit(geometry, dt, yaw, **kwargs)
+        solve = velocity_fitter or fit.fit
+        result = solve(geometry, dt, yaw, **kwargs)
         if result.get('conditioned_on_imu_rotation') and result['status']=='accepted':
             # Stress the same sensor sequence, not independent beam errors.
             # A numerically sharp XY solution is not enough if a coherent,
@@ -261,7 +262,7 @@ def evaluate(job, lever, basis, *, max_warp_s=None, sector=(old.LO, old.HI), fas
                 for sample in perturbed:
                     sample.angular_velocity.z += sign*drift
                 moved,turned,_=fit.joint_beam_geometry(common, mids, perturbed, lever, basis, max_window_s=max_warp_s)
-                check=fit.fit(moved,dt,turned,**kwargs)
+                check=solve(moved,dt,turned,**kwargs)
                 if check['status']!='accepted':
                     return dict(doc,status="rejected",reason="imu_rotation_stress_failed",perturbation_reason=check['reason'])
                 shifted=np.array([check['T_reference_moving'][k] for k in ('x_m','y_m')])

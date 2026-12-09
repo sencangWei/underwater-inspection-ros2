@@ -1,8 +1,10 @@
 """Score prerecorded paired sector measurements, never feed fixture truth to the fitter."""
 
 import argparse
+from bisect import bisect_right
 from collections import Counter
 import csv
+from functools import partial
 import json
 from pathlib import Path
 import sqlite3
@@ -17,6 +19,7 @@ from audit_t2_lateral_capture import (
 )
 from run_t2_sector_capture import TOPIC
 from t2_planar_sonar_map import NS, ROOT, read_topic, source_ns
+from t2_sector_warm_start import damping_retry, retry, transported_seed
 
 
 # The prior envelope used hypot(.30, .18), which only bounds orthogonal motion.
@@ -62,7 +65,7 @@ def sector_phases(beams, initial, changes):
     return phases
 
 
-def replay_phase(scans, imu, pressure, clocks, bounds, start, end, lever, mount, stream):
+def replay_phase(scans, imu, pressure, clocks, bounds, start, end, lever, mount, stream, warm=None):
     """Source-causal benchmark of the existing fitter on one mechanical epoch."""
     Inputs, evaluate, old = stream
     trace = []
@@ -73,6 +76,7 @@ def replay_phase(scans, imu, pressure, clocks, bounds, start, end, lever, mount,
     streams.sort(key=lambda x:x[0])
     i = 0
     fits = []
+    imu_ticks = [source_ns(m.header.stamp) for m in imu] if warm is not None else []
     for clock in clocks:
         inp.add_clock(clock)
         while i < len(streams) and streams[i][0] <= clock:
@@ -83,22 +87,29 @@ def replay_phase(scans, imu, pressure, clocks, bounds, start, end, lever, mount,
                 inp.add_motion(topic,msg)
             i += 1
         while (job := inp.next_job()) is not None:
-            estimate = evaluate(job,lever,mount,sector=bounds,fast_surfels=True)
+            options = {}
+            if warm is not None:
+                options['warm_start'] = (warm.get('last'), clock, imu[:bisect_right(imu_ticks, clock)])
+            estimate = evaluate(job,lever,mount,sector=bounds,fast_surfels=True,**options)
             if estimate['status'] == 'accepted':
                 inp.last_emitted_support_ns = estimate['support_last_ns']
             if not start <= estimate['reference_ns'] < estimate['moving_ns'] <= end:
                 continue
             estimate['decision_clock_ns'] = clock
             fits.append(estimate)
+            if warm is not None and estimate['status'] == 'accepted':
+                warm['last'] = estimate
     return trace, fits
 
 
-def score_capture(capture, out, *, fixture_speed_envelope=False):
+def score_capture(capture, out, *, fixture_speed_envelope=False, causal_warm_start=False,
+                  oscillation_retry=False):
     from nav_msgs.msg import Odometry
     from rosgraph_msgs.msg import Clock
     from sensor_msgs.msg import FluidPressure, Imu, LaserScan
 
     sys.path.insert(0, str(ROOT/'stage2'))
+    from acoustic_xy_guard import FRESH_NS
     from ping360_stream import Inputs, evaluate, fit, old
 
     frozen_policy = fit.POLICY
@@ -106,13 +117,25 @@ def score_capture(capture, out, *, fixture_speed_envelope=False):
     if fixture_speed_envelope:
         policy['maximum_horizontal_speed_mps'] = T2_FIXTURE_SEARCH_SPEED_MPS
 
-    def evaluate_pair(*args, **kwargs):
+    def evaluate_pair(job, *args, warm_start=None, **kwargs):
         # Serial, isolated, offline benchmark. Do not alter the live front end
         # or overwrite the phase 2 hash-pinned policy on disk.
         previous = fit.POLICY
         fit.POLICY = policy
         try:
-            return evaluate(*args, **kwargs)
+            solver = fit.fit
+            if warm_start is not None:
+                previous_motion, clock, imu_prefix = warm_start
+                seed, why = transported_seed(previous_motion, job[2]['reference_ns'], clock,
+                                             imu_prefix, old.transport, FRESH_NS)
+                solver = partial(retry, fit, seed, why)
+            if oscillation_retry:
+                def damped(data, dt, yaw, **options):
+                    return damping_retry(fit, solver(data, dt, yaw, **options), data, dt, yaw, **options)
+                kwargs['velocity_fitter'] = damped
+            elif warm_start is not None:
+                kwargs['velocity_fitter'] = solver
+            return evaluate(job, *args, **kwargs)
         finally:
             fit.POLICY = previous
 
@@ -201,13 +224,14 @@ def score_capture(capture, out, *, fixture_speed_envelope=False):
         # a service update because the physical sampling pattern changed.
         trace = []
         fits = []
+        warm = {} if causal_warm_start else None
         by_tick = {source_ns(m.header.stamp):m for m in scans}
         for mechanical, phase in phases:
             if not phase:
                 continue
             messages_in_phase = [by_tick[row['stamp_ns']] for row in phase]
             events, estimates = replay_phase(messages_in_phase,imu,pressure,clocks,mechanical,
-                                             start,end,lever,mount,(Inputs,evaluate_pair,old))
+                                             start,end,lever,mount,(Inputs,evaluate_pair,old),warm)
             trace.extend(dict(row,sector_native_bins=mechanical) for row in events)
             fits.extend(dict(row,sector_native_bins=mechanical) for row in estimates)
         accepted = [f for f in fits if f['status'] == 'accepted']
@@ -244,6 +268,8 @@ def score_capture(capture, out, *, fixture_speed_envelope=False):
             last_two_structure_s=(both[-1]-start)/NS if both else None,
             longest_two_structure_gap_s=biggest_gap(both,start,end),
             registration_accepted=len(accepted),
+            warm_start_results=Counter(row['warm_start_status'] for row in fits if 'warm_start_status' in row),
+            damping_results=Counter(row['damping_status'] for row in fits if 'damping_status' in row),
             registration_accepted_available_during_task=len(in_task),
             latest_in_task_anchor_s=(in_task[-1]['moving_ns']-start)/NS if in_task else None,
             latest_in_task_available_s=(in_task[-1]['decision_clock_ns']-start)/NS if in_task else None,
@@ -263,6 +289,8 @@ def score_capture(capture, out, *, fixture_speed_envelope=False):
                  acceptance_timing='moving anchors can precede task end even when support/decision is later; '
                                    'availability metrics exclude those packets',
                  speed_search_envelope_mps=policy['maximum_horizontal_speed_mps'],
+                 causal_warm_start_enabled=causal_warm_start,
+                 oscillation_retry_enabled=oscillation_retry,
                  frozen_speed_search_envelope_mps=frozen_policy['maximum_horizontal_speed_mps'],
                  warp_window_s=policy['maximum_warp_window_s'],
                  translation_search_limit_m=fit.R['search_maximum_translation_m'],
@@ -277,8 +305,13 @@ def main():
     cli.add_argument('out',type=Path)
     cli.add_argument('--fixture-speed-envelope',action='store_true',
                      help='offline treatment only: search T2 current + command envelope')
+    cli.add_argument('--causal-warm-start',action='store_true',
+                     help='offline only: retry non-convergence with the previously observed velocity')
+    cli.add_argument('--oscillation-retry',action='store_true',
+                     help='offline only: damp reversing ICP steps when frozen search fails to converge')
     args = cli.parse_args()
-    score_capture(args.capture.resolve(),args.out.resolve(),fixture_speed_envelope=args.fixture_speed_envelope)
+    score_capture(args.capture.resolve(),args.out.resolve(),fixture_speed_envelope=args.fixture_speed_envelope,
+                  causal_warm_start=args.causal_warm_start,oscillation_retry=args.oscillation_retry)
 
 
 if __name__ == '__main__':
