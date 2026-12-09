@@ -31,10 +31,14 @@ class Trigger:
 class Standoff:
     """Latch on three adjacent supported returns. Missing returns are unknown."""
 
-    def __init__(self, threshold=TRIAL_STANDOFF_M):
+    def __init__(self, threshold=TRIAL_STANDOFF_M, *, bearing_bounds=(-FORWARD_BINS, FORWARD_BINS)):
         if not np.isfinite(threshold) or threshold <= 0:
             raise ValueError('stand-off threshold must be positive and finite')
+        lo, hi = bearing_bounds
+        if not -199 <= lo < hi <= 199:
+            raise ValueError('expected explicit, ordered native sector bins')
         self.threshold = threshold
+        self.bearing_bounds = lo, hi
         self.last = None
         self.streak = 0
         self.trigger = None
@@ -48,7 +52,8 @@ class Standoff:
             raise ValueError('need strict source-beam ordering')
         if self.trigger is not None:
             return 'latched'
-        if abs(bin_) > FORWARD_BINS or value is None or row['status'] != 'accepted_candidate_only':
+        lo, hi = self.bearing_bounds
+        if not lo <= bin_ <= hi or value is None or row['status'] != 'accepted_candidate_only':
             self.streak = 0
             return 'unknown'
         if value > self.threshold:

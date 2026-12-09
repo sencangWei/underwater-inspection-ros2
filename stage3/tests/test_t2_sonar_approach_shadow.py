@@ -37,3 +37,10 @@ def test_nonmonotonic_source_stamp_is_rejected():
     gate.step(beam(5, 0))
     with pytest.raises(ValueError, match='ordering'):
         gate.step(beam(5, 1))
+
+
+def test_opt_in_measured_sector_catches_port_pillar_without_affecting_default():
+    default, full = Standoff(), Standoff(bearing_bounds=(-32, 16))
+    sequence = [beam(29*i, -25+i) for i in range(3)]
+    assert all(default.step(b) == 'unknown' for b in sequence)
+    assert [full.step(b) for b in sequence][-1] == 'would_veto_approach'
