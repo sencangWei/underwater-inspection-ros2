@@ -34,6 +34,8 @@ from run_b0_vio_smoke import CAMERAS, FORBIDDEN, IMU, ODOM, RELATIVE_TOPIC, stam
 DEPTH = '/stage2/feedback/svin2_pressure'
 QUALITY = '/stage2_vio/stage2_state_quality'
 ALLOWED = (*CAMERAS, IMU, DEPTH, RELATIVE_TOPIC, '/clock')
+MAPPING_SENSORS = ('/bluerov2/stereo/left/camera_info', '/bluerov2/stereo/right/camera_info',
+                   '/bluerov2/msis/last_beam')
 NATIVE = ROOT/'.local/stage2-svin2-acceptance/install/lib/okvis_ros/okvis_node'
 PASS_ENV = dict(STAGE2_PUBLISH_COVARIANCE='1', STAGE2_VIO_STARTUP_MODE='supported_stationary',
                 STAGE2_DEPTH_FACTOR_TRACE='1', STAGE2_MSIS_TRACE='1', STAGE2_RELATIVE_XY_STREAM='1',
@@ -147,7 +149,7 @@ def replay_binary_hash(installed, captured, paired_sha=None):
 def replay(source, out, frames, relative_mode='on', solver_trace=False, solver_iterations=None,
            huber_build=None, huber_sigma=None, attribution_build=None, without_bench_pin=False,
            reprojection_build=None, observer_setup=None, paired_sha=None, paired_marginals=None,
-           paired_binary=None):
+           paired_binary=None, mapping_input=False):
     bag = source/'raw'
     frozen = (source/'config_snapshot/svin2-application.yaml').read_text()
     cfg, count = re.subn(r'(?m)^numImuFrames: (20|24)$', f'numImuFrames: {frames}', frozen)
@@ -165,6 +167,7 @@ def replay(source, out, frames, relative_mode='on', solver_trace=False, solver_i
     if ((paired_sha is None) != (paired_marginals is None)
             or (paired_binary is not None and paired_sha is None)
             or (paired_marginals == 'full-target-qr' and paired_binary is None)
+            or (mapping_input and paired_marginals != 'full-target-qr')
             or (paired_sha is not None and (manifest or frames != 20 or cfg != frozen
                 or relative_mode != 'on' or solver_trace or without_bench_pin))):
         raise ValueError('paired replay requires the frozen 20-frame settings and exactly one marginals switch')
@@ -189,6 +192,8 @@ def replay(source, out, frames, relative_mode='on', solver_trace=False, solver_i
     play = ['ros2','bag','play',str(bag),'--delay','1','--disable-keyboard-controls','--topics',*ALLOWED]
     if paired_sha is not None:
         play.append(SOURCE_PRESSURE)
+    if mapping_input:
+        play.extend(MAPPING_SENSORS)
     stage2 = ROOT/'.local'
     libs = [stage2/'stage2-svin2-acceptance/build',
             stage2/'stage2-svin2-main/install-vendored-apps-metis-link/okvis_ros/lib']
@@ -374,6 +379,8 @@ def main():
                    help='manifest of the isolated reprojection residual/Jacobian consistency candidate')
     p.add_argument('--paired-native-sha256', help='explicitly pin a new native baseline, not the archived executable')
     p.add_argument('--paired-native-binary', type=Path, help='optional isolated binary used by both paired arms')
+    p.add_argument('--mapping-input', action='store_true',
+                   help='full-target-QR integration only: also play original camera info and measured sonar beams')
     p.add_argument('--paired-marginals', choices=('horizontal', 'full', 'full-target-qr'),
                    help='new matched-build comparison, never a historical baseline replay')
     a = p.parse_args()
@@ -402,7 +409,8 @@ def main():
                 a.solver_trace, a.solver_iterations, a.huber_build, a.huber_sigma,
                 a.attribution_build, a.without_bench_pin, a.reprojection_build,
                 paired_sha=a.paired_native_sha256, paired_marginals=a.paired_marginals,
-                paired_binary=a.paired_native_binary.resolve() if a.paired_native_binary else None)
+                paired_binary=a.paired_native_binary.resolve() if a.paired_native_binary else None,
+                mapping_input=a.mapping_input)
     if rc:
         a.out.rename(a.out.with_name(a.out.name+'_failed'))
     return rc

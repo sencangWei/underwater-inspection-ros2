@@ -338,6 +338,27 @@ python3 stage3/audit_b0_pipe_native.py \
 
 构建和输入约定见 `fs2d_upstream_runner.md`。同一 T2 录包中，只复现已有 7 条约束，没有补回遗漏的 19→20，单墙三对的原始零位移候选均被几何门拒绝。结果不用于三维入图或规划。
 
+### T2 六轴到三维规划联调
+
+使用同一个隔离的六轴目标 QR 构建，正常原速回放 T2。源消息白名单只放行时钟、传感器和冻结的声呐相对量测，不回放原录包中的旧位姿、真值、TF 或控制话题。新 SVIn2 通过正式的 Stage 2 时效和同戳协方差合同后，才进入 RTAB-Map 与原生 ColorOcTree。逐束声呐作为独立观测输出，不把二维声呐给成三维自由空间。地图和规划离线验证不替代精度验收。
+
+```bash
+python3 stage3/run_t2_mapping_bringup.py \
+  evidence/phase2/stage2-acceptance-20261208/T2_svin2_19 \
+  evidence/phase3/T2_svin2_full_qr_mapping_bringup_NEW \
+  evidence/phase3/T2_svin2_full_target_qr_build_01/summary.json --domain 220
+
+# 使用明确的 stage3_map 坐标（X/Y/Z，Z 向上）查询实际估计地图
+python3 stage3/run_native_3d_plan.py evidence/phase3/T2_native_3d_plan_NEW \
+  --derived evidence/phase3/T2_svin2_full_qr_mapping_bringup_NEW/derived \
+  --start-map START_X START_Y START_Z --goal-map GOAL_X GOAL_Y GOAL_Z
+
+# 单独证明解析原生体素与管下绕行，标记为合成场景
+python3 stage3/run_native_3d_plan.py evidence/phase3/native_pipe_planning_bringup_NEW --fixture
+```
+
+未知区域、整艇 0.55 m 净空和逐段碰撞检查均保持原口径。当前实测 T2 图能进入规划器，但原任务起终点没有可认证净空，返回 STOP。合成管道正例不能替代传感器地图上的正例。两个入口均不发布推进命令。
+
 ### T2 短扫对过去局部子图（离线候选）
 
 `run_t2_acoustic_submap_replay.py` 从已经接纳且完全早于当前波束的扫对生成固定局部子图。短扫在原逐束时刻共同拟合水平速度，保留原转动、性态、几何与留出约束。输出先落盘，随后才能读取真值做相对位移评分。
