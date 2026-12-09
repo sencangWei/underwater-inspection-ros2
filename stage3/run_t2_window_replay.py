@@ -123,7 +123,7 @@ def huber_proof_errors(decisions, expected):
 
 def replay(source, out, frames, relative_mode='on', solver_trace=False, solver_iterations=None,
            huber_build=None, huber_sigma=None, attribution_build=None, without_bench_pin=False,
-           reprojection_build=None):
+           reprojection_build=None, observer_setup=None):
     bag = source/'raw'
     frozen = (source/'config_snapshot/svin2-application.yaml').read_text()
     cfg, count = re.subn(r'(?m)^numImuFrames: (20|24)$', f'numImuFrames: {frames}', frozen)
@@ -190,6 +190,8 @@ def replay(source, out, frames, relative_mode='on', solver_trace=False, solver_i
     obs.create_subscription(Odometry, ODOM, capture_pose, qos_profile_sensor_data)
     obs.create_subscription(Clock, '/clock', lambda m: clocks.append((stamp_ns(m.clock),time.monotonic_ns())),
                             qos_profile_sensor_data)
+    if observer_setup is not None:
+        observer_setup(obs)
     native = player = None
     wall_start = wall_end = cpu_seconds = None
     errors = []
