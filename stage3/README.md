@@ -334,6 +334,8 @@ python3 stage3/audit_b0_pipe_native.py \
 
 `--cross-pipe --pipe-timing` 复用提前下潜参考的前 25 秒，不经过管轴。可在保持 RGBA、传感器频率和 20 Hz 观察窗口设置不变时，用 `--pipe-stereo-readback async|sync` 分别录制单变量读回对照，再用 `audit_b0_feedback_timing.py` 按原戳拆解双目、原生估计与路由到达延迟。录包统计用于跨进程时延分析，不是 GPU 内部计时。短跑的同步读回尾延迟更差，默认不变。可用 `run_b0_native_timing_replay.py` 回放固定录包，仅用隔离原生探针做内部计时，且不启动 pilot 或回放真值。
 
+边缘化细分用 `build_b0_marginal_latency_probe.py` 生成隔离探针，回放同时传入 `--trace-flag STAGE2_B0_PIPE_LATENCY_TRACE` 和 `--trace-flag STAGE2_B0_MARGINAL_LATENCY_TRACE`，用 `audit_b0_marginal_latency.py` 按量测源戳连接两类日志。对照回放另加 `--record-state`，用 `audit_b0_native_equivalence.py` 在相同原戳上比较时间、状态和质量。快速删除只可在 `build_b0_marginal_fast_removal_candidate.py` 的隔离二进制上通过 `--experiment-flag STAGE2_B0_MARGINAL_FAST_REMOVAL` 启用，复跑原设置衡量回放波动。局部耗时改善不算实时场景通过，也不改变当前源时效或净空要求。
+
 ### 舱内预算子链路
 
 `stage3/config/` 保留 Nano、NX 候选和 NX 四分格诊断配置。`stage3/run_b0_capped_docker.sh` 在真正的 cgroup CPU 和内存硬限额内复跑估计 B0 的原生建图和规划。重复发布不计地图更新率。容器不是 ARM/Jetson 实机基准。未完成同任务 T2 前不能将候选档位作为生产定版。

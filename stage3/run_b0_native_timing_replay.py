@@ -6,6 +6,7 @@ from hashlib import sha256
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -18,6 +19,8 @@ from run_b0_vio_smoke import CAMERAS, FORBIDDEN, IMU, stop
 
 
 TOPICS = (*CAMERAS, IMU, '/stage2/feedback/svin2_pressure', '/bluerov2/msis/last_beam', '/clock')
+ODOM = '/stage2_vio/okvis_odometry'
+QUALITY = '/stage2_vio/stage2_state_quality'
 ENV = dict(ROS_LOCALHOST_ONLY='1',RMW_IMPLEMENTATION='rmw_fastrtps_cpp',
            OPENBLAS_NUM_THREADS='1',OMP_NUM_THREADS='1',STAGE2_PUBLISH_COVARIANCE='1',
            STAGE2_VIO_STARTUP_MODE='supported_stationary',STAGE2_DEPTH_FACTOR_TRACE='1',
@@ -25,7 +28,38 @@ ENV = dict(ROS_LOCALHOST_ONLY='1',RMW_IMPLEMENTATION='rmw_fastrtps_cpp',
            STAGE2_SQUARE_ROOT_COVARIANCE='1',STAGE2_SQRT_FULL_TARGET_QR='1')
 
 
-def replay(source,out,binary,digest,domain,trace_flag,terminated_diagnostic=False):
+def state_row(message):
+    pos, q = message.pose.pose.position, message.pose.pose.orientation
+    v, w = message.twist.twist.linear, message.twist.twist.angular
+    stamp = message.header.stamp
+    return dict(source_ns=stamp.sec*1_000_000_000+stamp.nanosec,
+                frame=message.header.frame_id, child=message.child_frame_id,
+                position=(pos.x,pos.y,pos.z), quaternion=(q.x,q.y,q.z,q.w),
+                linear=(v.x,v.y,v.z), angular=(w.x,w.y,w.z))
+
+
+def diagnostic_environment(trace_flags, experiment_flags):
+    keys = list(trace_flags)+list(experiment_flags)
+    if (not trace_flags or len(set(keys))!=len(keys) or set(ENV)&set(keys)
+            or any(not re.fullmatch(r'STAGE2_[A-Z0-9_]+_TRACE',k) for k in trace_flags)
+            or any(not re.fullmatch(r'STAGE2_B0_MARGINAL_[A-Z0-9_]+',k) for k in experiment_flags)):
+        raise ValueError('expected unique explicit trace keys and isolated marginal experiment switches')
+    return dict.fromkeys(keys,'1')
+
+
+def peak_rss_kib(process):
+    if process is None:
+        return None
+    try:
+        text = Path(f'/proc/{process.pid}/status').read_text()
+    except OSError:
+        return None
+    match = re.search(r'^VmHWM:\s+(\d+) kB$',text,re.MULTILINE)
+    return int(match[1]) if match else None
+
+
+def replay(source,out,binary,digest,domain,trace_flags,terminated_diagnostic=False,
+           record_state=False,experiment_flags=()):
     import rclpy
 
     if sha256(binary.read_bytes()).hexdigest()!=digest:
@@ -41,8 +75,7 @@ def replay(source,out,binary,digest,domain,trace_flag,terminated_diagnostic=Fals
     cmd = ast.literal_eval(old.removeprefix('START svin2 '))
     if sha256(Path(cmd[0]).read_bytes()).hexdigest()!=captured['svin2_sha256']:
         raise ValueError('source native binary no longer matches its manifest')
-    if not trace_flag.startswith('STAGE2_') or not trace_flag.replace('_','').isalnum():
-        raise ValueError('expected a single diagnostic environment key')
+    diagnostic = diagnostic_environment(trace_flags,experiment_flags)
     out.mkdir()
     snapshot = out/'config_snapshot'
     snapshot.mkdir()
@@ -58,9 +91,10 @@ def replay(source,out,binary,digest,domain,trace_flag,terminated_diagnostic=Fals
     env.pop('FASTDDS_DEFAULT_PROFILES_FILE',None)
     env.pop('ROS_DISCOVERY_SERVER',None)
     env.update(ENV,ROS_DOMAIN_ID=str(domain),FASTRTPS_DEFAULT_PROFILES_FILE=str(snapshot/'fastdds.xml'))
-    env.update({trace_flag:'1'},LD_LIBRARY_PATH=':'.join([*map(str,libs),env.get('LD_LIBRARY_PATH','')]))
+    env.update(diagnostic,LD_LIBRARY_PATH=':'.join([*map(str,libs),env.get('LD_LIBRARY_PATH','')]))
     expected = dict(source=str(source),original_sha256=captured['svin2_sha256'],candidate_sha256=digest,
-                    native=cmd,player=player,env={**ENV,trace_flag:'1'},domain=domain,
+                    native=cmd,player=player,env={**ENV,**diagnostic},domain=domain,record_state=record_state,
+                    config_sha256=sha256(cfg.read_bytes()).hexdigest(),experiment_flags=list(experiment_flags),
                     truth_or_actuation_replayed=False,terminated_diagnostic=terminated_diagnostic)
     (out/'command.json').write_text(json.dumps(expected,indent=2)+'\n')
     initial = subprocess.run(['ros2','node','list','--no-daemon','--spin-time','1'],
@@ -71,8 +105,16 @@ def replay(source,out,binary,digest,domain,trace_flag,terminated_diagnostic=Fals
                                         'FASTRTPS_DEFAULT_PROFILES_FILE')})
     rclpy.init(args=[])
     observer = rclpy.create_node('b0_native_timing_guard')
+    state,quality = [],[]
+    if record_state:
+        from nav_msgs.msg import Odometry
+        from rclpy.qos import qos_profile_sensor_data
+        from std_msgs.msg import String
+        observer.create_subscription(Odometry,ODOM,lambda m:state.append(state_row(m)),qos_profile_sensor_data)
+        observer.create_subscription(String,QUALITY,lambda m:quality.append(json.loads(m.data)),64)
     estimator = bag = None
     issue = None
+    peak = None
     with (out/'native.log').open('x') as nl, (out/'player.log').open('x') as pl:
         try:
             estimator = subprocess.Popen(cmd,env=env,stdout=nl,stderr=subprocess.STDOUT,start_new_session=True)
@@ -101,14 +143,23 @@ def replay(source,out,binary,digest,domain,trace_flag,terminated_diagnostic=Fals
         except (OSError,RuntimeError) as error:
             issue = str(error)
         finally:
+            peak = peak_rss_kib(estimator)
             for p in (bag,estimator):
                 if p is not None:
                     stop(p)
             observer.destroy_node()
             rclpy.try_shutdown()
-    result = dict(completed=issue is None, issue=issue,
+    result = dict(completed=issue is None, issue=issue,native_peak_rss_kib=peak,
                   process_exit=dict(native=estimator.returncode if estimator else None,
                                     player=bag.returncode if bag else None))
+    if record_state:
+        for name,rows in (('native-state',state),('native-quality',quality)):
+            with (out/(name+'.jsonl')).open('x') as f:
+                for row in rows:
+                    f.write(json.dumps(row,allow_nan=False)+'\n')
+        result['state_count'],result['quality_count'] = len(state),len(quality)
+        if not state or not quality:
+            result.update(completed=False,issue=issue or 'missing recorded state or quality')
     (out/'summary.json').write_text(json.dumps(result,indent=2)+'\n')
     return result['completed']
 
@@ -119,7 +170,9 @@ if __name__=='__main__':
     p.add_argument('out',type=Path)
     p.add_argument('--binary',type=Path,required=True)
     p.add_argument('--sha256',required=True)
-    p.add_argument('--trace-flag',required=True)
+    p.add_argument('--trace-flag',action='append',required=True)
+    p.add_argument('--record-state',action='store_true',help='also record original-stamp native pose and quality')
+    p.add_argument('--experiment-flag',action='append',default=[],help='isolated marginal experiment switch')
     p.add_argument('--terminated-diagnostic',action='store_true',
                    help='use a sealed aborted cross-pipe source for diagnosis only')
     p.add_argument('--domain',type=int,choices=(219,220,221),required=True)
@@ -131,7 +184,7 @@ if __name__=='__main__':
     ok = False
     try:
         ok = replay(args.source.resolve(),out,args.binary.resolve(),args.sha256,args.domain,args.trace_flag,
-                    args.terminated_diagnostic)
+                    args.terminated_diagnostic,args.record_state,args.experiment_flag)
     finally:
         if not ok and out.exists():
             out.rename(failed)
