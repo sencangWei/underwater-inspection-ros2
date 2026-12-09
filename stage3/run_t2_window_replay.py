@@ -10,6 +10,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -53,9 +54,14 @@ def packet_payloads(bag):
 
 def node_decisions(text, packets, start, end):
     decisions = {}
-    for kind, line in re.findall(r'\[STAGE2_RELATIVE_XY_(FACTOR|REJECT)\] ([^\n]+)', text):
+    for kind, line in re.findall(r'\[STAGE2_RELATIVE_XY_(FACTOR|REJECT|POST|PROBE)\] ([^\n]+)', text):
         fields = dict(v.split('=', 1) for v in line.split() if '=' in v)
         pair = tuple(int(fields[k]) for k in ('reference_ns', 'moving_ns', 'available_ns'))
+        if kind == 'POST':
+            if pair not in decisions or decisions[pair][0] != 'FACTOR':
+                raise ValueError(f'native post without factor for {pair}')
+            decisions[pair][1].update(fields)
+            continue
         if pair in decisions:
             raise ValueError(f'duplicate native decision for {pair}')
         decisions[pair] = (kind, fields)
@@ -70,6 +76,9 @@ def node_decisions(text, packets, start, end):
                            available_ns=available, frame_ns=frame,
                            reference_age_s=(frame-ref)/1e9 if frame is not None else None,
                            decision=kind, reason=fields.get('reason'),
+                           post_fit_error_m=(float(np.hypot(float(fields['predicted_x_m'])-float(fields['dx_m']),
+                                                            float(fields['predicted_y_m'])-float(fields['dy_m'])))
+                                             if 'predicted_x_m' in fields else None),
                            reference_bracket_ns=[int(fields[k]) for k in ('ref_lo_ns','ref_hi_ns') if k in fields]))
     return result
 
@@ -78,12 +87,16 @@ def stats(rows):
     return dict(n=len(rows), median_ms=float(np.median(rows)), p95_ms=float(np.percentile(rows,95))) if rows else dict(n=0)
 
 
-def replay(source, out, frames):
+def replay(source, out, frames, relative_mode='on', solver_trace=False, solver_iterations=None):
     bag = source/'raw'
     frozen = (source/'config_snapshot/svin2-application.yaml').read_text()
-    cfg, count = re.subn(r'(?m)^numImuFrames: 20$', f'numImuFrames: {frames}', frozen)
+    cfg, count = re.subn(r'(?m)^numImuFrames: (20|24)$', f'numImuFrames: {frames}', frozen)
     if count != 1:
-        raise ValueError('expected the recorded 20-frame configuration')
+        raise ValueError('expected exactly one recorded 20/24-frame setting')
+    if solver_iterations is not None:
+        cfg, count = re.subn(r'(?m)^  maxIterations: 10$', f'  maxIterations: {solver_iterations}', cfg)
+        if count != 1:
+            raise ValueError('expected the recorded 10 solver iterations')
     original = (source/'run.log').read_text()
     cmd = ast.literal_eval(next(x.removeprefix('START svin2 ') for x in original.splitlines()
                                 if x.startswith('START svin2 ')))
@@ -97,27 +110,35 @@ def replay(source, out, frames):
     snap = out/'config_snapshot'
     snap.mkdir()
     (snap/'svin2-application.yaml').write_text(cfg)
-    cmd[0] = str(NATIVE)
+    shutil.copy2(__file__, snap/'run_t2_window_replay.py')
+    native_index = next(i for i, arg in enumerate(cmd) if Path(arg).name == NATIVE.name)
+    cmd[native_index] = str(NATIVE)
     cmd = [f'config_filename:={snap/"svin2-application.yaml"}' if x.startswith('config_filename:=') else x
            for x in cmd]
     play = ['ros2','bag','play',str(bag),'--delay','1','--disable-keyboard-controls','--topics',*ALLOWED]
     stage2 = ROOT/'.local'
     libs = [stage2/'stage2-svin2-acceptance/build',
             stage2/'stage2-svin2-main/install-vendored-apps-metis-link/okvis_ros/lib']
-    env = {**os.environ, **PASS_ENV, 'LD_LIBRARY_PATH': ':'.join([*map(str,libs), os.environ.get('LD_LIBRARY_PATH','')])}
-    (out/'command.json').write_text(json.dumps(dict(native=cmd, player=play, window=frames, environment=PASS_ENV,
-                                                  binary_sha256=captured_hash), indent=2)+'\n')
+    pass_env = {**PASS_ENV, 'STAGE2_RELATIVE_XY_MODE': relative_mode}
+    if solver_trace:
+        pass_env['STAGE2_VIO_SOLVER_TRACE'] = '1'
+    env = {**os.environ, **pass_env, 'LD_LIBRARY_PATH': ':'.join([*map(str,libs), os.environ.get('LD_LIBRARY_PATH','')])}
+    (out/'command.json').write_text(json.dumps(dict(native=cmd, player=play, window=frames, environment=pass_env,
+                                                  capture=str(source), binary_sha256=captured_hash), indent=2)+'\n')
     events = [json.loads(line) for line in (source/'pilot.jsonl').read_text().splitlines()]
     start = next(e['source_ns'] for e in events if e['event']=='task_started')
     end = next(e['source_ns'] for e in events if e['event'] in ('run_failed','task_finished'))
     rclpy.init()
     obs = rclpy.create_node('t2_window_replay_audit')
-    observed, qualities, odoms, clocks = [], [], [], []
+    observed, qualities, odoms, clocks, poses = [], [], [], [], []
     obs.create_subscription(String, RELATIVE_TOPIC, lambda m: observed.append(m.data), 32)
     obs.create_subscription(String, QUALITY, lambda m: qualities.append(json.loads(m.data)), 64)
-    obs.create_subscription(Odometry, ODOM,
-                            lambda m: odoms.append((stamp_ns(m.header.stamp),time.monotonic_ns())),
-                            qos_profile_sensor_data)
+    def capture_pose(m):
+        tick = stamp_ns(m.header.stamp)
+        p, q = m.pose.pose.position, m.pose.pose.orientation
+        odoms.append((tick, time.monotonic_ns()))
+        poses.append((tick, p.x, p.y, p.z, q.x, q.y, q.z, q.w))
+    obs.create_subscription(Odometry, ODOM, capture_pose, qos_profile_sensor_data)
     obs.create_subscription(Clock, '/clock', lambda m: clocks.append((stamp_ns(m.clock),time.monotonic_ns())),
                             qos_profile_sensor_data)
     native = player = None
@@ -143,7 +164,7 @@ def replay(source, out, frames):
                     raise RuntimeError('native sensor/relative subscriptions did not appear')
             wall_start, cpu_start = time.monotonic(), cpu_time()
             player = subprocess.Popen(play, stdout=pl, stderr=subprocess.STDOUT, start_new_session=True)
-            deadline = time.monotonic()+55
+            deadline = time.monotonic()+90
             while player.poll() is None:
                 spin()
                 if time.monotonic() > deadline:
@@ -184,7 +205,12 @@ def replay(source, out, frames):
         cw = csv.writer(f)
         cw.writerow(['source_ns','observer_monotonic_receipt_ns'])
         cw.writerows(odoms)
-    summary = dict(passed=not errors, issues=errors, window_frames=frames,
+    with (out/'odometry-pose.csv').open('x', newline='') as f:
+        cw = csv.writer(f)
+        cw.writerow(['source_ns', 'x_m', 'y_m', 'z_m', 'qx', 'qy', 'qz', 'qw'])
+        cw.writerows(poses)
+    summary = dict(passed=not errors, issues=errors, window_frames=frames, relative_mode=relative_mode,
+                   solver_trace=solver_trace, override_solver_iterations=solver_iterations,
                    all_frozen_packets=len(packets), observed_frozen_packets=len(observed),
                    native_task_decisions=decisions, decisions=dict(Counter(r['decision'] for r in decisions)),
                    covariance=stats([q['covariance_ms'] for q in qualities if start<=q['source_ns']<=end]),
@@ -202,6 +228,11 @@ def main():
     p.add_argument('out',type=Path)
     p.add_argument('--frames',type=int,choices=(20,24),required=True)
     p.add_argument('--domain',type=int,choices=(220,221),required=True)
+    p.add_argument('--relative-mode', choices=('on', 'off'), default='on',
+                   help='off receives the same packets and evaluates them as probes only')
+    p.add_argument('--solver-trace', action='store_true', help='record native convergence diagnostics')
+    p.add_argument('--solver-iterations', type=int, choices=(20,),
+                   help='offline sensitivity check, changes the frozen 10-iteration cap only')
     a = p.parse_args()
     if a.out.exists() or a.out.with_name(a.out.name+'_failed').exists():
         p.error('use a new output name and preserve failed runs')
@@ -211,7 +242,8 @@ def main():
             del os.environ[key]
     os.environ.update(SOURCE_PROFILE, ROS_DOMAIN_ID=str(a.domain),
                       FASTRTPS_DEFAULT_PROFILES_FILE=str(ROOT/'stage1/config/fastdds.xml'))
-    rc = replay(a.source.resolve(),a.out.resolve(),a.frames)
+    rc = replay(a.source.resolve(), a.out.resolve(), a.frames, a.relative_mode,
+                a.solver_trace, a.solver_iterations)
     if rc:
         a.out.rename(a.out.with_name(a.out.name+'_failed'))
     return rc

@@ -9,7 +9,7 @@ import sys
 from types import ModuleType
 
 from contour_survey_reference import PHASE2, ROOT
-from run_t2_lateral_capture import check_native_cpus, set_spawn_yaw, T2_SECTOR
+from run_t2_lateral_capture import check_native_cpus, parse_cpus, set_spawn_yaw, T2_SECTOR
 from run_t2_revisit import PROFILE, REFERENCE_SHA, SOURCE
 
 
@@ -42,10 +42,15 @@ def main():
     ap.add_argument('--sequence', type=int, required=True)
     ap.add_argument('--domain', type=int, default=232)
     ap.add_argument('--native-cpus', help='optional CPU mask just for the SVIn2 process')
+    ap.add_argument('--aux-cpus', help='optional disjoint CPU mask for other run subprocesses')
     args = ap.parse_args()
     if args.domain not in (226, 227, 232) or not 1 <= args.sequence <= 99:
         ap.error('use an isolated probe domain and a new sequence 1–99')
     check_native_cpus(ap, args.native_cpus)
+    check_native_cpus(ap, args.aux_cpus)
+    if args.aux_cpus is not None and (args.native_cpus is None
+            or parse_cpus(args.native_cpus) & parse_cpus(args.aux_cpus)):
+        ap.error('request disjoint SVIn2 and auxiliary CPU masks')
     out = ROOT/'evidence/phase3'/f'T2_svin2_held_probe_{args.sequence:02d}'
     if out.exists() or out.with_name(out.name+'_failed').exists():
         ap.error('use a new sequence; retain prior evidence')
@@ -65,6 +70,7 @@ def main():
             shutil.copy2(file, cfg/file.name)
         (cfg/'held-profile.json').write_text(json.dumps(dict(
             feedback='svin2', fixture='never released', native_cpus=args.native_cpus,
+            aux_cpus=args.aux_cpus,
             options_reference_sha256=REFERENCE_SHA,
             native_sha256=sha256(runner.NATIVE.read_bytes()).hexdigest(), flags=profile), indent=2)+'\n')
         return scene, assets, cfg
@@ -75,8 +81,9 @@ def main():
                 raise RuntimeError('unexpected original pilot')
             argv = [argv[0], str(REFERENCE), *argv[2:]]
             env = {**(env or {}), 'STAGE3_T2_HELD_PROBE': '1'}
-        elif label == 'svin2' and args.native_cpus is not None:
-            argv = ['taskset', '-c', args.native_cpus, *argv]
+        cpus = args.native_cpus if label == 'svin2' else args.aux_cpus
+        if cpus is not None:
+            argv = ['taskset', '-c', cpus, *argv]
         return spawn_original(log, processes, label, argv, env)
 
     runner.config_snapshot, runner.spawn = snapshot, spawn

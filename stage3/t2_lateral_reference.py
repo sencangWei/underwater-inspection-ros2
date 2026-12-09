@@ -15,19 +15,27 @@ SPAWN_YAW_DEG = 17.
 # Rightward displacement. Head stays fixed and there is no commanded advance.
 KNOTS = np.array(((0., 0.), (5., 0.), (15., .35), (19., .35),
                   (28., .05), (33., .05)))
+# Mission time (pauses excluded) and relative yaw degrees. This keeps the
+# original acoustic scan width while turning it back toward the main pillar.
+RECENTER_KNOTS = np.array(((0., 0.), (3., -5.), (7., -12.), (10., -15.)))
 TASK_SECONDS = float(KNOTS[-1, 0])
 T2_SECTOR = (-32, 16)
 SONAR_STREAM_WALL_LIMIT_S = .5
 ZERO_WRENCH_TAIL_S = 3.
 
 
-def reference(anchor, elapsed):
-    t = float(np.clip(elapsed, 0., TASK_SECONDS))
-    i = int(np.clip(np.searchsorted(KNOTS[:, 0], t, side='right') - 1, 0, len(KNOTS) - 2))
-    (t0, right0), (t1, right1) = KNOTS[i:i+2]
-    right = right0 + (.5 - .5*cos(pi*(t-t0)/(t1-t0)))*(right1-right0)
+def smooth_knots(knots, elapsed):
+    t = float(np.clip(elapsed, knots[0, 0], knots[-1, 0]))
+    i = int(np.clip(np.searchsorted(knots[:, 0], t, side='right')-1, 0, len(knots)-2))
+    (t0, x0), (t1, x1) = knots[i:i+2]
+    return x0 + (.5-.5*cos(pi*(t-t0)/(t1-t0)))*(x1-x0)
+
+
+def reference(anchor, elapsed, *, recenter=False):
+    right = smooth_knots(KNOTS, elapsed)
+    yaw_delta = np.radians(smooth_knots(RECENTER_KNOTS, elapsed)) if recenter else 0.
     return np.array([anchor[0]-right*sin(anchor[3]), anchor[1]+right*cos(anchor[3]),
-                     anchor[2], anchor[3]])
+                     anchor[2], anchor[3]+yaw_delta])
 
 
 def within_corridor(anchor, pose):
@@ -49,6 +57,12 @@ def main():
     proof = float(proof_raw) if proof_raw else None
     if proof is not None and (not 5. <= proof <= 10. or threshold <= TRIAL_STANDOFF_M):
         raise SystemExit('use an early-veto proof time with a higher stand-off')
+    use_brake = os.environ.get('STAGE3_T2_ACTIVE_BRAKE_PROOF') == '1'
+    recenter = os.environ.get('STAGE3_T2_RECENTER_PROOF') == '1'
+    if use_brake and proof is None:
+        raise SystemExit('active braking is isolated to the simulated early veto')
+    if recenter and (proof is not None or threshold != TRIAL_STANDOFF_M):
+        raise SystemExit('recenter must keep the original 2 m veto')
 
     sys.path.insert(0, str(survey.ROOT/'stage2'))
     sys.path.insert(0, str(survey.PHASE2))
@@ -56,6 +70,8 @@ def main():
     from ping360_stream import old
     from rclpy.qos import qos_profile_sensor_data
     from sensor_msgs.msg import LaserScan
+    if use_brake:
+        from t2_active_brake import ActiveBrake
 
     class BeamGuardPilot(pilot.Pilot):
         def __init__(self, args, trace):
@@ -64,6 +80,8 @@ def main():
             self.standoff = Standoff(threshold=active_threshold, bearing_bounds=T2_SECTOR)
             self.last_sonar_wall = None
             self.standoff_started = None
+            self.active_brake = None
+            self.last_brake_reason = None
             self.create_subscription(LaserScan, old.SONAR, self.on_sonar, qos_profile_sensor_data)
 
         def on_sonar(self, msg):
@@ -76,14 +94,24 @@ def main():
                 self.abort('sonar_beam_input_invalid', detail=str(exc))
                 return
             self.last_sonar_wall = time.monotonic()
+            if (self.active_brake is not None and T2_SECTOR[0] <= row['bearing_bin'] <= T2_SECTOR[1]
+                    and row['range_m'] is not None and row['range_m'] <= TRIAL_STANDOFF_M):
+                self.active_brake = None
+                self.send()
+                self.report('active_brake_cancelled', reason='native_near_range',
+                            beam_source_ns=row['stamp_ns'], beam_range_m=row['range_m'])
             if state == 'would_veto_approach':
                 trigger = self.standoff.trigger
                 self.standoff_started = self.tick or trigger.stamp_ns
+                if (use_brake and self.standoff.threshold > TRIAL_STANDOFF_M
+                        and trigger.range_m > TRIAL_STANDOFF_M):
+                    self.active_brake = ActiveBrake(self.standoff_started)
                 # Zero wrench is not braking or position hold in current.
                 self.send()
                 self.report('sonar_standoff_requested', beam_source_ns=trigger.stamp_ns,
                             beam_range_m=trigger.range_m, bearing_bin=trigger.last_bearing_bin,
-                            adjacent_beams=trigger.count, standoff_m=self.standoff.threshold)
+                            adjacent_beams=trigger.count, standoff_m=self.standoff.threshold,
+                            active_brake=self.active_brake is not None)
 
         def step(self):
             now = time.monotonic()
@@ -98,6 +126,18 @@ def main():
             if self.standoff_started is not None:
                 if self.tick-self.standoff_started >= ZERO_WRENCH_TAIL_S*pilot.NS:
                     self.abort('sonar_standoff')
+                elif self.active_brake is not None:
+                    sample = self.admitted()
+                    if sample is None:
+                        result = self.active_brake.command(self.tick)
+                    else:
+                        _, velocity, stamp = sample
+                        result = self.active_brake.command(
+                            self.tick, stamp_ns=stamp, velocity_body_xy=velocity[:2], status=self.health.get(stamp))
+                    if result.reason != self.last_brake_reason:
+                        self.report('active_brake_state', reason=result.reason)
+                        self.last_brake_reason = result.reason
+                    self.send(result.fx_n, result.fy_n)
                 else:
                     self.send()
                 return
@@ -110,7 +150,7 @@ def main():
     # SurveyPilot is subsequently layered on top, retaining contact/corridor
     # aborts. The Stage 2 base still performs every state/clock check.
     pilot.Pilot = BeamGuardPilot
-    survey.reference = reference
+    survey.reference = lambda anchor, elapsed: reference(anchor, elapsed, recenter=recenter)
     survey.within_corridor = within_corridor
     survey.TASK_SECONDS = TASK_SECONDS
     return survey.main()

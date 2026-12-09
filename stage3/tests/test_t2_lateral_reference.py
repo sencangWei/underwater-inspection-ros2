@@ -35,3 +35,14 @@ def test_snapshot_changes_only_the_rov_yaw(tmp_path):
     assert np.isclose(float(rpy.get('value').split()[2]), np.radians(SPAWN_YAW_DEG))
     rpy.set('value', '0 0 0')
     assert ET.tostring(after) == before
+
+
+def test_recenter_changes_yaw_only_and_keeps_slow_turn():
+    anchor = np.array([0., 0., 2.5, .3])
+    elapsed = np.linspace(0., TASK_SECONDS, 1001)
+    old = np.array([reference(anchor, t) for t in elapsed])
+    recentred = np.array([reference(anchor, t, recenter=True) for t in elapsed])
+    np.testing.assert_allclose(old[:, :3], recentred[:, :3])
+    degrees = np.degrees(recentred[:, 3] - anchor[3])
+    assert np.isclose(degrees[0], 0.) and np.isclose(degrees[-1], -15.)
+    assert np.max(np.abs(np.diff(degrees)/np.diff(elapsed))) < 2.8

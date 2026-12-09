@@ -12,7 +12,7 @@ from xml.etree import ElementTree as ET
 
 from contour_survey_reference import CONTACTS, PHASE2, ROOT
 from run_t2_revisit import PROFILE, REFERENCE_SHA, SOURCE
-from t2_lateral_reference import KNOTS, SONAR_STREAM_WALL_LIMIT_S, SPAWN_YAW_DEG, TASK_SECONDS, T2_SECTOR
+from t2_lateral_reference import KNOTS, RECENTER_KNOTS, SONAR_STREAM_WALL_LIMIT_S, SPAWN_YAW_DEG, TASK_SECONDS, T2_SECTOR
 from t2_lateral_reference import ZERO_WRENCH_TAIL_S
 from t2_sonar_approach_shadow import TRIAL_STANDOFF_M
 
@@ -64,6 +64,10 @@ def main():
     ap.add_argument('--proof-at-task-s', type=float,
                     help='only raise the veto threshold at this task time; 2 m stays armed initially')
     ap.add_argument('--native-cpus', help='optional CPU mask just for SVIn2 on this machine')
+    ap.add_argument('--active-brake-proof', action='store_true',
+                    help='test bounded body-velocity damping only after a simulated early veto')
+    ap.add_argument('--recenter-proof', action='store_true',
+                    help='apply a slow relative yaw trim while retaining the normal 2 m veto')
     args = ap.parse_args()
     check_native_cpus(ap, args.native_cpus)
     if args.domain not in range(1, 233) or args.domain in (73, 84, 217, 219, 220, 221, 225, 229, 230, 231):
@@ -75,6 +79,10 @@ def main():
     if args.proof_at_task_s is not None and (not isfinite(args.proof_at_task_s)
             or not 5. <= args.proof_at_task_s <= 10. or args.standoff_m <= TRIAL_STANDOFF_M):
         ap.error('use a 5–10 s proof time with a stricter stand-off')
+    if args.active_brake_proof and args.proof_at_task_s is None:
+        ap.error('active-brake proof requires a simulated earlier veto')
+    if args.recenter_proof and (args.proof_at_task_s is not None or args.standoff_m != TRIAL_STANDOFF_M):
+        ap.error('recenter must keep the normal 2 m veto')
     out = ROOT/'evidence/phase3'/f'T2_svin2_lateral_capture_{args.sequence:02d}'
     if out.exists() or out.with_name(out.name+'_failed').exists():
         ap.error('use a new sequence and retain old evidence')
@@ -98,6 +106,9 @@ def main():
         for file in (Path(__file__), REFERENCE, REFERENCE.with_name('contour_survey_reference.py'),
                      REFERENCE.with_name('t2_sonar_approach_shadow.py')):
             shutil.copy2(file, conf/file.name)
+        if args.active_brake_proof:
+            brake_file = REFERENCE.with_name('t2_active_brake.py')
+            shutil.copy2(brake_file, conf/brake_file.name)
         current = sha256(runner.NATIVE.read_bytes()).hexdigest()
         (conf/'lateral-profile.txt').write_text(
             f'options_reference=T2_svin2_19\nfeedback=svin2\ntask_s={TASK_SECONDS}\n'
@@ -106,6 +117,8 @@ def main():
             f'sonar_guard_sector_bins={T2_SECTOR}\n'
             f'sonar_stream_wall_limit_s={SONAR_STREAM_WALL_LIMIT_S}\nzero_wrench_tail_s={ZERO_WRENCH_TAIL_S}\n'
             f'native_cpus={args.native_cpus}\n'
+            f'active_brake_proof={args.active_brake_proof}\n'
+            f'recenter_right_to_left_yaw_knots_s_deg={RECENTER_KNOTS.tolist() if args.recenter_proof else None}\n'
             f'flags={" ".join(profile)}\nreference_sha256={REFERENCE_SHA}\nrun_sha256={current}\n')
         return scene, assets, conf
 
@@ -116,6 +129,8 @@ def main():
             argv = [argv[0], str(REFERENCE), *argv[2:]]
             env = {**(env or {}), 'STAGE3_T2_LATERAL_CAPTURE': '1', 'STAGE3_CONTOUR_SURVEY': '1',
                    'STAGE3_T2_STANDOFF_M': str(args.standoff_m),
+                   'STAGE3_T2_ACTIVE_BRAKE_PROOF': '1' if args.active_brake_proof else '0',
+                   'STAGE3_T2_RECENTER_PROOF': '1' if args.recenter_proof else '0',
                    'STAGE3_T2_STANDOFF_PROOF_S': ('' if args.proof_at_task_s is None
                                                  else str(args.proof_at_task_s))}
         elif label == 'svin2' and args.native_cpus is not None:

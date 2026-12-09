@@ -72,6 +72,12 @@ def stopping_observation(stamps, xyz, event, terminal_ns, commands):
     path, ticks = xyz[take, :2], stamps[take]
     span = np.linalg.norm(path-path[0], axis=1) if len(path) else []
     applied = [m.wrench.force for m in commands if cut < source_ns(m.header.stamp) <= terminal_ns]
+    approach = (stamps >= cut-NS//5) & (stamps <= cut)
+    before, before_ticks = xyz[approach, :2], stamps[approach]
+    if len(before_ticks) > 1 and before_ticks[-1] > before_ticks[0]:
+        initial_speed = float(np.linalg.norm(before[-1]-before[0])/(float(before_ticks[-1]-before_ticks[0])/NS))
+    else:
+        initial_speed = None
     if len(ticks) > 1 and ticks[-1]-ticks[0] >= NS//5:
         j = int(ticks.searchsorted(ticks[-1]-NS//5))
         dt = (ticks[-1]-ticks[j])/NS
@@ -82,9 +88,55 @@ def stopping_observation(stamps, xyz, event, terminal_ns, commands):
                 truth_pose_samples=len(path), max_planar_slip_m=float(np.max(span)) if len(span) else None,
                 terminal_planar_slip_m=float(span[-1]) if len(span) else None,
                 displacement_ne_m=(path[-1]-path[0]).tolist() if len(path) else None,
+                speed_over_last_0_2_s_before_trigger_mps=initial_speed,
                 tail_speed_over_last_0_2_s_mps=end_speed,
                 wrench_count_after_trigger=len(applied),
-                nonzero_horizontal_wrenches_after_trigger=sum(int(abs(f.x)+abs(f.y)>1e-9) for f in applied))
+                nonzero_horizontal_wrenches_after_trigger=sum(int(abs(f.x)+abs(f.y)>1e-9) for f in applied),
+                maximum_horizontal_wrench_after_trigger_n=max((float(np.hypot(f.x, f.y)) for f in applied),
+                                                            default=None))
+
+
+def aligned_planar_drift(truth_ns, truth_xy, truth_yaw, estimate_ns, estimate_xy, estimate_yaw, origin):
+    """Align once at the first matched sample, then compare without refitting."""
+    if not len(estimate_ns) or np.any(np.diff(estimate_ns) <= 0):
+        return []
+    j = np.searchsorted(truth_ns, estimate_ns)
+    valid = (j > 0) & (j < len(truth_ns))
+    j = j[valid]
+    t, xy, yaw = estimate_ns[valid], estimate_xy[valid], estimate_yaw[valid]
+    gaps = truth_ns[j]-truth_ns[j-1]
+    keep = gaps <= 30_000_000
+    j, t, xy, yaw, gaps = j[keep], t[keep], xy[keep], yaw[keep], gaps[keep]
+    if not len(t) or t[0]-origin > 250_000_000:
+        return []
+    w = (t-truth_ns[j-1])/gaps
+    truth = truth_xy[j-1]+w[:, None]*(truth_xy[j]-truth_xy[j-1])
+    yaw_unwrapped = np.unwrap(truth_yaw)
+    tyaw = yaw_unwrapped[j-1]+w*(yaw_unwrapped[j]-yaw_unwrapped[j-1])
+    angle = tyaw[0]-yaw[0]
+    c, s = np.cos(angle), np.sin(angle)
+    estimated = (xy-xy[0]) @ np.array([[c, s], [-s, c]])
+    actual = truth-truth[0]
+    yaw_delta = (yaw+angle-tyaw+np.pi) % (2*np.pi)-np.pi
+    return [dict(source_ns=int(tick), task_s=(tick-origin)/NS,
+                 actual_n_m=a[0], actual_e_m=a[1], estimate_n_m=e[0], estimate_e_m=e[1],
+                 planar_error_m=float(np.linalg.norm(a-e)), yaw_error_deg=float(np.degrees(ye)))
+            for tick, a, e, ye in zip(t, actual, estimated, yaw_delta)]
+
+
+def relative_body_xy(ticks, xy, yaw, reference_ns, moving_ns, max_gap_ns):
+    """Interpolate two sampled poses and express their delta in reference FRD."""
+    query = [reference_ns, moving_ns]
+    j = np.searchsorted(ticks, query)
+    if np.any(j == 0) or np.any(j == len(ticks)) or np.any(ticks[j]-ticks[j-1] > max_gap_ns):
+        return None
+    w = (query-ticks[j-1])/(ticks[j]-ticks[j-1])
+    at = xy[j-1]+w[:, None]*(xy[j]-xy[j-1])
+    yaw = np.unwrap(yaw)
+    a = yaw[j[0]-1]+w[0]*(yaw[j[0]]-yaw[j[0]-1])
+    n, e = at[1]-at[0]
+    c, s = np.cos(a), np.sin(a)
+    return np.array([c*n+s*e, -s*n+c*e])
 
 
 def audit(run):
@@ -97,18 +149,21 @@ def audit(run):
 
     events = [json.loads(line) for line in (run/'pilot.jsonl').read_text().splitlines()]
     task = next((e for e in events if e['event'] == 'task_started'), None)
-    end = next((e for e in events if e['event'] in ('task_finished', 'run_failed')), None)
+    run_end = next((e for e in reversed(events) if e['event'] in ('run_finished', 'run_failed')), None)
+    task_end = next((e for e in events if e['event'] == 'task_finished'), None)
+    end = task_end or run_end
     origin = task['source_ns'] if task else None
     terminal = end['source_ns'] if end else None
     if origin is None or terminal is None:
-        return dict(run=run.name, completed=False, terminal=end,
-                    reason='no started task or no terminal event'), [], np.empty((0, 2))
+        return dict(run=run.name, completed=False, terminal=run_end,
+                    reason='no started task or no terminal event'), [], np.empty((0, 2)), []
     (bag,) = (run/'raw').glob('*.db3')
     with sqlite3.connect(bag.as_uri()+'?mode=ro', uri=True) as db:
         beams = read_topic(db, old.SONAR, LaserScan)
         truth = read_topic(db, '/bluerov2/odometry', Odometry)
         stop = next((e for e in events if e['event'] == 'sonar_standoff_requested'), None)
         commands = read_topic(db, '/bluerov2/thruster_manager/input_stamped', WrenchStamped) if stop else []
+        estimate = read_topic(db, '/stage2/feedback/odometry', Odometry)
     if any(m.header.frame_id != 'world_ned' for m in truth):
         raise ValueError('offline truth frame is not world_ned')
     stamps = np.array([source_ns(m.header.stamp) for m in truth], dtype=np.int64)
@@ -120,6 +175,18 @@ def audit(run):
     xyz = np.array([[p.x, p.y, p.z] for p in coordinates])
     angles = Rotation.from_quat([[q.x, q.y, q.z, q.w] for q in quaternions])
     interpolate = Slerp((stamps-base)/NS, angles)
+    tyaw = angles.as_euler('xyz')[:, 2]
+    estimates_by_time = {source_ns(m.header.stamp): m.pose.pose for m in estimate
+                         if m.header.frame_id == 'local_ned' and m.child_frame_id == 'bluerov2/base_link'
+                         and origin <= source_ns(m.header.stamp) <= terminal}
+    drift = []
+    if estimates_by_time:
+        et = np.array(sorted(estimates_by_time), dtype=np.int64)
+        ep = [estimates_by_time[t] for t in et]
+        exy = np.array([[p.position.x, p.position.y] for p in ep])
+        eq = [[q.x, q.y, q.z, q.w] for q in (p.orientation for p in ep)]
+        eyaw = Rotation.from_quat(eq).as_euler('xyz')[:, 2]
+        drift = aligned_planar_drift(stamps, xyz[:, :2], tyaw, et, exy, eyaw, origin)
     figures = scene_targets(ET.parse(run/'config_snapshot/world.scn'))
     lever, mount = old.mount(run)
     hits = []
@@ -148,11 +215,21 @@ def audit(run):
     for row in records:
         if row['event'] != 'published' or not origin <= row['reference_ns'] < row['moving_ns'] <= terminal:
             continue
+        ref, mov = row['reference_ns'], row['moving_ns']
         cover = counts_in_window(hits, row['support_first_ns'], row['support_last_ns'])
-        acoustic.append(dict(task_s=(row['moving_ns']-origin)/NS, pair=[row['reference_id'],row['moving_id']],
+        measured = row.get('T_reference_moving')
+        true_relative = relative_body_xy(stamps, xyz[:, :2], tyaw, ref, mov, 30_000_000)
+        estimate_relative = (relative_body_xy(et, exy, eyaw, ref, mov, 140_000_000)
+                             if estimates_by_time else None)
+        delta = [measured[k] for k in ('x_m','y_m')] if measured else None
+        acoustic.append(dict(task_s=(mov-origin)/NS, pair=[row['reference_id'],row['moving_id']],
                              confirmed_bins=cover, both_structures=all(v >= 3 for v in cover.values()),
-                             native=decisions.get((row['reference_ns'], row['moving_ns']),
-                                                  {'decision': 'NOT_OBSERVED'})))
+                             native=decisions.get((ref, mov), {'decision': 'NOT_OBSERVED'}),
+                             acoustic_delta_body_m=delta,
+                             truth_delta_body_m=true_relative.tolist() if true_relative is not None else None,
+                             online_router_delta_body_m=estimate_relative.tolist() if estimate_relative is not None else None,
+                             acoustic_error_m=(float(np.linalg.norm(true_relative-delta))
+                                               if delta is not None and true_relative is not None else None)))
     grouped = []
     for row in records:
         if row['event'] != 'traversal' or not origin <= row['start_ns'] < row['end_ns'] <= terminal:
@@ -165,7 +242,8 @@ def audit(run):
     relative_path = path - path[0] if len(path) else path
     clear = {name: float(np.min(np.linalg.norm(path-center[:2],axis=1))-radius)
              for name, (center,radius,_) in figures.items()} if len(path) else {}
-    summary = dict(run=run.name, completed=end['event']=='task_finished', terminal=end,
+    summary = dict(run=run.name, completed=bool(run_end and run_end['event']=='run_finished'),
+                   terminal=run_end, task_terminal=end, task_completed=task_end is not None,
                    truth_use='offline geometry evaluation only; no sonar, estimator or control input',
                    task_s=(terminal-origin)/NS, assessed_beams=len(hits),
                    confirmed_pillar_beams=dict(Counter(r['confirmed_target'] for r in hits if r['confirmed_target'])),
@@ -174,8 +252,12 @@ def audit(run):
                    accepted_task_packets=acoustic, minimum_center_clearance_m=clear,
                    admitted_native_packets=sum(r['native']['decision'] == 'FACTOR' for r in acoustic),
                    actual_horizontal_extent_m=np.ptp(relative_path, axis=0).tolist() if len(path) else None,
+                   fixed_alignment_drift=(dict(matched_samples=len(drift), final=drift[-1],
+                       first_error_over_0_5_m=next((r for r in drift if r['planar_error_m'] > .5), None),
+                       first_error_over_1_m=next((r for r in drift if r['planar_error_m'] > 1.), None),
+                       maximum_error_m=max(r['planar_error_m'] for r in drift)) if drift else None),
                    stop_observation=stopping_observation(stamps, xyz, stop, terminal, commands) if stop else None)
-    return summary, hits, relative_path
+    return summary, hits, relative_path, drift
 
 
 def main():
@@ -190,9 +272,24 @@ def main():
     out = args.out
     if out.exists() or out.with_name(out.name+'_failed').exists():
         p.error('use a new evidence directory')
-    summary, hits, path = audit(args.run.resolve())
+    summary, hits, path, drift = audit(args.run.resolve())
     out.mkdir(parents=True, exist_ok=False)
     (out/'summary.json').write_text(json.dumps(summary, indent=2, allow_nan=False)+'\n')
+    if drift:
+        with (out/'planar-drift-evaluation.csv').open('x', newline='') as f:
+            writer = csv.DictWriter(f, fieldnames=drift[0].keys())
+            writer.writeheader()
+            writer.writerows(drift)
+        fig, axes = plt.subplots(2, 1, figsize=(8, 6), sharex=True, layout='constrained')
+        for axis, key in zip(axes, ('n', 'e')):
+            axis.plot([r['task_s'] for r in drift], [r[f'actual_{key}_m'] for r in drift], label='Truth (evaluation only)')
+            axis.plot([r['task_s'] for r in drift], [r[f'estimate_{key}_m'] for r in drift], label='SVIn2 feedback')
+            axis.set_ylabel(f'{"North" if key == "n" else "East"} from first match (m)')
+            axis.grid(alpha=.2)
+            axis.legend()
+        axes[-1].set_xlabel('Task source time (s)')
+        fig.savefig(out/'estimated-vs-actual-displacement.png', dpi=145)
+        plt.close(fig)
     if hits:
         with (out/'beam-geometry-evaluation.csv').open('x', newline='') as f:
             writer = csv.DictWriter(f, fieldnames=hits[0].keys())
