@@ -1,0 +1,75 @@
+diff --git a/include/stonefish_ros2/ROS2SimulationManager.h b/include/stonefish_ros2/ROS2SimulationManager.h
+--- a/include/stonefish_ros2/ROS2SimulationManager.h
++++ b/include/stonefish_ros2/ROS2SimulationManager.h
+@@ -192,6 +192,11 @@
+         std::atomic<bool> thrusterReceiverRunning_{false};
+         std::thread thrusterReceiver_;
+ 
++        // ROS queues whole NED vectors; physics applies them between steps.
++        std::mutex uniformVelocityMutex_;
++        std::unordered_map<Uniform*, Vector3> pendingUniformVelocities_;
++        rclcpp::Publisher<geometry_msgs::msg::Vector3>::SharedPtr appliedUniformVelocityPub_;
++
+     protected:
+         std::string scenarioPath_;
+         std::vector<std::unique_ptr<ROS2Robot>> rosRobots_;
+diff --git a/src/stonefish_ros2/ROS2SimulationManager.cpp b/src/stonefish_ros2/ROS2SimulationManager.cpp
+--- a/src/stonefish_ros2/ROS2SimulationManager.cpp
++++ b/src/stonefish_ros2/ROS2SimulationManager.cpp
+@@ -246,6 +246,7 @@
+     srvs_["enable_currents"] = nh_->create_service<std_srvs::srv::Trigger>("enable_currents", std::bind(&ROS2SimulationManager::EnableCurrentsService, this, _1, _2));
+     srvs_["disable_currents"] = nh_->create_service<std_srvs::srv::Trigger>("disable_currents", std::bind(&ROS2SimulationManager::DisableCurrentsService, this, _1, _2));
+     srvs_["respawn_robot"] = nh_->create_service<stonefish_ros2::srv::Respawn>("respawn_robot", std::bind(&ROS2SimulationManager::RespawnRobotService, this, _1, _2));
++    appliedUniformVelocityPub_ = nh_->create_publisher<geometry_msgs::msg::Vector3>("current_velocity_applied", 10);
+     StartThrusterCommandReceiver();
+ }
+ 
+@@ -258,6 +259,11 @@
+     pubs_.clear();
+     imgPubs_.clear();
+     subs_.clear();
++    {
++        const std::lock_guard<std::mutex> lock(uniformVelocityMutex_);
++        pendingUniformVelocities_.clear();
++    }
++    appliedUniformVelocityPub_.reset();
+     srvs_.clear();
+     cameraMsgPrototypes_.clear();
+     sonarMsgPrototypes_.clear();
+@@ -269,6 +275,26 @@
+ void ROS2SimulationManager::SimulationStepCompleted(Scalar timeStep)
+ {
+     (void)timeStep; // Suppress warning
++
++    // Apply pending current snapshots before the next physics step without waiting for ROS.
++    decltype(pendingUniformVelocities_) updates;
++    {
++        const std::unique_lock<std::mutex> lock(uniformVelocityMutex_, std::try_to_lock);
++        if(lock.owns_lock())
++            updates.swap(pendingUniformVelocities_);
++    }
++    for(const auto& [field, velocity] : updates)
++    {
++        field->SetVelocity(velocity);
++        if(appliedUniformVelocityPub_ && rclcpp::ok(nh_->get_node_base_interface()->get_context()))
++        {
++            geometry_msgs::msg::Vector3 applied;
++            applied.x = velocity.getX();
++            applied.y = velocity.getY();
++            applied.z = velocity.getZ();
++            appliedUniformVelocityPub_->publish(applied);
++        }
++    }
+ 
+     ////////////////////////////////////////SENSORS//////////////////////////////////////////////
+     unsigned int id = 0;
+@@ -1154,7 +1180,8 @@
+ 
+ void ROS2SimulationManager::UniformVFCallback(const geometry_msgs::msg::Vector3::SharedPtr msg, Uniform* vf)
+ {
+-    vf->SetVelocity(Vector3(msg->x, msg->y, msg->z));   
++    const std::lock_guard<std::mutex> lock(uniformVelocityMutex_);
++    pendingUniformVelocities_.insert_or_assign(vf, Vector3(msg->x, msg->y, msg->z));
+ }
+ 
+ void ROS2SimulationManager::JetVFCallback(const std_msgs::msg::Float64::SharedPtr msg, Jet* vf)

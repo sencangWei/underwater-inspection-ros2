@@ -1,0 +1,79 @@
+diff --git a/src/stonefish_ros2/ROS2ConsoleSimulationApp.cpp b/src/stonefish_ros2/ROS2ConsoleSimulationApp.cpp
+index a2d14bb..21ac148 100644
+--- a/src/stonefish_ros2/ROS2ConsoleSimulationApp.cpp
++++ b/src/stonefish_ros2/ROS2ConsoleSimulationApp.cpp
+@@ -42,6 +42,8 @@ void ROS2ConsoleSimulationApp::Startup()
+ 
+ void ROS2ConsoleSimulationApp::Shutdown()
+ {
++    if (GetState() == SimulationState::RUNNING)
++        StopSimulation();
+     CleanUp();
+ }
+ 
+diff --git a/src/stonefish_ros2/ROS2GraphicalSimulationApp.cpp b/src/stonefish_ros2/ROS2GraphicalSimulationApp.cpp
+index 9b870e1..fdaa58f 100644
+--- a/src/stonefish_ros2/ROS2GraphicalSimulationApp.cpp
++++ b/src/stonefish_ros2/ROS2GraphicalSimulationApp.cpp
+@@ -54,6 +54,8 @@ void ROS2GraphicalSimulationApp::Shutdown()
+ {
+     if (!cleanedUp_)
+     {
++        if (GetState() == SimulationState::RUNNING)
++            StopSimulation();
+         CleanUp();
+         cleanedUp_ = true;
+     }
+diff --git a/src/stonefish_ros2/ROS2SimulationManager.cpp b/src/stonefish_ros2/ROS2SimulationManager.cpp
+index 222e092..5ead518 100644
+--- a/src/stonefish_ros2/ROS2SimulationManager.cpp
++++ b/src/stonefish_ros2/ROS2SimulationManager.cpp
+@@ -102,7 +102,21 @@ uint64_t ROS2SimulationManager::GetSimulationClock() const
+ void ROS2SimulationManager::SimulationClockSleep(uint64_t us)
+ {
+     rclcpp::Duration duration(0, (uint32_t)us*1000);
+-    nh_->get_clock()->sleep_for(duration);
++    auto context = nh_->get_node_base_interface()->get_context();
++    if (!rclcpp::ok(context))
++        return;
++
++    // SIGINT/SIGTERM may invalidate the context between the check and sleep.
++    // The app joins physics in Shutdown; allow that normal stop to complete.
++    try
++    {
++        nh_->get_clock()->sleep_for(duration, context);
++    }
++    catch (const std::runtime_error&)
++    {
++        if (rclcpp::ok(context))
++            throw;
++    }
+ }
+ 
+ std::unordered_map<std::string, rclcpp::ServiceBase::SharedPtr>& ROS2SimulationManager::GetServices()
+diff --git a/src/stonefish_simulator.cpp b/src/stonefish_simulator.cpp
+index 5bae23a..e79dc15 100644
+--- a/src/stonefish_simulator.cpp
++++ b/src/stonefish_simulator.cpp
+@@ -124,6 +124,7 @@ int main(int argc, char **argv)
+     std::shared_ptr<StonefishNode> node(new StonefishNode(scenarioPath, dataPath, s, h, rate));
+     rclcpp::spin(node);
+     node->Shutdown();
+-    rclcpp::shutdown();
++    if (rclcpp::ok())
++        rclcpp::shutdown();
+     return 0;
+ }
+diff --git a/src/stonefish_simulator_nogpu.cpp b/src/stonefish_simulator_nogpu.cpp
+index 28bab3c..edb9e23 100644
+--- a/src/stonefish_simulator_nogpu.cpp
++++ b/src/stonefish_simulator_nogpu.cpp
+@@ -73,6 +73,7 @@ int main(int argc, char **argv)
+     std::shared_ptr<StonefishConsoleNode> node(new StonefishConsoleNode(scenarioPath, dataPath, rate));
+     rclcpp::spin(node);
+     node->Shutdown();
+-    rclcpp::shutdown();
++    if (rclcpp::ok())
++        rclcpp::shutdown();
+     return 0;
+ }

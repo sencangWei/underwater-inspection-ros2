@@ -1,0 +1,72 @@
+--- a/okvis/okvis_ceres/include/okvis/ceres/BenchFixtureConstraint.hpp
++++ b/okvis/okvis_ceres/include/okvis/ceres/BenchFixtureConstraint.hpp
+@@ -1,6 +1,7 @@
+ #pragma once
+ 
+ #include <okvis/ceres/ErrorInterface.hpp>
++#include <okvis/ceres/PoseError.hpp>
+ #include <ceres/sized_cost_function.h>
+ #include <Eigen/Core>
+ 
+@@ -30,6 +31,14 @@
+ inline bool applies(std::uint64_t firstImu, std::uint64_t end, std::uint64_t source) {
+   return firstImu != 0 && firstImu <= source && source < end;
+ }
++
++// A physical fixture observation is not a disposable moving gauge prior.
++// Inherit PoseError's exact residual, information, and ambient/minimal Jacobians.
++class BenchFixturePoseError final : public okvis::ceres::PoseError {
++ public:
++  using okvis::ceres::PoseError::PoseError;
++  std::string typeInfo() const override { return "BenchFixturePoseError"; }
++};
+ 
+ // Body fixed in a world-frame fixture. SpeedAndBias begins with WORLD velocity.
+ // Bias coordinates have exactly zero Jacobian, not a hidden bias prior.
+--- a/okvis/okvis_ceres/src/Estimator.cpp
++++ b/okvis/okvis_ceres/src/Estimator.cpp
+@@ -345,7 +345,7 @@
+   if (fixturePinned && havePreviousState) {
+     const Eigen::Matrix<double, 6, 6> information =
+         Eigen::Matrix<double, 6, 6>::Identity() * bench_fixture::poseInformation;
+-    const auto lock = std::make_shared<ceres::PoseError>(benchFixtureAnchor_, information);
++    const auto lock = std::make_shared<bench_fixture::BenchFixturePoseError>(benchFixtureAnchor_, information);
+     if (!mapPtr_->addResidualBlock(lock, nullptr, poseParameterBlock)) return false;
+   }
+ 
+@@ -534,9 +534,16 @@
+     information(0, 0) = 1.0e8;
+     information(1, 1) = 1.0e8;
+     information(2, 2) = 1.0e8;
+-    if (fixturePinned) information.diagonal().setConstant(bench_fixture::poseInformation);
+-    std::shared_ptr<ceres::PoseError> poseError(new ceres::PoseError(T_WS, information));
+-    /*auto id2= */ mapPtr_->addResidualBlock(poseError, NULL, poseParameterBlock);
++    if (fixturePinned) {
++      information.diagonal().setConstant(bench_fixture::poseInformation);
++      // This full physical observation also anchors the first pose's gauge.
++      // Do not add a second gauge that would later be re-fixed elsewhere.
++      const auto pinned = std::make_shared<bench_fixture::BenchFixturePoseError>(T_WS, information);
++      if (!mapPtr_->addResidualBlock(pinned, nullptr, poseParameterBlock)) return false;
++    } else {
++      const auto gauge = std::make_shared<ceres::PoseError>(T_WS, information);
++      mapPtr_->addResidualBlock(gauge, nullptr, poseParameterBlock);
++    }
+     // mapPtr_->isJacobianCorrect(id2,1.0e-6);
+ 
+     // sensor states
+@@ -840,8 +847,14 @@
+         mapPtr_->removeResidualBlock(residuals[r].residualBlockId);
+         continue;
+       }
++      if (std::dynamic_pointer_cast<bench_fixture::BenchFixturePoseError>(residuals[r].errorInterfacePtr)) {
++        if (!marginalizationErrorPtr_->addResidualBlock(residuals[r].residualBlockId)) return false;
++        LOG(INFO) << "[STAGE2_BENCH_FIXTURE_MARGINALIZED] source_ns=" << it->second.timestamp.toNSec()
++                  << " pose_id=" << it->second.id;
++        continue;
++      }
+       if (std::dynamic_pointer_cast<ceres::PoseError>(
+-              residuals[r].errorInterfacePtr)) {  // avoids linearising initial pose error
++              residuals[r].errorInterfacePtr)) {  // re-fix legacy gauge, not the fixture
+         mapPtr_->removeResidualBlock(residuals[r].residualBlockId);
+         reDoFixation = true;
+         continue;

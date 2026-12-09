@@ -1,0 +1,11 @@
+<animated name="moving_obstacle" type="box" collisions="true">
+  <dimensions xyz="0.5 0.5 0.7"/>
+  <origin xyz="0.0 0.0 0.0" rpy="0.0 0.0 0.0"/>
+  <material name="Concrete"/>
+  <look name="crate_brown"/>
+  <trajectory type="pwl" playback="onetime">
+    <keypoint time="0.0" xyz="2.8 -3.5 2.5" rpy="0.0 0.0 0.0"/>
+    <keypoint time="20.0" xyz="2.8 -3.5 2.5" rpy="0.0 0.0 0.0"/>
+    <keypoint time="40.0" xyz="2.8 1.5 2.5" rpy="0.0 0.0 0.0"/>
+  </trajectory>
+</animated>

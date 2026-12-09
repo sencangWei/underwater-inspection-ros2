@@ -1,0 +1,27 @@
+diff --git a/src/stonefish_ros2/ROS2SimulationManager.cpp b/src/stonefish_ros2/ROS2SimulationManager.cpp
+index eae7442..36c1d32 100644
+--- a/src/stonefish_ros2/ROS2SimulationManager.cpp
++++ b/src/stonefish_ros2/ROS2SimulationManager.cpp
+@@ -1201,8 +1201,9 @@ void ROS2SimulationManager::MSISScanReady(MSIS* msis)
+     }
+ 
+     //Fill in the laser scan message
+-    Scalar currentAngle = (msis->GetCurrentRotationStep() * msis->GetRotationStepAngle()) * M_PI / 180.0;
+-    unsigned int currentBeamIndex = msis->GetCurrentBeamIndex();
++    const auto& sample = msis->GetBeamSample();
++    Scalar currentAngle = (sample.step * msis->GetRotationStepAngle()) * M_PI / 180.0;
++    unsigned int currentBeamIndex = sample.step + static_cast<int>(img->width / 2);
+ 
+     sensor_msgs::msg::LaserScan laserscan;
+     laserscan.header.stamp = img->header.stamp;
+@@ -1211,8 +1212,8 @@ void ROS2SimulationManager::MSISScanReady(MSIS* msis)
+     laserscan.angle_max = currentAngle;
+     laserscan.angle_increment = 0.0;
+     laserscan.time_increment = 0.0;
+-    laserscan.range_min = msis->GetRangeMin();
+-    laserscan.range_max = msis->GetRangeMax();
++    laserscan.range_min = sample.range.x;
++    laserscan.range_max = sample.range.y;
+     laserscan.ranges.resize(img->height);
+     laserscan.intensities.resize(img->height);
+ 

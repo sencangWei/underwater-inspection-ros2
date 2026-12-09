@@ -1,0 +1,153 @@
+"""Run live B0 Stonefish, SVIn2 and RTAB-Map using the unchanged Stage 2 pilot."""
+
+import argparse
+import json
+import os
+from pathlib import Path
+import shutil
+import sys
+import threading
+import time
+from types import ModuleType
+
+import psutil
+
+from b0_live_runner_observer import DERIVED, LIVE_TF, LIVE_TF_STATIC
+from run_b0_contour_survey import PROFILE, ROOT, SOURCE
+
+
+HERE = Path(__file__).resolve().parent
+EVIDENCE = ROOT/'evidence/phase3'
+RUNTIME = ROOT/'.local/stage3-humble/root'
+STEREO = ('left/image_rect', 'right/image_rect', 'left/camera_info', 'right/camera_info')
+PRIVATE_TF = ('-r', f'/tf:={LIVE_TF}', '-r', f'/tf_static:={LIVE_TF_STATIC}')
+MAP_CONFIG = '/**:\n  ros__parameters:\n    Grid/CellSize: "0.1"\n    Grid/3D: "true"\n    Grid/Sensor: "1"\n'
+
+
+def runtime_environment(runtime):
+    prefix = runtime/'opt/ros/humble'
+    locations = {'AMENT_PREFIX_PATH': (prefix,),
+                 'LD_LIBRARY_PATH': (prefix/'lib', prefix/'lib/x86_64-linux-gnu',
+                                     runtime/'usr/lib/x86_64-linux-gnu'),
+                 'PYTHONPATH': (prefix/'lib/python3.10/site-packages',
+                                prefix/'local/lib/python3.10/dist-packages')}
+    return {key: ':'.join([*map(str, paths), os.environ.get(key, '')]).rstrip(':')
+            for key, paths in locations.items()}
+
+
+def mapping_jobs(out, snapshot):
+    commands = {
+        'stage3_observer': [sys.executable, HERE/'b0_live_runner_observer.py',
+                            out/'stage3_observer/cloud_samples.npz', '--ros-args', *PRIVATE_TF],
+        'stage3_inputs': [sys.executable, HERE/'cloud_inputs.py', '--scene', snapshot/'robot.scn',
+                          '--provisional-odom', '--ros-args', *PRIVATE_TF],
+        'rtabmap': ['ros2', 'run', 'rtabmap_slam', 'rtabmap',
+                    '--ros-args', '-r', '__ns:=/stage3/map', *PRIVATE_TF,
+                    '-p', 'use_sim_time:=true', '-p', 'frame_id:=stage3_base_link',
+                    '-p', 'map_frame_id:=stage3_map', '-p', 'subscribe_stereo:=true',
+                    '-p', 'subscribe_depth:=false', '-p', 'subscribe_odom:=true',
+                    '-p', 'approx_sync:=false', '-p', 'publish_tf:=true',
+                    '-p', f'database_path:={out/"rtabmap.db"}',
+                    '--params-file', snapshot/'rtabmap.yaml',
+                    '-r', 'odom:=/stage3/provisional/odometry',
+                    *[item for key in STEREO for item in ('-r', f'{key}:=/stage3/stereo/{key}')]],
+    }
+    return {key: list(map(str, value)) for key, value in commands.items()}
+
+
+def sample_resources(path, processes, stop):
+    if not path.parent.is_dir():
+        return
+    psutil.cpu_times_percent()
+    with path.open('x', buffering=1) as log:
+        while not stop.is_set():
+            result = {}
+            for key, child in list(processes):
+                try:
+                    root = psutil.Process(child.pid)
+                    group = [root, *root.children(recursive=True)]
+                    rss = cpu = 0
+                    for proc in group:
+                        with proc.oneshot():
+                            mem, cpu_t = proc.memory_info(), proc.cpu_times()
+                        rss += mem.rss
+                        cpu += cpu_t.user+cpu_t.system
+                    result[key] = {'rss_bytes': rss, 'cpu_s': cpu}
+                except (psutil.NoSuchProcess, psutil.AccessDenied):
+                    continue
+            host = psutil.cpu_times_percent()
+            log.write(json.dumps({'wall_monotonic_s': time.monotonic(), 'host_cpu_busy_percent': 100-host.idle,
+                                  'available_memory_bytes': psutil.virtual_memory().available,
+                                  'process_tree_samples': result})+'\n')
+            stop.wait(1.0)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument('--domain', type=int, default=232)
+    ap.add_argument('--sequence', type=int, required=True)
+    ap.add_argument('--runtime', type=Path, default=RUNTIME)
+    args = ap.parse_args()
+    if args.domain not in range(1,233) or args.domain in (73, 84, 217, 229, 230, 231):
+        ap.error('use an unused isolated ROS domain')
+    if args.sequence not in range(1,100):
+        ap.error('sequence must be 1–99')
+    out = EVIDENCE/f'B0_svin2_live_rtabmap_{args.sequence:02d}'
+    if out.exists() or out.with_name(out.name+'_failed').exists():
+        ap.error('use a new sequence rather than overwrite past evidence')
+    runtime=args.runtime.resolve()
+    if not (runtime/'opt/ros/humble/lib/rtabmap_slam/rtabmap').is_file():
+        ap.error('the same versioned RTAB-Map runtime used for local replay is required')
+
+    src=SOURCE.read_text()
+    old="    out=HERE/f'{args.case}_{args.feedback_source}_{args.sequence:02d}{suffix}'"
+    if src.count(old)!=1:
+        raise RuntimeError('comparison runner output contract changed')
+    runner=ModuleType('_stage3_b0_live_runner')
+    runner.__file__=str(SOURCE)
+    runner.__dict__['STAGE3_OUTPUT']=out
+    exec(compile(src.replace(old,'    out=STAGE3_OUTPUT'),str(SOURCE),'exec'),runner.__dict__)
+    snapshot_original, spawn_original = runner.config_snapshot, runner.spawn
+    stop=threading.Event()
+    monitor=None
+
+    def snapshot(result, opts):
+        scene, assets, directory = snapshot_original(result, opts)
+        (directory/'rtabmap.yaml').write_text(MAP_CONFIG)
+        for name in ('run_b0_live_rtabmap.py','b0_live_runner_observer.py'):
+            shutil.copy2(HERE/name,directory/name)
+        if (runtime.parent/'versions.tsv').is_file():
+            shutil.copy2(runtime.parent/'versions.tsv',directory/'rtabmap_versions.tsv')
+        (result/'stage3_observer').mkdir()
+        (directory/'rtabmap_commands.json').write_text(json.dumps(mapping_jobs(result,directory),indent=2)+'\n')
+        return scene,assets,directory
+
+    def spawn(log, processes, label, argv, env=None):
+        nonlocal monitor
+        if label=='stonefish':
+            for name, command in mapping_jobs(out,out/'config_snapshot').items():
+                spawn_original(log,processes,name,command,runtime_environment(runtime))
+            print(f'Live B0 map and observer processes started at {out}; starting Stonefish',flush=True)
+        # The recorder needs the custom RTAB-Map message types; the original
+        # controller and estimator intentionally keep their existing library paths.
+        if label=='bag':
+            env={**runtime_environment(runtime),**(env or {})}
+        p=spawn_original(log,processes,label,argv,env)
+        if label=='stonefish':
+            monitor=threading.Thread(target=sample_resources,args=(out/'resources.jsonl',processes,stop),daemon=True)
+            monitor.start()
+        return p
+
+    runner.config_snapshot,runner.spawn=snapshot,spawn
+    runner.TOPICS.extend(DERIVED)
+    sys.argv=[str(SOURCE),'B0','svin2',str(args.sequence),'--domain',str(args.domain),*PROFILE]
+    try:
+        return runner.main()
+    finally:
+        stop.set()
+        if monitor is not None:
+            monitor.join(timeout=2.)
+
+
+if __name__=='__main__':
+    raise SystemExit(main())

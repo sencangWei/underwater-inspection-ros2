@@ -1,0 +1,306 @@
+diff --git a/Library/include/graphics/OpenGLRealCamera.h b/Library/include/graphics/OpenGLRealCamera.h
+index 522ac22..47fea76 100644
+--- a/Library/include/graphics/OpenGLRealCamera.h
++++ b/Library/include/graphics/OpenGLRealCamera.h
+@@ -109,6 +109,8 @@ namespace sf
+ 
+         void SetStereoGroup(const std::string& group) { stereoGroup_ = group; }
+         const std::string& GetStereoGroup() const { return stereoGroup_; }
++        bool HasAsyncReadbackPending() const { return readbackFence_ != nullptr; }
++        void PollAsyncReadback();
+         void SetCaptureSnapshot(uint64_t id, int64_t stampNs)
+         {
+             captureSnapshotId_ = id;
+@@ -118,10 +120,13 @@ namespace sf
+         int64_t GetCaptureStampNs() const { return captureStampNs_; }
+         
+     private:
++        void ReadBack();
+         ColorCamera* camera_;
+         GLuint cameraFBO_;
+         GLuint cameraColorTex_[2];
+         GLuint cameraPBO_;
++        GLsync readbackFence_{nullptr};
++        unsigned int asyncSubmitted_{0}, asyncCompleted_{0}, asyncNotReady_{0};
+         std::vector<GLubyte> cameraRGB_;
+         
+         glm::mat4 cameraTransform_;
+diff --git a/Library/src/graphics/OpenGLPipeline.cpp b/Library/src/graphics/OpenGLPipeline.cpp
+index 6bf387e..66ab17a 100644
+--- a/Library/src/graphics/OpenGLPipeline.cpp
++++ b/Library/src/graphics/OpenGLPipeline.cpp
+@@ -27,6 +27,8 @@
+ 
+ #include <algorithm>
+ #include <chrono>
++#include <cstdlib>
++#include <cstring>
+ #include "core/SimulationManager.h"
+ #include "graphics/OpenGLState.h"
+ #include "graphics/GLSLShader.h"
+@@ -41,6 +43,7 @@
+ #include "graphics/OpenGLSegmentationCamera.h"
+ #include "graphics/OpenGLEventBasedCamera.h"
+ #include "graphics/OpenGLSonar.h"
++#include "graphics/OpenGLMSIS.h"
+ #include "graphics/OpenGLAtmosphere.h"
+ #include "graphics/OpenGLLight.h"
+ #include "graphics/OpenGLOceanParticles.h"
+@@ -366,6 +369,12 @@ void OpenGLPipeline::Render(SimulationManager* sim)
+ 
+     //Double-buffering of drawing queue
+     PerformDrawingQueueCopy(sim);
++    for(unsigned int i = 0; i < content_->GetViewsCount(); ++i)
++    {
++        OpenGLView* view = content_->GetView(i);
++        if(view->GetType() == ViewType::CAMERA)
++            static_cast<OpenGLRealCamera*>(view)->PollAsyncReadback();
++    }
+ 	
+     //Choose rendering mode
+     unsigned int renderMode = 0; //Defaults to rendering without ocean
+@@ -443,33 +452,83 @@ void OpenGLPipeline::Render(SimulationManager* sim)
+     else if(updateCount < (unsigned int)viewsQueue_.size())
+     {
+         const unsigned int firstSelected = updateCount;
+-        const unsigned int next = viewsQueue_[updateCount];
+-        OpenGLView* view = content_->GetView(next);
+-        OpenGLRealCamera* eye = view->GetType() == ViewType::CAMERA ? static_cast<OpenGLRealCamera*>(view) : nullptr;
+-        if(eye == nullptr || eye->GetStereoGroup().empty())
+-            ++updateCount;
+-        else if(drawingSnapshotId_ != 0 && drawingSnapshotId_ != eye->GetCaptureSnapshotId())
+-        {
+-            // A due stereo group consumes one scheduler slot. Move its enabled
+-            // peers into the same render pass even if their requests arrived on
+-            // different physics steps, so pixels share the frozen drawing state.
+-            ++updateCount;
++        static const bool coSchedule = [] {
++            const char* value = std::getenv("STAGE1_MSIS_STEREO_COSCHEDULE");
++            return value && std::strcmp(value, "1") == 0;
++        }();
++        const auto asStereo = [this](unsigned int i) -> OpenGLRealCamera* {
++            OpenGLView* view = content_->GetView(i);
++            if(view->GetType() != ViewType::CAMERA)
++                return nullptr;
++            auto* eye = static_cast<OpenGLRealCamera*>(view);
++            return eye->GetStereoGroup().empty() ? nullptr : eye;
++        };
++        const auto busyPair = [&](OpenGLRealCamera* eye) {
++            if(!eye)
++                return false;
+             for(unsigned int i = 0; i < content_->GetViewsCount(); ++i)
+             {
+-                OpenGLView* peer = content_->GetView(i);
+-                if(i == next || !peer->IsEnabled() || peer->GetType() != ViewType::CAMERA
+-                    || static_cast<OpenGLRealCamera*>(peer)->GetStereoGroup() != eye->GetStereoGroup())
+-                    continue;
+-                auto queued = std::find(viewsQueue_.begin(), viewsQueue_.end(), i);
+-                if(queued < viewsQueue_.begin() + updateCount)
+-                    continue;
+-                if(queued != viewsQueue_.end())
+-                    viewsQueue_.erase(queued);
+-                viewsQueue_.insert(viewsQueue_.begin() + updateCount, i);
++                auto* peer = asStereo(i);
++                if(peer && peer->GetStereoGroup() == eye->GetStereoGroup() && peer->HasAsyncReadbackPending())
++                    return true;
++            }
++            return false;
++        };
++        const auto asMSIS = [this](unsigned int i) {
++            return dynamic_cast<OpenGLMSIS*>(content_->GetView(i)) != nullptr;
++        };
++        auto first = viewsQueue_.begin() + updateCount;
++        // Pending stereo images still own their buffers and capture metadata.
++        // Permit sonar and other ready views to progress while they finish.
++        const auto candidate = std::find_if(first, viewsQueue_.end(),
++                                           [&](unsigned int i) { return !busyPair(asStereo(i)); });
++        if(candidate != viewsQueue_.end())
++        {
++            std::rotate(first, candidate, candidate + 1);
++            const unsigned int next = viewsQueue_[updateCount];
++            auto* eye = asStereo(next);
++            const auto freshStereo = [this](const OpenGLRealCamera* cam) {
++                return cam && drawingSnapshotId_ != 0 && drawingSnapshotId_ != cam->GetCaptureSnapshotId();
++            };
++            const auto appendStereo = [&](OpenGLRealCamera* cam) {
++                for(unsigned int i = 0; i < content_->GetViewsCount(); ++i)
++                {
++                    auto* peer = asStereo(i);
++                    if(!peer || !peer->IsEnabled() || peer->GetStereoGroup() != cam->GetStereoGroup())
++                        continue;
++                    auto queued = std::find(viewsQueue_.begin(), viewsQueue_.end(), i);
++                    if(queued < viewsQueue_.begin() + updateCount)
++                        continue;
++                    if(queued != viewsQueue_.end())
++                        viewsQueue_.erase(queued);
++                    viewsQueue_.insert(viewsQueue_.begin() + updateCount, i);
++                    ++updateCount;
++                }
++            };
++            if(!eye || freshStereo(eye))
++            {
+                 ++updateCount;
++                if(eye)
++                    appendStereo(eye);
++            }
++            if(coSchedule && (asMSIS(next) || eye))
++            {
++                // At most one sonar and one same-snapshot stereo group per pass.
++                auto slot = viewsQueue_.begin() + updateCount;
++                const auto extra = std::find_if(slot, viewsQueue_.end(), [&](unsigned int i) {
++                    auto* other = asStereo(i);
++                    return eye ? asMSIS(i) : freshStereo(other) && !busyPair(other);
++                });
++                if(extra != viewsQueue_.end())
++                {
++                    std::rotate(slot, extra, extra + 1);
++                    auto* other = asStereo(viewsQueue_[updateCount]);
++                    ++updateCount;
++                    if(other)
++                        appendStereo(other);
++                }
+             }
+         }
+-        // Otherwise leave the request queued until a fresh physics snapshot.
+         for(unsigned int i = firstSelected; i < updateCount; ++i)
+         {
+             auto displayed = std::find(viewsNoUpdate.begin(), viewsNoUpdate.end(), viewsQueue_[i]);
+diff --git a/Library/src/graphics/OpenGLRealCamera.cpp b/Library/src/graphics/OpenGLRealCamera.cpp
+index 0ec2165..65de0c5 100644
+--- a/Library/src/graphics/OpenGLRealCamera.cpp
++++ b/Library/src/graphics/OpenGLRealCamera.cpp
+@@ -28,6 +28,7 @@
+ #include <cstddef>
+ #include <cstdlib>
+ #include <cstring>
++#include <cstdio>
+ 
+ #include "core/GraphicalSimulationApp.h"
+ #include "sensors/vision/ColorCamera.h"
+@@ -41,6 +42,15 @@ namespace sf
+ 
+ namespace
+ {
++bool EnableAsyncStereo()
++{
++    static const bool enabled = [] {
++        const char* value = std::getenv("STAGE1_STEREO_ASYNC_READBACK");
++        return value && std::strcmp(value, "1") == 0;
++    }();
++    return enabled;
++}
++
+ bool UseNativeCameraReadback()
+ {
+     static const bool enabled = [] {
+@@ -75,6 +85,11 @@ OpenGLRealCamera::~OpenGLRealCamera()
+ {
+     if(camera_ != nullptr)
+     {
++        if(readbackFence_)
++            glDeleteSync(readbackFence_);
++        if(asyncSubmitted_ > 0)
++            std::fprintf(stderr, "STAGE1_STEREO_ASYNC_TOTAL submitted=%u completed=%u not_ready=%u\n",
++                         asyncSubmitted_, asyncCompleted_, asyncNotReady_);
+         glDeleteFramebuffers(1, &cameraFBO_);
+         glDeleteBuffers(1, &cameraPBO_);
+         glDeleteTextures(2, cameraColorTex_);
+@@ -155,35 +170,59 @@ void OpenGLRealCamera::UpdateTransform()
+     viewUBOData_.eye = GetEyePosition();
+     ExtractFrustumFromVP(viewUBOData_.frustum, viewUBOData_.VP);
+ 
+-    //Inform camera to run callback
+-    if(newData_)
++    // Grouped async frames are drained by Render() without the drawing lock.
++    if(newData_ && !readbackFence_)
++        ReadBack();
++}
++
++void OpenGLRealCamera::PollAsyncReadback()
++{
++    if(!readbackFence_)
++        return;
++    const GLenum status = glClientWaitSync(readbackFence_, GL_SYNC_FLUSH_COMMANDS_BIT, 0);
++    if(status == GL_TIMEOUT_EXPIRED)
++    {
++        ++asyncNotReady_;
++        return;
++    }
++    if(status != GL_ALREADY_SIGNALED && status != GL_CONDITION_SATISFIED)
++        cCritical("Stereo camera readback fence failed");
++    ReadBack();
++    glDeleteSync(readbackFence_);
++    readbackFence_ = nullptr;
++    ++asyncCompleted_;
++}
++
++void OpenGLRealCamera::ReadBack()
++{
++    glBindBuffer(GL_PIXEL_PACK_BUFFER, cameraPBO_);
++    auto* src = static_cast<GLubyte*>(glMapBuffer(GL_PIXEL_PACK_BUFFER, GL_READ_ONLY));
++    if(src)
+     {
+-        glBindBuffer(GL_PIXEL_PACK_BUFFER, cameraPBO_);
+-        GLubyte* src = (GLubyte*)glMapBuffer(GL_PIXEL_PACK_BUFFER, GL_READ_ONLY);
+-        if(src)
++        if(!cameraRGB_.empty())
+         {
+-            if(!cameraRGB_.empty())
++            // Convert the four-channel readback without changing the public rgb8 image or pixel order.
++            auto* rgb = cameraRGB_.data();
++            for(std::size_t i = 0; i < cameraRGB_.size(); i += 3, src += 4)
+             {
+-                // Convert the four-channel readback without changing the public rgb8 image or pixel order.
+-                auto* rgb = cameraRGB_.data();
+-                for(std::size_t i = 0; i < cameraRGB_.size(); i += 3, src += 4)
+-                {
+-                    rgb[i] = src[0];
+-                    rgb[i+1] = src[1];
+-                    rgb[i+2] = src[2];
+-                }
+-                glUnmapBuffer(GL_PIXEL_PACK_BUFFER);
+-                camera_->NewDataReady(rgb);
+-            }
+-            else
+-            {
+-                camera_->NewDataReady(src);
+-                glUnmapBuffer(GL_PIXEL_PACK_BUFFER); //Release pointer to the mapped buffer
++                rgb[i] = src[0];
++                rgb[i+1] = src[1];
++                rgb[i+2] = src[2];
+             }
++            if(glUnmapBuffer(GL_PIXEL_PACK_BUFFER) != GL_TRUE && readbackFence_)
++                cCritical("Stereo camera readback buffer corrupted");
++            camera_->NewDataReady(rgb);
++        }
++        else
++        {
++            camera_->NewDataReady(src);
++            glUnmapBuffer(GL_PIXEL_PACK_BUFFER);
+         }
+-        glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+-        newData_ = false;
+     }
++    else if(readbackFence_)
++        cCritical("Stereo camera readback mapping failed");
++    glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
++    newData_ = false;
+ }
+ 
+ void OpenGLRealCamera::SetupCamera()
+@@ -231,6 +270,15 @@ void OpenGLRealCamera::DrawLDR(GLuint destinationFBO, bool updated)
+         }
+         OpenGLState::UnbindTexture(TEX_POSTPROCESS1);
+         newData_ = true;
++        if(EnableAsyncStereo() && UseNativeCameraReadback() && !stereoGroup_.empty())
++        {
++            if(readbackFence_)
++                cCritical("Stereo scheduler attempted to reuse an in-flight readback");
++            readbackFence_ = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
++            if(!readbackFence_)
++                cCritical("Stereo camera failed to create a readback fence");
++            ++asyncSubmitted_;
++        }
+     }
+     
+     //Check if there is a need to display image on screen

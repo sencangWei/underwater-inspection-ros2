@@ -1,0 +1,18 @@
+case: T4
+label: 重度浑浊恒定侧流
+jerlov: 0.35
+current:
+  ned_mps:
+  - 0.0
+  - 0.3
+  - 0.0
+  profile: uniform
+features:
+  dvl: false
+  usbl: false
+  moving_obstacle: false
+  wake: false
+spawn_ned_m:
+- -5.0
+- 0.0
+- 2.5

@@ -1,0 +1,13 @@
+diff --git a/Library/src/core/SimulationManager.cpp b/Library/src/core/SimulationManager.cpp
+index f8c2b80..7cbab0e 100644
+--- a/Library/src/core/SimulationManager.cpp
++++ b/Library/src/core/SimulationManager.cpp
+@@ -346,7 +346,7 @@ Contact* SimulationManager::AddContact(std::unique_ptr<Contact> cnt)
+     if(cnt != nullptr)
+     {
+         contacts_.push_back(std::move(cnt));
+-        EnableCollision(cnt->GetEntityA(), cnt->GetEntityB());
++        EnableCollision(contacts_.back()->GetEntityA(), contacts_.back()->GetEntityB());
+         return contacts_.back().get();
+     }
+     else

@@ -1,0 +1,160 @@
+"""Independent B0 PointCloud2 inputs. Does not accept truth or command topics."""
+
+import argparse
+from collections import Counter, OrderedDict
+import json
+from pathlib import Path
+
+import rclpy
+from geometry_msgs.msg import TransformStamped
+from message_filters import Subscriber, TimeSynchronizer
+from nav_msgs.msg import Odometry
+from rclpy.node import Node
+from rclpy.qos import qos_profile_sensor_data
+from scipy.spatial.transform import Rotation
+from sensor_msgs.msg import CameraInfo, Image, LaserScan, PointCloud2
+from std_msgs.msg import String
+from tf2_ros import StaticTransformBroadcaster, TransformBroadcaster
+
+from local_mapping_odom import BODY, FLIP, admitted_stamp, convert_odom, source_ns
+from sonar_cloud import BEAM_FRAME, beam_to_cloud, sonar_mount
+from stereo_rig import read_stereo_rig, rectified_projection
+
+
+STEREO = '/bluerov2/stereo'
+OUT_STEREO = '/stage3/stereo'
+MSIS = '/bluerov2/msis/last_beam'
+
+
+def transform(parent, child, translation, rotation):
+    msg = TransformStamped()
+    msg.header.frame_id, msg.child_frame_id = parent, child
+    t, q = msg.transform.translation, msg.transform.rotation
+    t.x, t.y, t.z = map(float, translation)
+    q.x, q.y, q.z, q.w = rotation.as_quat()
+    return msg
+
+
+class Inputs(Node):
+    def __init__(self, scene, with_odom):
+        super().__init__('stage3_cloud_inputs')
+        self.mounts, self.baseline = read_stereo_rig(scene)
+        self.counts = Counter()
+        self.static = StaticTransformBroadcaster(self)
+        self.stereo_out = {}
+        source = []
+        extrinsics = []
+        for side, mount in self.mounts.items():
+            for cls, input_name, output_name in ((Image, 'image_color', 'image_rect'),
+                                                 (CameraInfo, 'camera_info', 'camera_info')):
+                source.append(Subscriber(self, cls, f'{STEREO}/{side}/{input_name}', qos_profile=qos_profile_sensor_data))
+                self.stereo_out[side, cls] = self.create_publisher(cls, f'{OUT_STEREO}/{side}/{output_name}', 8)
+            # The optical image is already rectified. PointCloudNode consumes it separately.
+            extrinsics.append(transform(BODY, f'bluerov2/camera_{side}', FLIP.apply(mount.position), FLIP * mount.rotation))
+        self.sync = TimeSynchronizer(source, queue_size=8)
+        self.sync.registerCallback(self.stereo)
+        p, r = sonar_mount(scene)
+        extrinsics.append(transform(BODY, BEAM_FRAME, FLIP.apply(p), FLIP * Rotation.from_matrix(r)))
+        self.static.sendTransform(extrinsics)
+        self.sonar_out = self.create_publisher(PointCloud2, '/stage3/sonar/points', 16)
+        self.create_subscription(LaserScan, MSIS, self.beam, qos_profile_sensor_data)
+        if with_odom:
+            self.dynamic = TransformBroadcaster(self)
+            self.odom_out = self.create_publisher(Odometry, '/stage3/provisional/odometry', 16)
+            self.odometry, self.admissions = OrderedDict(), OrderedDict()
+            self.last_odom, self.epoch = 0, None
+            self.epoch_changed = False
+            self.create_subscription(Odometry, '/stage2/feedback/odometry', self.odom, qos_profile_sensor_data)
+            self.create_subscription(String, '/stage2/feedback/status', self.status, qos_profile_sensor_data)
+        self.get_logger().info(f'Original-stamp inputs, scene baseline={self.baseline:.9f} m, provisional_odom={with_odom}')
+
+    def stereo(self, left, left_info, right, right_info):
+        pairs = (('left', left, left_info), ('right', right, right_info))
+        try:
+            if any(source_ns(msg.header.stamp) <= 0 or img.header.frame_id != f'bluerov2/camera_{side}' or
+                   img.header.frame_id != msg.header.frame_id or (img.width, img.height) != (msg.width, msg.height)
+                   for side, img, msg in pairs):
+                raise ValueError('invalid camera header or dimensions')
+            if (left_info.width, left_info.height, list(left_info.k)) != (right_info.width, right_info.height, list(right_info.k)):
+                raise ValueError('simulation stereo eyes have different intrinsics')
+            for side, _, info in pairs:
+                info.p = rectified_projection(info, side, self.baseline)
+        except ValueError as exc:
+            self.counts['stereo_rejected'] += 1
+            if self.counts['stereo_rejected'] == 1:
+                self.get_logger().error(str(exc))
+            return
+        for side, image, info in pairs:
+            self.stereo_out[side, CameraInfo].publish(info)
+            self.stereo_out[side, Image].publish(image)
+        self.counts['stereo_exact_pairs'] += 1
+
+    def beam(self, scan):
+        point, status = beam_to_cloud(scan)
+        self.counts[f'msis_{status}'] += 1
+        if point is not None:
+            self.sonar_out.publish(point)
+
+    def odom(self, msg):
+        key = source_ns(msg.header.stamp)
+        self.odometry[key] = msg
+        if len(self.odometry) > 64:
+            self.odometry.popitem(last=False)
+        self.publish_odom(key)
+
+    def status(self, msg):
+        try:
+            status = json.loads(msg.data)
+        except ValueError:
+            return
+        key = admitted_stamp(status)
+        if key is None or not status.get('clock_map_id'):
+            return
+        if self.epoch is not None and status['clock_map_id'] != self.epoch:
+            if not self.epoch_changed:
+                self.get_logger().error('Stage 2 epoch changed. Restart isolated mapping output.')
+                self.epoch_changed = True
+            return
+        self.epoch = status['clock_map_id']
+        self.admissions[key] = True
+        if len(self.admissions) > 64:
+            self.admissions.popitem(last=False)
+        self.publish_odom(key)
+
+    def publish_odom(self, key):
+        if self.epoch_changed or key <= self.last_odom or key not in self.admissions or key not in self.odometry:
+            return
+        self.admissions.pop(key)
+        try:
+            msg = convert_odom(self.odometry.pop(key))
+        except ValueError:
+            self.counts['odom_rejected'] += 1
+            return
+        p, q = msg.pose.pose.position, msg.pose.pose.orientation
+        tf = transform(msg.header.frame_id, msg.child_frame_id, (p.x, p.y, p.z), Rotation.from_quat((q.x, q.y, q.z, q.w)))
+        tf.header.stamp = msg.header.stamp
+        self.odom_out.publish(msg)
+        self.dynamic.sendTransform(tf)
+        self.last_odom = key
+        self.counts['odom_admitted'] += 1
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument('--scene', type=Path, required=True)
+    ap.add_argument('--provisional-odom', action='store_true')
+    args, ros_args = ap.parse_known_args()
+    rclpy.init(args=ros_args)
+    node = Inputs(args.scene, args.provisional_odom)
+    try:
+        rclpy.spin(node)
+    except (KeyboardInterrupt, rclpy.executors.ExternalShutdownException):
+        pass
+    finally:
+        print(json.dumps(node.counts, sort_keys=True), flush=True)
+        node.destroy_node()
+        rclpy.try_shutdown()
+
+
+if __name__ == '__main__':
+    main()

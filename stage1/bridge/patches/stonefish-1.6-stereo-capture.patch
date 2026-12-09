@@ -1,0 +1,285 @@
+diff --git a/Library/include/graphics/OpenGLPipeline.h b/Library/include/graphics/OpenGLPipeline.h
+index 35d2b3c..4812931 100644
+--- a/Library/include/graphics/OpenGLPipeline.h
++++ b/Library/include/graphics/OpenGLPipeline.h
+@@ -26,6 +26,7 @@
+ #pragma once
+ 
+ #include <SDL2/SDL_thread.h>
++#include <cstdint>
+ #include <deque>
+ #include "StonefishCommon.h"
+ #include "graphics/OpenGLDataStructs.h"
+@@ -91,6 +92,9 @@ namespace sf
+ 
+         //! A method that informs if the drawing queue is empty.
+         bool IsDrawingQueueEmpty();
++
++        // Called by the drawing-queue producer with its snapshot still locked.
++        void SealDrawingSnapshot();
+         
+         //! A method to get mutex of the drawing queue for thread safeness.
+         SDL_mutex* GetDrawingQueueMutex();
+@@ -118,6 +122,8 @@ namespace sf
+         std::vector<Renderable> selectedDrawingQueue_;
+         std::vector<Renderable> selectedDrawingQueueCopy_;
+         SDL_mutex* drawingQueueMutex_;
++        uint64_t pendingSnapshotId_{0}, drawingSnapshotId_{0};
++        int64_t pendingStampNs_{0}, drawingStampNs_{0};
+         std::deque<unsigned int> viewsQueue_;
+         GLuint screenFBO_;
+         GLuint screenTex_;
+diff --git a/Library/include/graphics/OpenGLRealCamera.h b/Library/include/graphics/OpenGLRealCamera.h
+index 616ac99..b6e1be1 100644
+--- a/Library/include/graphics/OpenGLRealCamera.h
++++ b/Library/include/graphics/OpenGLRealCamera.h
+@@ -25,6 +25,9 @@
+ 
+ #pragma once
+ 
++#include <atomic>
++#include <cstdint>
++#include <string>
+ #include "graphics/OpenGLCamera.h"
+ 
+ namespace sf
+@@ -102,6 +105,16 @@ namespace sf
+          
+         //! A method that informs if the camera needs update.
+         bool NeedsUpdate() override;
++
++        void SetStereoGroup(const std::string& group) { stereoGroup_ = group; }
++        const std::string& GetStereoGroup() const { return stereoGroup_; }
++        void SetCaptureSnapshot(uint64_t id, int64_t stampNs)
++        {
++            captureSnapshotId_ = id;
++            captureStampNs_ = stampNs;
++        }
++        uint64_t GetCaptureSnapshotId() const { return captureSnapshotId_; }
++        int64_t GetCaptureStampNs() const { return captureStampNs_; }
+         
+     private:
+         ColorCamera* camera_;
+@@ -116,7 +129,11 @@ namespace sf
+         glm::vec3 tempEye_;
+         glm::vec3 tempDir_;
+         glm::vec3 tempUp_;
+-        bool needsUpdate_;
++        std::atomic<bool> needsUpdate_{false};
++        std::string stereoGroup_;
++        // Identifies the drawing snapshot rendered into cameraPBO_, not the readback time.
++        uint64_t captureSnapshotId_{0};
++        int64_t captureStampNs_{0};
+         bool newData_;
+     };
+ }
+diff --git a/Library/include/sensors/vision/ColorCamera.h b/Library/include/sensors/vision/ColorCamera.h
+index 04c8618..0ff36f0 100644
+--- a/Library/include/sensors/vision/ColorCamera.h
++++ b/Library/include/sensors/vision/ColorCamera.h
+@@ -25,7 +25,9 @@
+ 
+ #pragma once
+ 
++#include <cstdint>
+ #include <functional>
++#include <string>
+ #include "sensors/vision/Camera.h"
+ #include "graphics/OpenGLDataStructs.h"
+ 
+@@ -76,6 +78,12 @@ namespace sf
+          */
+         void InstallNewDataHandler(std::function<void(ColorCamera*)> callback);
+         
++        // A nonempty group renders this camera together with its stereo peer.
++        // Configure it before starting the simulation.
++        void SetStereoGroup(const std::string& group);
++        int64_t GetCaptureStampNs() const;
++        uint64_t GetCaptureSnapshotId() const;
++
+         //! A method used to set the exposure compensation factor.
+         /*!
+          \param comp the exposure compensation value [EV]
+@@ -111,6 +119,7 @@ namespace sf
+         void InitGraphics(bool& seesParticles);
+         
+         OpenGLRealCamera* glCamera_;
++        std::string stereoGroup_;
+         glm::vec2 depthRange_;
+         GLubyte* imageData_;
+         std::function<void(ColorCamera*)> newDataCallback_;
+diff --git a/Library/src/core/SimulationManager.cpp b/Library/src/core/SimulationManager.cpp
+index 7cbab0e..2c6c341 100644
+--- a/Library/src/core/SimulationManager.cpp
++++ b/Library/src/core/SimulationManager.cpp
+@@ -1182,6 +1182,7 @@ void SimulationManager::UpdateDrawingQueue()
+     //Ocean currents
+     if(ocean_ != nullptr)
+         glPipeline->AddToDrawingQueue(ocean_->Render(actuators_));
++    glPipeline->SealDrawingSnapshot();
+ }
+ 
+ std::pair<Entity*, int>  SimulationManager::PickEntity(Vector3 eye, Vector3 ray)
+diff --git a/Library/src/graphics/OpenGLPipeline.cpp b/Library/src/graphics/OpenGLPipeline.cpp
+index d3f0ba6..6bf387e 100644
+--- a/Library/src/graphics/OpenGLPipeline.cpp
++++ b/Library/src/graphics/OpenGLPipeline.cpp
+@@ -26,6 +26,7 @@
+ #include "graphics/OpenGLPipeline.h"
+ 
+ #include <algorithm>
++#include <chrono>
+ #include "core/SimulationManager.h"
+ #include "graphics/OpenGLState.h"
+ #include "graphics/GLSLShader.h"
+@@ -162,6 +163,13 @@ bool OpenGLPipeline::IsDrawingQueueEmpty()
+     return drawingQueue_.empty();
+ }
+     
++void OpenGLPipeline::SealDrawingSnapshot()
++{
++    ++pendingSnapshotId_;
++    pendingStampNs_ = std::chrono::duration_cast<std::chrono::nanoseconds>(
++        std::chrono::system_clock::now().time_since_epoch()).count();
++}
++
+ void OpenGLPipeline::PerformDrawingQueueCopy(SimulationManager* sim)
+ {
+     SDL_LockMutex(drawingQueueMutex_);
+@@ -177,8 +185,10 @@ void OpenGLPipeline::PerformDrawingQueueCopy(SimulationManager* sim)
+     Ocean* ocean = sim->GetOcean();
+     if(ocean != nullptr) ocean->UpdateVelocityFieldsData();
+ 
+-    if(!drawingQueue_.empty())
++    if(!drawingQueue_.empty() || pendingSnapshotId_ != drawingSnapshotId_)
+     {
++        drawingSnapshotId_ = pendingSnapshotId_;
++        drawingStampNs_ = pendingStampNs_;
+         drawingQueueCopy_.clear();
+         selectedDrawingQueueCopy_.clear();
+         //Double buffering
+@@ -432,10 +442,40 @@ void OpenGLPipeline::Render(SimulationManager* sim)
+     }
+     else if(updateCount < (unsigned int)viewsQueue_.size())
+     {
+-        ++updateCount;
+-        auto it = std::find(viewsNoUpdate.begin(), viewsNoUpdate.end(), viewsQueue_[updateCount-1]);
+-        if(it != viewsNoUpdate.end())
+-            viewsNoUpdate.erase(std::find(viewsNoUpdate.begin(), viewsNoUpdate.end(), viewsQueue_[updateCount-1]));
++        const unsigned int firstSelected = updateCount;
++        const unsigned int next = viewsQueue_[updateCount];
++        OpenGLView* view = content_->GetView(next);
++        OpenGLRealCamera* eye = view->GetType() == ViewType::CAMERA ? static_cast<OpenGLRealCamera*>(view) : nullptr;
++        if(eye == nullptr || eye->GetStereoGroup().empty())
++            ++updateCount;
++        else if(drawingSnapshotId_ != 0 && drawingSnapshotId_ != eye->GetCaptureSnapshotId())
++        {
++            // A due stereo group consumes one scheduler slot. Move its enabled
++            // peers into the same render pass even if their requests arrived on
++            // different physics steps, so pixels share the frozen drawing state.
++            ++updateCount;
++            for(unsigned int i = 0; i < content_->GetViewsCount(); ++i)
++            {
++                OpenGLView* peer = content_->GetView(i);
++                if(i == next || !peer->IsEnabled() || peer->GetType() != ViewType::CAMERA
++                    || static_cast<OpenGLRealCamera*>(peer)->GetStereoGroup() != eye->GetStereoGroup())
++                    continue;
++                auto queued = std::find(viewsQueue_.begin(), viewsQueue_.end(), i);
++                if(queued < viewsQueue_.begin() + updateCount)
++                    continue;
++                if(queued != viewsQueue_.end())
++                    viewsQueue_.erase(queued);
++                viewsQueue_.insert(viewsQueue_.begin() + updateCount, i);
++                ++updateCount;
++            }
++        }
++        // Otherwise leave the request queued until a fresh physics snapshot.
++        for(unsigned int i = firstSelected; i < updateCount; ++i)
++        {
++            auto displayed = std::find(viewsNoUpdate.begin(), viewsNoUpdate.end(), viewsQueue_[i]);
++            if(displayed != viewsNoUpdate.end())
++                viewsNoUpdate.erase(displayed);
++        }
+     }
+ 
+     //Loop through all views -> trackballs, cameras, depth cameras...
+@@ -710,6 +750,10 @@ void OpenGLPipeline::Render(SimulationManager* sim)
+                 if(camera->GetType() == ViewType::EVENT_BASED_CAMERA)
+                     static_cast<OpenGLEventBasedCamera*>(camera)->ComputeOutput(now);
+ 
++                // Keep the capture snapshot with the actual GPU request.
++                if(camera->GetType() == ViewType::CAMERA)
++                    static_cast<OpenGLRealCamera*>(camera)->SetCaptureSnapshot(drawingSnapshotId_, drawingStampNs_);
++
+                 //Drawing to the screen
+                 camera->DrawLDR(screenFBO_, true);
+             
+diff --git a/Library/src/graphics/OpenGLRealCamera.cpp b/Library/src/graphics/OpenGLRealCamera.cpp
+index c16583f..6b238ad 100644
+--- a/Library/src/graphics/OpenGLRealCamera.cpp
++++ b/Library/src/graphics/OpenGLRealCamera.cpp
+@@ -40,7 +40,6 @@ OpenGLRealCamera::OpenGLRealCamera(glm::vec3 eyePosition, glm::vec3 direction, g
+                                    GLfloat horizontalFovDeg, glm::vec2 range, bool continuousUpdate) 
+                                    : OpenGLCamera(x, y, width, height, range)
+ {
+-    needsUpdate_ = false;
+     newData_ = false;
+     continuous_ = continuousUpdate;
+     camera_ = nullptr;
+@@ -73,18 +72,12 @@ ViewType OpenGLRealCamera::GetType() const
+ 
+ void OpenGLRealCamera::Update()
+ {
+-    needsUpdate_ = true;
++    needsUpdate_.store(true, std::memory_order_relaxed);
+ }
+ 
+ bool OpenGLRealCamera::NeedsUpdate()
+ {
+-    if(needsUpdate_)
+-    {
+-        needsUpdate_ = false;
+-        return enabled_;
+-    }
+-    else
+-        return false;
++    return needsUpdate_.exchange(false, std::memory_order_relaxed) && enabled_;
+ }
+ 
+ void OpenGLRealCamera::SetCamera(ColorCamera* cam)
+diff --git a/Library/src/sensors/vision/ColorCamera.cpp b/Library/src/sensors/vision/ColorCamera.cpp
+index 1fde2a5..b2eab02 100644
+--- a/Library/src/sensors/vision/ColorCamera.cpp
++++ b/Library/src/sensors/vision/ColorCamera.cpp
+@@ -43,6 +43,23 @@ ColorCamera::ColorCamera(std::string_view uniqueName, unsigned int resolutionX,
+     glCamera_ = nullptr;
+ }
+     
++void ColorCamera::SetStereoGroup(const std::string& group)
++{
++    stereoGroup_ = group;
++    if(glCamera_ != nullptr)
++        glCamera_->SetStereoGroup(group);
++}
++
++int64_t ColorCamera::GetCaptureStampNs() const
++{
++    return glCamera_ != nullptr ? glCamera_->GetCaptureStampNs() : 0;
++}
++
++uint64_t ColorCamera::GetCaptureSnapshotId() const
++{
++    return glCamera_ != nullptr ? glCamera_->GetCaptureSnapshotId() : 0;
++}
++
+ void ColorCamera::SetExposureCompensation(Scalar comp)
+ {
+     if(glCamera_ != nullptr)
+@@ -83,6 +100,7 @@ void ColorCamera::InitGraphics(bool& seesParticles)
+     // Set up camera
+     glCamera_ = glCamera.get();
+     glCamera_->SetCamera(this);
++    glCamera_->SetStereoGroup(stereoGroup_);
+     UpdateTransform();
+     glCamera_->UpdateTransform();
+     InternalUpdate(0);

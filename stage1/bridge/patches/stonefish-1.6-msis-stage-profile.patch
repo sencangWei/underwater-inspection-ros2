@@ -1,0 +1,353 @@
+diff --git a/Library/include/graphics/OpenGLMSIS.h b/Library/include/graphics/OpenGLMSIS.h
+index e9c411f..0b8facb 100644
+--- a/Library/include/graphics/OpenGLMSIS.h
++++ b/Library/include/graphics/OpenGLMSIS.h
+@@ -74,6 +74,10 @@ namespace sf
+         void UpdateTransform() override;
+         bool NeedsUpdate() override;
+ 
++        // MSIS::InternalUpdate uses an OpenGLMSIS pointer. Other sonars keep
++        // the original OpenGLSonar::Update path.
++        void Update();
++
+         //! A method to set the noise properties of the sonar.
+         /*!
+          \param signalStdDev the standard deviation of the echo intensity
+@@ -94,11 +98,47 @@ namespace sf
+             GLint step = 0;
+             glm::vec2 range{};
+             std::chrono::steady_clock::time_point submitted{};
++            unsigned int profileSequence = 0;
++            long long profileRequestNs = 0;
++            long long profileAcceptedNs = 0;
++            long long profileDispatchNs = 0;
+         };
+ 
+         void PollReadbacks();
+         void UpdateBeamRotation();
+ 
++        struct StageQuery
++        {
++            // Start, raster end, histogram end, reduction end and copy end.
++            std::array<GLuint, 5> stamps{};
++            bool pending = false;
++            unsigned int sequence = 0;
++            GLint step = 0;
++            long long wallNs = 0;
++            long long steadyNs = 0;
++        };
++
++        void BeginStageProfile();
++        void PollStageProfile();
++        void LogStageProfile(bool final);
++
++        bool profileStages_ = false;
++        bool profileGpuSupported_ = false;
++        std::atomic<long long> profilePendingNs_{0};
++        std::atomic<unsigned int> profileRequested_{0};
++        std::atomic<unsigned int> profileCoalescedRequest_{0};
++        long long profileQueuedRequestNs_ = 0;
++        long long profileAcceptedNs_ = 0;
++        long long profileDispatchNs_ = 0;
++        unsigned int profileAccepted_ = 0;
++        unsigned int profileCoalescedQueue_ = 0;
++        unsigned int profileDispatched_ = 0;
++        unsigned int profileReady_ = 0;
++        unsigned int profileQueryDropped_ = 0;
++        long long profileNextReportNs_ = 0;
++        std::array<StageQuery, 12> stageQueries_{};
++        StageQuery* activeStageQuery_ = nullptr;
++
+         bool asyncReadback_ = false;
+         bool traceReadback_ = false;
+         std::array<Readback, 3> readbacks_{};
+diff --git a/Library/src/graphics/OpenGLMSIS.cpp b/Library/src/graphics/OpenGLMSIS.cpp
+index 413c0c5..69888e3 100644
+--- a/Library/src/graphics/OpenGLMSIS.cpp
++++ b/Library/src/graphics/OpenGLMSIS.cpp
+@@ -46,6 +46,12 @@ namespace sf
+ 
+ namespace
+ {
++template<class Clock, class Duration>
++long long ToNs(std::chrono::time_point<Clock, Duration> time)
++{
++    return std::chrono::duration_cast<std::chrono::nanoseconds>(time.time_since_epoch()).count();
++}
++
+ bool UseExternalMSISPreview()
+ {
+     static const bool enabled = [] {
+@@ -217,6 +223,13 @@ OpenGLMSIS::OpenGLMSIS(glm::vec3 eyePosition, glm::vec3 direction, glm::vec3 son
+ 
+ OpenGLMSIS::~OpenGLMSIS()
+ {
++    if(profileStages_)
++    {
++        LogStageProfile(true);
++        if(profileGpuSupported_)
++            for(const auto& query : stageQueries_)
++                glDeleteQueries(query.stamps.size(), query.stamps.data());
++    }
+     if(traceReadback_ && asyncReadback_)
+         std::fprintf(stderr, "STAGE1_MSIS_READBACK_TOTAL submitted=%u published=%u pending=%u not_ready=%u full_frames=%u\n",
+                      readbackSubmitted_, readbackPublished_, readbackCount_, readbackNotReady_, readbackFull_);
+@@ -332,6 +345,23 @@ void OpenGLMSIS::UpdateBeamRotation()
+     beamRotation_ = glm::rotate(rotAngle, glm::vec3(0.f,1.f,0.f));
+ }
+ 
++void OpenGLMSIS::Update()
++{
++    if(!profileStages_)
++    {
++        OpenGLSonar::Update();
++        return;
++    }
++
++    profileRequested_.fetch_add(1, std::memory_order_relaxed);
++    long long empty = 0;
++    // The original path has a single pending bit. Under profiling, one
++    // timestamp occupies that same logical slot and retains its first request.
++    if(!profilePendingNs_.compare_exchange_strong(
++           empty, ToNs(std::chrono::steady_clock::now()), std::memory_order_relaxed))
++        profileCoalescedRequest_.fetch_add(1, std::memory_order_relaxed);
++}
++
+ bool OpenGLMSIS::NeedsUpdate()
+ {
+     if(asyncReadback_)
+@@ -341,10 +371,107 @@ bool OpenGLMSIS::NeedsUpdate()
+         if(readbackCount_ == readbacks_.size())
+         {
+             ++readbackFull_;
++            if(profileStages_)
++            {
++                PollStageProfile();
++                LogStageProfile(false);
++            }
+             return false; // Keep the pending request, without skipping a rotor step.
+         }
+     }
+-    return OpenGLSonar::NeedsUpdate();
++    if(!profileStages_)
++        return OpenGLSonar::NeedsUpdate();
++
++    PollStageProfile();
++    const long long requestNs = profilePendingNs_.exchange(0, std::memory_order_relaxed);
++    if(requestNs != 0)
++    {
++        // The pipeline admits at most one queue entry per view. Its first
++        // positive NeedsUpdate creates the entry. Further positives for
++        // the same entry do not replace its accepted timestamp.
++        if(profileQueuedRequestNs_ == 0)
++        {
++            profileQueuedRequestNs_ = requestNs;
++            profileAcceptedNs_ = ToNs(std::chrono::steady_clock::now());
++            ++profileAccepted_;
++        }
++        else
++            ++profileCoalescedQueue_;
++    }
++    LogStageProfile(false);
++    return requestNs != 0 && enabled_;
++}
++
++void OpenGLMSIS::BeginStageProfile()
++{
++    profileDispatchNs_ = ToNs(std::chrono::steady_clock::now());
++    ++profileDispatched_;
++    activeStageQuery_ = nullptr;
++    if(profileGpuSupported_)
++        for(auto& query : stageQueries_)
++            if(!query.pending)
++            {
++                activeStageQuery_ = &query;
++                glQueryCounter(query.stamps[0], GL_TIMESTAMP);
++                break;
++            }
++    if(activeStageQuery_ == nullptr)
++        ++profileQueryDropped_;
++}
++
++void OpenGLMSIS::PollStageProfile()
++{
++    for(auto& query : stageQueries_)
++    {
++        if(!query.pending)
++            continue;
++        bool allReady = true;
++        for(const GLuint stamp : query.stamps)
++        {
++            GLint ready = GL_FALSE;
++            glGetQueryObjectiv(stamp, GL_QUERY_RESULT_AVAILABLE, &ready);
++            if(ready != GL_TRUE)
++            {
++                allReady = false;
++                break;
++            }
++        }
++        if(!allReady)
++            continue;
++
++        std::array<GLuint64, 5> times{};
++        for(std::size_t i = 0; i < times.size(); ++i)
++            glGetQueryObjectui64v(query.stamps[i], GL_QUERY_RESULT, &times[i]);
++        query.pending = false;
++        if(!std::is_sorted(times.begin(), times.end()))
++        {
++            ++profileQueryDropped_;
++            continue;
++        }
++        std::fprintf(stderr,
++            "STAGE1_MSIS_GPU submit=%u beam_step=%d wall_ns=%lld steady_ns=%lld raster_ms=%.6f histogram_ms=%.6f reduce_ms=%.6f copy_ms=%.6f\n",
++            query.sequence, query.step, query.wallNs, query.steadyNs,
++            (times[1] - times[0]) / 1e6, (times[2] - times[1]) / 1e6,
++            (times[3] - times[2]) / 1e6, (times[4] - times[3]) / 1e6);
++    }
++}
++
++void OpenGLMSIS::LogStageProfile(bool final)
++{
++    const auto steadyNs = ToNs(std::chrono::steady_clock::now());
++    if(!final && steadyNs < profileNextReportNs_)
++        return;
++    profileNextReportNs_ = steadyNs + 1000000000LL;
++    const auto queryPending = std::count_if(stageQueries_.begin(), stageQueries_.end(),
++                                          [](const StageQuery& query) { return query.pending; });
++    std::fprintf(stderr,
++        "STAGE1_MSIS_COUNTS%s wall_ns=%lld steady_ns=%lld requested=%u coalesced_request=%u coalesced_queue=%u accepted=%u dispatched=%u submitted=%u ready=%u published=%u pending_request=%d pending_queue=%d pending_readback=%u query_dropped=%u query_pending=%u\n",
++        final ? "_TOTAL" : "", ToNs(std::chrono::system_clock::now()), steadyNs,
++        profileRequested_.load(std::memory_order_relaxed),
++        profileCoalescedRequest_.load(std::memory_order_relaxed), profileCoalescedQueue_, profileAccepted_,
++        profileDispatched_, readbackSubmitted_, profileReady_, readbackPublished_,
++        profilePendingNs_.load(std::memory_order_relaxed) != 0, profileQueuedRequestNs_ != 0,
++        readbackCount_, profileQueryDropped_, static_cast<unsigned int>(queryPending));
+ }
+ 
+ void OpenGLMSIS::PollReadbacks()
+@@ -361,6 +488,10 @@ void OpenGLMSIS::PollReadbacks()
+         if(result != GL_ALREADY_SIGNALED && result != GL_CONDITION_SATISFIED)
+             cCritical("MSIS GPU readback fence failed");
+ 
++        const long long readyNs = profileStages_ ? ToNs(std::chrono::steady_clock::now()) : 0;
++        const long long readyWallNs = profileStages_ ? ToNs(std::chrono::system_clock::now()) : 0;
++        if(profileStages_)
++            ++profileReady_;
+         const auto mapBegin = std::chrono::steady_clock::now();
+         glBindBuffer(GL_PIXEL_PACK_BUFFER, readback.buffer);
+         const void* src = glMapBuffer(GL_PIXEL_PACK_BUFFER, GL_READ_ONLY);
+@@ -382,8 +513,19 @@ void OpenGLMSIS::PollReadbacks()
+         readback.fence = nullptr;
+         readbackFront_ = (readbackFront_ + 1) % readbacks_.size();
+         --readbackCount_;
++        const long long callbackStartNs = profileStages_ ? ToNs(std::chrono::steady_clock::now()) : 0;
+         sonar_->PublishBeamSample(readbackImage_.data(), {readback.step, readback.range});
+         ++readbackPublished_;
++        if(profileStages_)
++        {
++            const long long callbackNs = ToNs(std::chrono::steady_clock::now()) - callbackStartNs;
++            std::fprintf(stderr,
++                "STAGE1_MSIS_BEAM submit=%u beam_step=%d wall_ns=%lld steady_ns=%lld request_to_dispatch_ms=%.6f queue_to_dispatch_ms=%.6f submit_to_ready_ms=%.6f callback_ms=%.6f\n",
++                readback.profileSequence, readback.step, readyWallNs, readyNs,
++                (readback.profileDispatchNs - readback.profileRequestNs) / 1e6,
++                (readback.profileDispatchNs - readback.profileAcceptedNs) / 1e6,
++                (readyNs - ToNs(readback.submitted)) / 1e6, callbackNs / 1e6);
++        }
+         if(traceReadback_ && readbackPublished_ % 32 == 0)
+         {
+             std::fprintf(stderr, "STAGE1_MSIS_READBACK submitted=%u published=%u pending=%u not_ready=%u full_frames=%u map_mean_ms=%.3f age_mean_ms=%.3f\n",
+@@ -408,6 +550,19 @@ void OpenGLMSIS::SetSonar(MSIS* s)
+     asyncReadback_ = UseExternalMSISPreview() && outputFormat_ == SonarOutputFormat::U8
+                       && async && std::strcmp(async, "1") == 0;
+     traceReadback_ = trace && std::strcmp(trace, "1") == 0;
++    const char* stageProfile = std::getenv("STAGE1_MSIS_STAGE_PROFILE");
++    profileStages_ = asyncReadback_ && stageProfile && std::strcmp(stageProfile, "1") == 0;
++    if(profileStages_)
++    {
++        GLint timestampBits = 0;
++        glGetQueryiv(GL_TIMESTAMP, GL_QUERY_COUNTER_BITS, &timestampBits);
++        profileGpuSupported_ = timestampBits > 0;
++        if(profileGpuSupported_)
++            for(auto& query : stageQueries_)
++                glGenQueries(query.stamps.size(), query.stamps.data());
++        std::fprintf(stderr, "STAGE1_MSIS_PROFILE timestamp_bits=%d query_slots=%u\n",
++            timestampBits, profileGpuSupported_ ? static_cast<unsigned int>(stageQueries_.size()) : 0U);
++    }
+     if(asyncReadback_)
+     {
+         readbackImage_.resize(nSteps_ * nBins_);
+@@ -447,7 +602,10 @@ void OpenGLMSIS::SetSonar(MSIS* s)
+ }
+ 
+ void OpenGLMSIS::ComputeOutput(std::vector<Renderable>& objects)
+-{  
++{
++    if(profileStages_)
++        BeginStageProfile();
++
+     OpenGLContent* content = static_cast<GraphicalSimulationApp*>(SimulationApp::GetApp())->GetGlPipeline()->GetContent();
+     content->SetDrawingMode(DrawingMode::RAW);
+     
+@@ -488,6 +646,9 @@ void OpenGLMSIS::ComputeOutput(std::vector<Renderable>& objects)
+     OpenGLState::UnbindTexture(TEX_MAT_NORMAL);
+     OpenGLState::BindFramebuffer(0);
+ 
++    if(activeStageQuery_)
++        glQueryCounter(activeStageQuery_->stamps[1], GL_TIMESTAMP);
++
+     //Compute sonar output
+     glBindImageTexture(TEX_POSTPROCESS1, inputRangeIntensityTex_, 0, GL_FALSE, 0, GL_READ_ONLY, GL_RG32F);
+     glBindImageTexture(TEX_POSTPROCESS2, outputTex_[0], 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RG32F);
+@@ -506,6 +667,9 @@ void OpenGLMSIS::ComputeOutput(std::vector<Renderable>& objects)
+     glMemoryBarrier(GL_FRAMEBUFFER_BARRIER_BIT);
+     glDispatchCompute((GLuint)ceilf(nBeamSamples_.y/64.f), 1, 1); 
+ 
++    if(activeStageQuery_)
++        glQueryCounter(activeStageQuery_->stamps[2], GL_TIMESTAMP);
++
+     //Update sonar output
+     glBindImageTexture(TEX_POSTPROCESS1, outputTex_[0], 0, GL_FALSE, 0, GL_READ_ONLY, GL_RG32F);
+     switch (outputFormat_)
+@@ -532,6 +696,9 @@ void OpenGLMSIS::ComputeOutput(std::vector<Renderable>& objects)
+     glMemoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT);
+     glDispatchCompute((GLuint)ceilf(nBins_/64.f), 1, 1);
+ 
++    if(activeStageQuery_)
++        glQueryCounter(activeStageQuery_->stamps[3], GL_TIMESTAMP);
++
+     if(UseExternalMSISPreview())
+     {
+         // DrawLDR reads the texture's shader-written level 0 into the raw PBO.
+@@ -592,11 +759,32 @@ void OpenGLMSIS::DrawLDR(GLuint destinationFBO, bool updated)
+             readback.step = currentStep_;
+             readback.range = range_;
+             readback.submitted = std::chrono::steady_clock::now();
++            if(profileStages_)
++            {
++                readback.profileSequence = readbackSubmitted_ + 1;
++                readback.profileRequestNs = profileQueuedRequestNs_;
++                readback.profileAcceptedNs = profileAcceptedNs_;
++                readback.profileDispatchNs = profileDispatchNs_;
++                profileQueuedRequestNs_ = 0;
++                if(activeStageQuery_)
++                {
++                    activeStageQuery_->sequence = readback.profileSequence;
++                    activeStageQuery_->wallNs = ToNs(std::chrono::system_clock::now());
++                    activeStageQuery_->steadyNs = ToNs(readback.submitted);
++                    activeStageQuery_->step = readback.step;
++                }
++            }
+             OpenGLState::BindTexture(TEX_POSTPROCESS1, GL_TEXTURE_2D, outputTex_[1]);
+             glBindBuffer(GL_PIXEL_PACK_BUFFER, readback.buffer);
+             glGetTexImage(GL_TEXTURE_2D, 0, GL_RED, GL_UNSIGNED_BYTE, nullptr);
+             glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+             OpenGLState::UnbindTexture(TEX_POSTPROCESS1);
++            if(activeStageQuery_)
++            {
++                glQueryCounter(activeStageQuery_->stamps[4], GL_TIMESTAMP);
++                activeStageQuery_->pending = true;
++                activeStageQuery_ = nullptr;
++            }
+             readback.fence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+             if(!readback.fence)
+                 cCritical("MSIS failed to create a GPU readback fence");

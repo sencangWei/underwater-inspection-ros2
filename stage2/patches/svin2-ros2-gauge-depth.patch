@@ -1,0 +1,352 @@
+diff --git a/okvis_ros/include/okvis/Subscriber.hpp b/okvis_ros/include/okvis/Subscriber.hpp
+index ec19a1d..a587ad1 100644
+--- a/okvis_ros/include/okvis/Subscriber.hpp
++++ b/okvis_ros/include/okvis/Subscriber.hpp
+@@ -47,7 +47,9 @@
+ #include <image_transport/image_transport.hpp>
+ #include <memory>
+ #include <mutex>
++#include <optional>
+ #include <rclcpp/rclcpp.hpp>
++#include <sensor_msgs/msg/fluid_pressure.hpp>
+ #include <sensor_msgs/msg/image.hpp>
+ #include <sensor_msgs/msg/imu.hpp>
+ #include <sensor_msgs/msg/point_cloud2.hpp>
+@@ -67,6 +69,7 @@
+ #include <Eigen/Core>
+ #include <geometry_msgs/msg/point_stamped.hpp>
+ #include <geometry_msgs/msg/transform_stamped.hpp>
++#include <okvis/PressureDepthAdapter.hpp>
+ #include <okvis/Publisher.hpp>
+ #include <okvis/ThreadedKFVio.hpp>
+ #include <okvis/Time.hpp>
+@@ -133,9 +136,8 @@ class Subscriber {
+   /// @brief The IMU callback.
+   void imuCallback(const sensor_msgs::msg::Imu::SharedPtr msg);
+ 
+-  /// @brief The Depth callback. @Sharmin
+-  // void depthCallback(const depth_node_py::Depth::ConstPtr& msg);
+-  // void depthCallback(const aquacore::StateMsg::ConstPtr& msg); // Aqua Depth
++  /// @brief Convert an explicitly configured Stonefish gauge pressure stream.
++  void pressureCallback(sensor_msgs::msg::FluidPressure::ConstSharedPtr msg);
+ 
+   /// @brief The Relocalization callback. @Sharmin
+   void relocCallback(const sensor_msgs::msg::PointCloud::SharedPtr points_msg);
+@@ -154,7 +156,9 @@ class Subscriber {
+   unsigned int imgRightCounter;                                    // @Sharmin
+   rclcpp::Subscription<sensor_msgs::msg::Imu>::SharedPtr subImu_;  ///< The IMU message subscriber.
+   // ros::Subscriber subSonarRange_;                                ///< The Sonar Range Subscriber @Sharmin
+-  // ros::Subscriber subDepth_;                                     ///< The Depth Subscriber @Sharmin
++  std::optional<PressureDepthAdapter> pressureDepth_;
++  rclcpp::Subscription<sensor_msgs::msg::FluidPressure>::SharedPtr subPressure_;
++  unsigned int depthTraceRemaining_ = 0;
+   rclcpp::Subscription<sensor_msgs::msg::PointCloud>::SharedPtr
+       subReloPoints_;        ///< The Relocalization Points Subscriber from pose_graph @Sharmin
+   cv::Ptr<cv::CLAHE> clahe;  /// Sharmin
+diff --git a/okvis_ros/okvis/okvis_ceres/src/Estimator.cpp b/okvis_ros/okvis/okvis_ceres/src/Estimator.cpp
+index 1000b2e..9fde8fa 100644
+--- a/okvis_ros/okvis/okvis_ceres/src/Estimator.cpp
++++ b/okvis_ros/okvis/okvis_ceres/src/Estimator.cpp
+@@ -40,6 +40,8 @@
+ 
+ #include <glog/logging.h>
+ 
++#include <cstdlib>
++#include <string_view>
+ #include <okvis/Estimator.hpp>
+ #include <okvis/IdProvider.hpp>
+ #include <okvis/MultiFrame.hpp>
+@@ -257,7 +259,17 @@ bool Estimator::addStates(okvis::MultiFramePtr multiFrame,
+     double information_depth = 5.0;  // TODO(Sharmin) doublre check with the manual
+ 
+     std::shared_ptr<ceres::DepthError> depthError(new ceres::DepthError(mean_depth, information_depth, firstDepth));
+-    mapPtr_->addResidualBlock(depthError, NULL, poseParameterBlock);
++    const auto factor = mapPtr_->addResidualBlock(depthError, NULL, poseParameterBlock);
++    static const bool traceDepthFactor = [] {
++      const char* value = std::getenv("STAGE2_DEPTH_FACTOR_TRACE");
++      return value && std::string_view(value) == "1";
++    }();
++    if (traceDepthFactor && factor) {
++      LOG(INFO) << "[STAGE2_DEPTH_FACTOR] frame_ns=" << multiFrame->timestamp().toNSec()
++                << " first_ns=" << depthMeasurements.front().timeStamp.toNSec()
++                << " last_ns=" << depthMeasurements.back().timeStamp.toNSec()
++                << " count=" << depthMeasurements.size() << " mean_m=" << mean_depth;
++    }
+     std::cout << "Residual block z: " << (*poseParameterBlock->parameters()) + 2 << std::endl;
+   }
+ 
+diff --git a/okvis_ros/okvis/okvis_multisensor_processing/src/ThreadedKFVio.cpp b/okvis_ros/okvis/okvis_multisensor_processing/src/ThreadedKFVio.cpp
+index 68d40f1..5557b1e 100644
+--- a/okvis_ros/okvis/okvis_multisensor_processing/src/ThreadedKFVio.cpp
++++ b/okvis_ros/okvis/okvis_multisensor_processing/src/ThreadedKFVio.cpp
+@@ -520,38 +520,8 @@ void ThreadedKFVio::frameConsumerLoop(size_t cameraIndex) {
+       // std::cout<< "lastOptimizedStateTimestamp_: "<< lastOptimizedStateTimestamp_ << std::endl;
+     }
+ 
+-    // @Sharmin
+-    // Depth
+-    if (parameters_.sensorList.isDepthUsed) {
+-      okvis::Time depthDataEndTime = multiFrame->timestamp();
+-      okvis::Time depthDataBeginTime = lastTimestamp;
+-
+-      OKVIS_ASSERT_TRUE_DBG(
+-          Exception, depthDataBeginTime < depthDataEndTime, "Depth data end time is smaller than begin time.");
+-
+-      // wait until all relevant depth messages have arrived and check for termination request
+-      // if (depthFrameSynchronizer_.waitForUpToDateDepthData(okvis::Time(depthDataEndTime)) == false) {
+-      //   return;
+-      // }
+-      OKVIS_ASSERT_TRUE_DBG(Exception,
+-                            depthDataEndTime < depthMeasurements_.back().timeStamp,
+-                            "Waiting for up to date depth data seems to have failed!");
+-
+-      okvis::DepthMeasurementDeque depthData = getDepthMeasurements(depthDataBeginTime, depthDataEndTime);
+-
+-      // if depth_data is empty, either end_time > begin_time or
+-      // no measurements in timeframe, should not happen, as we waited for measurements
+-      if (depthData.size() == 0) {
+-        beforeDetectTimer.stop();
+-        continue;
+-      }
+-
+-      if (depthData.front().timeStamp > frame->timeStamp) {
+-        LOG(WARNING) << "Frame is newer than oldest Depth measurement. Dropping it.";
+-        beforeDetectTimer.stop();
+-        continue;
+-      }
+-    }
++    // Depth is optional aiding. Take it once at state insertion; a missing
++    // or delayed pressure sample must not discard an otherwise valid visual frame.
+     // Sonar
+     if (parameters_.sensorList.isSonarUsed) {
+       // -- get relevant sonar messages for new state
+@@ -780,27 +750,7 @@ void ThreadedKFVio::matchingLoop() {
+       // -- get relevant depth message for new state
+       okvis::Time depthDataEndTime = frame->timestamp();
+       okvis::Time depthDataBeginTime = lastAddedStateTimestamp_;
+-
+-      OKVIS_ASSERT_TRUE_DBG(
+-          Exception, depthDataBeginTime < depthDataEndTime, "Depth data end time is smaller than begin time.");
+-
+-      // wait until all relevant depth messages have arrived and check for termination request
+-      // if (depthFrameSynchronizer_.waitForUpToDateDepthData(okvis::Time(depthDataEndTime)) == false) {
+-      //   return;
+-      // }
+-      OKVIS_ASSERT_TRUE_DBG(Exception,
+-                            depthDataEndTime < depthMeasurements_.back().timeStamp,
+-                            "Waiting for up to date depth data seems to have failed!");
+-
+       depthData = getDepthMeasurements(depthDataBeginTime, depthDataEndTime);
+-      prepareToAddStateTimer.stop();
+-
+-      // if depth_data is empty, either end_time > begin_time or
+-      // no measurements in timeframe, should not happen, as we waited for measurements
+-      if (depthData.size() == 0) {
+-        LOG(WARNING) << "NO DEPTH DATA!!!";
+-        continue;
+-      }
+     }
+ 
+     // End @sharmin
+@@ -816,7 +766,8 @@ void ThreadedKFVio::matchingLoop() {
+       okvis::Time t0Matching = okvis::Time::now();
+       bool asKeyframe = false;
+       // @Sharmin
+-      if (estimator_.addStates(frame, imuData, asKeyframe, sonarData, depthData, firstDepth_)) {
++      if (estimator_.addStates(frame, imuData, asKeyframe, sonarData, depthData,
++                               depthData.empty() ? 0.0 : firstDepth_)) {
+         lastAddedStateTimestamp_ = frame->timestamp();
+         addStateTimer.stop();
+       } else {
+@@ -1062,33 +1013,18 @@ okvis::ImuMeasurementDeque ThreadedKFVio::getImuMeasurments(okvis::Time& imuData
+ }
+ 
+ // @Sharmin
+-// Get the depth measurement in-between/nearest to start and end. Depth sensor has a slowed rate, 1 Hz.
++// Use only measurements belonging to this state interval, (begin, end].
+ okvis::DepthMeasurementDeque ThreadedKFVio::getDepthMeasurements(okvis::Time& beginTime, okvis::Time& endTime) {
+-  // sanity checks:
+-  // if end time is smaller than begin time, return empty queue.
+-  // if begin time is larger than newest sonar time, return empty queue.
+-  if (endTime < beginTime || beginTime > depthMeasurements_.back().timeStamp) return okvis::DepthMeasurementDeque();
+-
+   std::lock_guard<std::mutex> lock(depthMeasurements_mutex_);
+-  // get iterator to depth data before previous frame
+-  okvis::DepthMeasurementDeque::iterator first_depth_package = depthMeasurements_.begin();
+-  okvis::DepthMeasurementDeque::iterator last_depth_package = depthMeasurements_.end();
+-
+-  // TODO(sharmin) go backwards through queue. Is probably faster.
+-  // TODO(Sharmin) check it
+-  for (auto iter = depthMeasurements_.begin(); iter != depthMeasurements_.end(); ++iter) {
+-    // move depth_package iterator back until iter->timeStamp is higher than requested begintime
+-    if (iter->timeStamp <= beginTime) first_depth_package = iter;
+-
+-    if (iter->timeStamp >= endTime) {
+-      last_depth_package = iter;
+-      ++last_depth_package;
+-      break;
+-    }
++  if (!(beginTime < endTime)) {
++    return {};
+   }
+-
+-  // create copy of depth buffer
+-  return okvis::DepthMeasurementDeque(first_depth_package, last_depth_package);
++  const auto compare = [](const okvis::Time& time, const okvis::DepthMeasurement& measurement) {
++    return time < measurement.timeStamp;
++  };
++  const auto first = std::upper_bound(depthMeasurements_.begin(), depthMeasurements_.end(), beginTime, compare);
++  const auto last = std::upper_bound(first, depthMeasurements_.end(), endTime, compare);
++  return okvis::DepthMeasurementDeque(first, last);
+ }
+ 
+ // @Sharmin
+diff --git a/okvis_ros/src/Subscriber.cpp b/okvis_ros/src/Subscriber.cpp
+index 8694723..f5199e9 100644
+--- a/okvis_ros/src/Subscriber.cpp
++++ b/okvis_ros/src/Subscriber.cpp
+@@ -41,6 +41,7 @@
+ #include <glog/logging.h>
+ 
+ #include <functional>
++#include <iomanip>
+ #include <memory>
+ #include <okvis/SynchronizedCompressedImageSubscriber.hpp>
+ #include <okvis/Subscriber.hpp>
+@@ -139,11 +140,27 @@ Subscriber::Subscriber(std::shared_ptr<rclcpp::Node> node,
+   // if (vioParameters_.sensorList.isSonarUsed) {
+   //   subSonarRange_ = nh_->subscribe("/imagenex831l/range", 1000, &Subscriber::sonarCallback, this);
+   // }
+-  // Sharmin
+-  // if (vioParameters_.sensorList.isDepthUsed){
+-  // subDepth_ = nh_->subscribe("/bar30/depth", 1000, &Subscriber::depthCallback, this);
+-  // subDepth_ = nh_->subscribe("/aqua/state", 1000, &Subscriber::depthCallback, this); // Aqua depth topic
+-  // }
++  if (vioParameters_.sensorList.isDepthUsed) {
++    std::string model, frame;
++    double density = 0.0, gravity = 0.0;
++    if (!node_->get_parameter("depth_pressure_model", model) || model != "stonefish_gauge" ||
++        !node_->get_parameter("depth_pressure_frame", frame) ||
++        !node_->get_parameter("depth_water_density_kg_m3", density) ||
++        !node_->get_parameter("depth_gravity_m_s2", gravity)) {
++      throw std::invalid_argument(
++          "isDepthUsed requires depth_pressure_model=stonefish_gauge, depth_pressure_frame, "
++          "depth_water_density_kg_m3 and depth_gravity_m_s2");
++    }
++    const auto topic = node_->get_parameter_or<std::string>("depth_pressure_topic", "/bluerov2/pressure");
++    pressureDepth_.emplace(density, gravity, frame);
++    depthTraceRemaining_ = node_->get_parameter_or<bool>("depth_pressure_trace", false) ? 8 : 0;
++    // The default callback group serializes this stream and its timestamp watermark.
++    subPressure_ = node_->create_subscription<sensor_msgs::msg::FluidPressure>(
++        topic, rclcpp::SensorDataQoS(),
++        std::bind(&Subscriber::pressureCallback, this, std::placeholders::_1));
++    RCLCPP_INFO_STREAM(node_->get_logger(), "[SVIN_DEPTH_CONFIG] model=" << model << " topic=" << topic
++        << " frame=" << frame << " rho_kg_m3=" << density << " gravity_m_s2=" << gravity);
++  }
+ 
+   // Sharmin
+   // if (vioParameters_.relocParameters.isRelocalization) {
+@@ -318,26 +335,25 @@ void Subscriber::relocCallback(const sensor_msgs::msg::PointCloud::SharedPtr rel
+   // vioInterface_->addRelocMeasurement(
+   //     okvis::Time(relo_msg->header.stamp.sec, relo_msg->header.stamp.nanosec), matched_ids, pose_W.r(), pose_W.q());
+ }
+-// @Sharmin
+-// /*
+-// // Aqua depth topic subscription
+-// void Subscriber::depthCallback(const aquacore::StateMsg::ConstPtr& msg)
+-// {
+-//         vioInterface_->addDepthMeasurement(
+-//                                           okvis::Time(msg->header.stamp.sec, msg->header.stamp.nsec),
+-//                                           msg->Depth);
+-// }
+-// */
+-
+-// /*
+-// // stereo rig depth topic subscription
+-// void Subscriber::depthCallback(const depth_node_py::Depth::ConstPtr& msg)
+-// {
+-//         vioInterface_->addDepthMeasurement(
+-//                                           okvis::Time(msg->header.stamp.sec, msg->header.stamp.nsec),
+-//                                           msg->depth);
+-// }
+-// * /
++void Subscriber::pressureCallback(sensor_msgs::msg::FluidPressure::ConstSharedPtr msg) {
++  if (frozen_) return;
++  const auto& stamp = msg->header.stamp;
++  const auto depth = pressureDepth_->convert(msg->header.frame_id, stamp.sec, stamp.nanosec,
++                                             msg->fluid_pressure, msg->variance);
++  if (!depth) {
++    RCLCPP_WARN_ONCE(node_->get_logger(), "Rejected invalid or non-increasing Stonefish pressure sample");
++    return;
++  }
++  // The nonblocking return value describes queue size, not whether the
++  // optimizer used this measurement. The trace records an offer only.
++  vioInterface_->addDepthMeasurement(okvis::Time(stamp.sec, stamp.nanosec), *depth);
++  if (depthTraceRemaining_ > 0) {
++    --depthTraceRemaining_;
++    RCLCPP_INFO_STREAM(node_->get_logger(), "[SVIN_DEPTH_INPUT] stamp_sec=" << stamp.sec
++        << " stamp_nanosec=" << stamp.nanosec << std::setprecision(17)
++        << " pressure_pa=" << msg->fluid_pressure << " depth_m=" << *depth);
++  }
++}
+ 
+ // Watchdog tick: freeze when both IMU and camera inactive longer than threshold
+ void Subscriber::watchdogTick() {
+diff --git a/okvis_ros/include/okvis/PressureDepthAdapter.hpp b/okvis_ros/include/okvis/PressureDepthAdapter.hpp
+new file mode 100644
+index 0000000..eae0ab6
+--- /dev/null
++++ b/okvis_ros/include/okvis/PressureDepthAdapter.hpp
+@@ -0,0 +1,52 @@
++#pragma once
++
++#include <cmath>
++#include <cstdint>
++#include <optional>
++#include <stdexcept>
++#include <string>
++#include <string_view>
++#include <utility>
++
++namespace okvis {
++
++// The Stonefish hydrostatic model publishes gauge pressure, even though
++// sensor_msgs/FluidPressure normally specifies absolute pressure.
++class PressureDepthAdapter {
++ public:
++  PressureDepthAdapter(double density, double gravity, std::string frame)
++      : pascals_per_metre_(density * gravity), frame_(std::move(frame)) {
++    if (!positiveFinite(density) || !positiveFinite(gravity) ||
++        !positiveFinite(pascals_per_metre_) || frame_.empty()) {
++      throw std::invalid_argument("Stonefish depth requires a frame, positive finite density and gravity");
++    }
++  }
++
++  // Returns positive-down depth below the simulated water surface. This
++  // model only accepts submerged samples. Invalid measurements do not move
++  // the timestamp watermark, and a fresh adapter is used for each replay.
++  std::optional<double> convert(std::string_view frame, std::int32_t sec, std::uint32_t nanosec,
++                                double pressure_pa, double variance) {
++    constexpr std::int64_t ns_per_sec = 1000000000;
++    if (frame != frame_ || sec < 0 || nanosec >= ns_per_sec ||
++        !positiveFinite(pressure_pa) || !std::isfinite(variance) || variance < 0.0) {
++      return std::nullopt;
++    }
++    const std::int64_t stamp = sec * ns_per_sec + nanosec;
++    const double depth = pressure_pa / pascals_per_metre_;
++    if (stamp <= last_stamp_ || !positiveFinite(depth)) {
++      return std::nullopt;
++    }
++    last_stamp_ = stamp;
++    return depth;
++  }
++
++ private:
++  static bool positiveFinite(double value) { return value > 0.0 && std::isfinite(value); }
++
++  double pascals_per_metre_;
++  std::string frame_;
++  std::int64_t last_stamp_ = 0;
++};
++
++}  // namespace okvis

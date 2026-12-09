@@ -1,0 +1,137 @@
+diff --git a/Library/include/graphics/OpenGLRealCamera.h b/Library/include/graphics/OpenGLRealCamera.h
+index b6e1be1..522ac22 100644
+--- a/Library/include/graphics/OpenGLRealCamera.h
++++ b/Library/include/graphics/OpenGLRealCamera.h
+@@ -28,6 +28,7 @@
+ #include <atomic>
+ #include <cstdint>
+ #include <string>
++#include <vector>
+ #include "graphics/OpenGLCamera.h"
+ 
+ namespace sf
+@@ -121,6 +122,7 @@ namespace sf
+         GLuint cameraFBO_;
+         GLuint cameraColorTex_[2];
+         GLuint cameraPBO_;
++        std::vector<GLubyte> cameraRGB_;
+         
+         glm::mat4 cameraTransform_;
+         glm::vec3 eye_;
+diff --git a/Library/src/graphics/OpenGLRealCamera.cpp b/Library/src/graphics/OpenGLRealCamera.cpp
+index 6b238ad..0ec2165 100644
+--- a/Library/src/graphics/OpenGLRealCamera.cpp
++++ b/Library/src/graphics/OpenGLRealCamera.cpp
+@@ -25,6 +25,10 @@
+ 
+ #include "graphics/OpenGLRealCamera.h"
+ 
++#include <cstddef>
++#include <cstdlib>
++#include <cstring>
++
+ #include "core/GraphicalSimulationApp.h"
+ #include "sensors/vision/ColorCamera.h"
+ #include "graphics/OpenGLState.h"
+@@ -35,6 +39,18 @@
+ namespace sf
+ {
+ 
++namespace
++{
++bool UseNativeCameraReadback()
++{
++    static const bool enabled = [] {
++        const char* mode = std::getenv("STAGE1_CAMERA_READBACK");
++        return mode != nullptr && std::strcmp(mode, "rgba") == 0;
++    }();
++    return enabled;
++}
++}
++
+ OpenGLRealCamera::OpenGLRealCamera(glm::vec3 eyePosition, glm::vec3 direction, glm::vec3 cameraUp,
+                                    GLint x, GLint y, GLint width, GLint height,
+                                    GLfloat horizontalFovDeg, glm::vec2 range, bool continuousUpdate) 
+@@ -88,16 +104,21 @@ void OpenGLRealCamera::SetCamera(ColorCamera* cam)
+     //Generate buffers
+     cameraColorTex_[0] = OpenGLContent::GenerateTexture(GL_TEXTURE_2D, glm::uvec3((GLuint)viewportWidth_, (GLuint)viewportHeight_, 0), 
+                                                        GL_RGB8, GL_RGB, GL_UNSIGNED_BYTE, NULL, sf::FilteringMode::NEAREST, false);
+-    cameraColorTex_[1] = OpenGLContent::GenerateTexture(GL_TEXTURE_2D, glm::uvec3((GLuint)viewportWidth_, (GLuint)viewportHeight_, 0), 
+-                                                       GL_RGB8, GL_RGB, GL_UNSIGNED_BYTE, NULL, sf::FilteringMode::NEAREST, false);
++    const bool useFourChannels = UseNativeCameraReadback();
++    cameraColorTex_[1] = OpenGLContent::GenerateTexture(GL_TEXTURE_2D, glm::uvec3((GLuint)viewportWidth_, (GLuint)viewportHeight_, 0),
++                                                       useFourChannels ? GL_RGBA8 : GL_RGB8, useFourChannels ? GL_RGBA : GL_RGB,
++                                                       GL_UNSIGNED_BYTE, NULL, sf::FilteringMode::NEAREST, false);
+     std::vector<FBOTexture> textures;
+     textures.push_back(FBOTexture(GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, cameraColorTex_[0]));
+     textures.push_back(FBOTexture(GL_COLOR_ATTACHMENT1, GL_TEXTURE_2D, cameraColorTex_[1]));
+     cameraFBO_ = OpenGLContent::GenerateFramebuffer(textures);
+     
++    const auto pixels = static_cast<std::size_t>(viewportWidth_) * viewportHeight_;
++    if(useFourChannels)
++        cameraRGB_.resize(pixels * 3);
+     glGenBuffers(1, &cameraPBO_);
+     glBindBuffer(GL_PIXEL_PACK_BUFFER, cameraPBO_);
+-    glBufferData(GL_PIXEL_PACK_BUFFER, viewportWidth_ * viewportHeight_ * 3, 0, GL_STREAM_READ);
++    glBufferData(GL_PIXEL_PACK_BUFFER, pixels * (useFourChannels ? 4 : 3), 0, GL_STREAM_READ);
+     glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+ }
+ 
+@@ -141,8 +162,24 @@ void OpenGLRealCamera::UpdateTransform()
+         GLubyte* src = (GLubyte*)glMapBuffer(GL_PIXEL_PACK_BUFFER, GL_READ_ONLY);
+         if(src)
+         {
+-            camera_->NewDataReady(src);
+-            glUnmapBuffer(GL_PIXEL_PACK_BUFFER); //Release pointer to the mapped buffer
++            if(!cameraRGB_.empty())
++            {
++                // Convert the four-channel readback without changing the public rgb8 image or pixel order.
++                auto* rgb = cameraRGB_.data();
++                for(std::size_t i = 0; i < cameraRGB_.size(); i += 3, src += 4)
++                {
++                    rgb[i] = src[0];
++                    rgb[i+1] = src[1];
++                    rgb[i+2] = src[2];
++                }
++                glUnmapBuffer(GL_PIXEL_PACK_BUFFER);
++                camera_->NewDataReady(rgb);
++            }
++            else
++            {
++                camera_->NewDataReady(src);
++                glUnmapBuffer(GL_PIXEL_PACK_BUFFER); //Release pointer to the mapped buffer
++            }
+         }
+         glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+         newData_ = false;
+@@ -173,12 +210,25 @@ void OpenGLRealCamera::DrawLDR(GLuint destinationFBO, bool updated)
+         shaders["flip"]->SetUniform("texSource", TEX_POSTPROCESS1);
+         static_cast<GraphicalSimulationApp*>(SimulationApp::GetApp())->GetGlPipeline()->GetContent()->DrawSAQ();
+         OpenGLState::UseProgram(0);
+-        OpenGLState::BindFramebuffer(0);
+ 
+-        OpenGLState::BindTexture(TEX_POSTPROCESS1, GL_TEXTURE_2D, cameraColorTex_[1]);
+-        glBindBuffer(GL_PIXEL_PACK_BUFFER, cameraPBO_);
+-        glGetTexImage(GL_TEXTURE_2D, 0, GL_RGB, GL_UNSIGNED_BYTE, NULL);
+-        glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
++        if(UseNativeCameraReadback())
++        {
++            // Read in the GPU-friendly four-channel layout, then publish packed RGB.
++            glReadBuffer(GL_COLOR_ATTACHMENT1);
++            glBindBuffer(GL_PIXEL_PACK_BUFFER, cameraPBO_);
++            glReadPixels(0, 0, viewportWidth_, viewportHeight_, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
++            glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
++            glReadBuffer(GL_COLOR_ATTACHMENT0);
++            OpenGLState::BindFramebuffer(0);
++        }
++        else
++        {
++            OpenGLState::BindFramebuffer(0);
++            OpenGLState::BindTexture(TEX_POSTPROCESS1, GL_TEXTURE_2D, cameraColorTex_[1]);
++            glBindBuffer(GL_PIXEL_PACK_BUFFER, cameraPBO_);
++            glGetTexImage(GL_TEXTURE_2D, 0, GL_RGB, GL_UNSIGNED_BYTE, NULL);
++            glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
++        }
+         OpenGLState::UnbindTexture(TEX_POSTPROCESS1);
+         newData_ = true;
+     }

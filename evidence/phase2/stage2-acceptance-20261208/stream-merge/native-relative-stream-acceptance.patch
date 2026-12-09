@@ -1,0 +1,521 @@
+--- a/okvis/okvis_ceres/include/okvis/Estimator.hpp
++++ b/okvis/okvis_ceres/include/okvis/Estimator.hpp
+@@ -60,6 +60,7 @@
+ #include <okvis/ceres/MarginalizationError.hpp>
+ #include <okvis/ceres/PoseParameterBlock.hpp>
+ #include <okvis/ceres/ReprojectionError.hpp>
++#include <okvis/ceres/RelativeReplayConfig.hpp>
+ // #include <okvis/ceres/SonarParameterBlock.hpp>  // @Sharmin
+ #include <okvis/ceres/SpeedAndBiasParameterBlock.hpp>
+ #include <okvis/kinematics/Transformation.hpp>
+@@ -114,6 +115,8 @@
+   int addImu(const okvis::ImuParameters& imuParameters);
+ 
+   int addSonar(const SonarParameters& sonarParameters);
++  std::function<void()> stage2RelativeHorizontal(const stage2_relative::Measurement& measurement,
++                                                 std::uint64_t frameNs, bool enabled);
+   /**
+    * @brief Remove all cameras from the configuration
+    */
+--- a/okvis/okvis_ceres/src/Estimator.cpp
++++ b/okvis/okvis_ceres/src/Estimator.cpp
+@@ -44,6 +44,9 @@
+ #include <cmath>
+ #include <cstdlib>
+ #include <iterator>
++#include <iomanip>
++#include <sstream>
++#include <okvis/ceres/RelativeHorizontalError.hpp>
+ #include <limits>
+ #include <string_view>
+ #include <okvis/Estimator.hpp>
+@@ -93,6 +96,82 @@
+   return true;
+ }
+ }  // namespace
++
++// Offline-only delayed two-anchor update. Caller holds estimator_mutex_ across insertion and solve.
++std::function<void()> Estimator::stage2RelativeHorizontal(
++    const stage2_relative::Measurement& m, std::uint64_t frameNs, bool enabled) {
++  auto reject = [&](const char* reason) -> std::function<void()> {
++    LOG(WARNING) << "[STAGE2_RELATIVE_XY_REJECT] reference_ns=" << m.referenceNs
++                 << " moving_ns=" << m.movingNs << " available_ns=" << m.availableNs
++                 << " frame_ns=" << frameNs << " reason=" << reason;
++    return {};
++  };
++  if (frameNs < m.availableNs) return reject("before_input_available");
++  using LivePose = std::pair<std::uint64_t,std::uint64_t>;  // source time, state id
++  std::vector<LivePose> active;
++  for (const auto& entry : statesMap_) {
++    const auto &state = entry.second;
++    const std::uint64_t stamp = state.timestamp.toNSec();
++    // Never fall back to long-spaced keyframes or a future state.
++    if (stamp <= frameNs && isInImuWindow(entry.first)) active.emplace_back(stamp,entry.first);
++  }
++  std::sort(active.begin(),active.end());
++  for (std::size_t i=1; i<active.size(); ++i)
++    if (active[i-1].first == active[i].first) return reject("ambiguous_duplicate_state_stamp");
++  using Bracket = std::array<LivePose,2>;
++  auto findBracket = [&](std::uint64_t stamp, Bracket& out) {
++    auto hi = std::lower_bound(active.begin(),active.end(), LivePose(stamp,0));
++    if (hi == active.end()) return false;
++    if (hi == active.begin()) {
++      if (hi->first != stamp || std::next(hi) == active.end()) return false;
++      ++hi;  // exact earliest state uses alpha=0; no extrapolation is performed
++    }
++    const auto lo = std::prev(hi);
++    if (hi->first <= lo->first || hi->first-lo->first > stage2_relative::maximumBracketNs) return false;
++    out = {*lo,*hi};
++    return true;
++  };
++  Bracket r{}, s{};
++  if (!findBracket(m.referenceNs,r) || !findBracket(m.movingNs,s)) return reject("missing_live_bounded_bracket");
++  if (r.back().first >= s.front().first) return reject("overlapping_pose_blocks_not_supported");
++  const double u = double(m.referenceNs-r.front().first)/double(r.back().first-r.front().first);
++  const double v = double(m.movingNs-s.front().first)/double(s.back().first-s.front().first);
++  std::vector<std::shared_ptr<ceres::ParameterBlock>> blocks(4);
++  const std::array<LivePose,4> poses{r[0],r[1],s[0],s[1]};
++  for (std::size_t i=0; i<poses.size(); ++i)
++    if (!getGlobalStateParameterBlockPtr(poses[i].second, GlobalStates::T_WS, blocks[i]))
++      return reject("pose_missing_before_add");
++  auto error = std::make_shared<ceres::RelativeHorizontalError>(u,v,m.x,m.y,1.0/stage2_relative::sigmaMeters);
++  auto residual = [blocks,error](double* value) {
++    std::array<const double*,4> args{};
++    for (std::size_t i=0; i<args.size(); ++i) args[i]=blocks[i]->parameters();
++    return error->Evaluate(args.data(),value,nullptr);
++  };
++  double before[2];
++  if (!residual(before)) return reject("invalid_reference_heading_or_pose");
++  if (enabled && !mapPtr_->addResidualBlock(error,huberLossFunctionPtr_.get(),blocks))
++    return reject("add_residual_failed");
++  std::ostringstream detail;
++  detail << std::setprecision(17)
++         << " reference_ns=" << m.referenceNs << " moving_ns=" << m.movingNs
++         << " available_ns=" << m.availableNs << " frame_ns=" << frameNs
++         << " ref_lo_ns=" << r[0].first << " ref_hi_ns=" << r[1].first
++         << " moving_lo_ns=" << s[0].first << " moving_hi_ns=" << s[1].first
++         << " source_first_ns=" << m.supportFirstNs << " source_last_ns=" << m.supportLastNs
++         << " dx_m=" << m.x << " dy_m=" << m.y << " sigma_m=" << stage2_relative::sigmaMeters;
++  if (enabled) LOG(INFO) << "[STAGE2_RELATIVE_XY_FACTOR]" << detail.str();
++  return [residual, details=detail.str(), enabled, m]() {
++    double after[2];
++    if (!residual(after)) {
++      LOG(WARNING) << "[STAGE2_RELATIVE_XY_POST_INVALID]" << details;
++      return;
++    }
++    LOG(INFO) << (enabled ? "[STAGE2_RELATIVE_XY_POST]" : "[STAGE2_RELATIVE_XY_PROBE]") << details
++              << std::setprecision(17)
++              << " predicted_x_m=" << m.x+after[0]*stage2_relative::sigmaMeters
++              << " predicted_y_m=" << m.y+after[1]*stage2_relative::sigmaMeters;
++  };
++}
+ 
+ // Constructor if a ceres map is already available.
+ Estimator::Estimator(std::shared_ptr<okvis::ceres::Map> mapPtr)
+--- a/okvis/okvis_multisensor_processing/include/okvis/ThreadedKFVio.hpp
++++ b/okvis/okvis_multisensor_processing/include/okvis/ThreadedKFVio.hpp
+@@ -51,6 +51,7 @@
+ #include <okvis/MultiFrame.hpp>
+ #include <okvis/Parameters.hpp>
+ #include <okvis/VioVisualizer.hpp>
++#include <okvis/ceres/RelativeStreamIngress.hpp>
+ #include <okvis/assert_macros.hpp>
+ #include <okvis/cameras/NCameraSystem.hpp>
+ #include <okvis/threadsafe/ThreadsafeQueue.hpp>
+@@ -107,6 +108,12 @@
+   using Stage2Quality = std::function<void(const okvis::Time&, const okvis::kinematics::Transformation&,
+       const Stage2PoseCov&, const Stage2SpeedCov&, bool, double)>;
+   void setStage2QualityCallback(const Stage2Quality& callback) { stage2Quality_ = callback; }
++
++  const char* addStage2RelativeStream(const std::string& line, std::uint64_t receiptNs,
++                                     stage2_relative::Measurement& parsed) {
++    return stage2RelativeStream_.push(line, receiptNs, parsed);
++  }
++
+   EIGEN_MAKE_ALIGNED_OPERATOR_NEW
+   OKVIS_DEFINE_EXCEPTION(Exception, std::runtime_error)
+ 
+@@ -451,6 +458,7 @@
+   std::mutex imuMeasurements_mutex_;       ///< Lock when accessing imuMeasurements_
+   std::mutex positionMeasurements_mutex_;  ///< Lock when accessing imuMeasurements_
+   std::mutex frameSynchronizer_mutex_;     ///< Lock when accessing the frameSynchronizer_.
++  stage2_relative::StreamIngress stage2RelativeStream_;
+   std::mutex estimator_mutex_;             ///< Lock when accessing the estimator_.
+   ///< Condition variable to signalise that optimization is done.
+   std::condition_variable optimizationNotification_;
+--- a/okvis/okvis_multisensor_processing/src/ThreadedKFVio.cpp
++++ b/okvis/okvis_multisensor_processing/src/ThreadedKFVio.cpp
+@@ -1136,6 +1136,8 @@
+ 
+ // Loop that performs the optimization and marginalisation.
+ void ThreadedKFVio::optimizationLoop() {
++  const stage2_relative::Replay relativeReplay;
++  std::size_t nextRelativeMeasurement = 0;
+   TimerSwitchable optimizationTimer("3.1 optimization", true);
+   TimerSwitchable marginalizationTimer("3.2 marginalization", true);
+   TimerSwitchable afterOptimizationTimer("3.3 afterOptimization", true);
+@@ -1150,7 +1152,29 @@
+       std::lock_guard<std::mutex> l(estimator_mutex_);
+       optimizationTimer.start();
+       // if(frontend_.isInitialized()){
++      std::vector<std::function<void()>> relativePost;
++      const std::uint64_t currentSourceNs = frame_pairs->timestamp().toNSec();
++      while (nextRelativeMeasurement < relativeReplay.measurements.size() &&
++             relativeReplay.measurements[nextRelativeMeasurement].availableNs <= currentSourceNs) {
++        const auto& measurement = relativeReplay.measurements[nextRelativeMeasurement++];
++        auto post = estimator_.stage2RelativeHorizontal(measurement,currentSourceNs,relativeReplay.enabled);
++        if (post) relativePost.push_back(std::move(post));
++      }
++      if (relativeReplay.streaming) {
++        for (const auto& pending : stage2RelativeStream_.drainReady(currentSourceNs)) {
++          const auto& m = pending.measurement;
++          const bool stale = pending.expiredAt(currentSourceNs);
++          LOG(INFO) << "[STAGE2_RELATIVE_XY_STREAM_DRAIN] status=" << (stale ? "stale_in_queue" : "ready")
++                    << " received_ns=" << pending.receivedNs << " ready_ns=" << pending.readyNs()
++                    << " reference_ns=" << m.referenceNs << " moving_ns=" << m.movingNs
++                    << " available_ns=" << m.availableNs << " frame_ns=" << currentSourceNs;
++          if (stale) continue;
++          auto post = estimator_.stage2RelativeHorizontal(m,currentSourceNs,relativeReplay.enabled);
++          if (post) relativePost.push_back(std::move(post));
++        }
++      }
+       estimator_.optimize(parameters_.optimization.max_iterations, 2, false);
++      for (const auto& post : relativePost) post();
+       //}
+       /*if (estimator_.numFrames() > 0 && !frontend_.isInitialized()){
+         // undo translation
+--- a/src/okvis_node.cpp
++++ b/src/okvis_node.cpp
+@@ -51,6 +51,7 @@
+ #include <rclcpp/rclcpp.hpp>
+ #include <sensor_msgs/msg/imu.hpp>
+ #include <std_srvs/srv/trigger.hpp>
++#include <std_msgs/msg/string.hpp>
+ #include <string>
+ #include <iomanip>
+ #include <sstream>
+@@ -87,7 +88,39 @@
+   okvis::VioParameters parameters;
+   vio_parameters_reader.getParameters(parameters);
+ 
++  bool stage2RelativeStreaming = false;
++  try {
++    stage2RelativeStreaming = okvis::stage2_relative::streamRequested();
++    if (stage2RelativeStreaming) {
++      const okvis::stage2_relative::Replay inputConfig;
++      bool useSimTime = false;
++      if (!node->get_parameter("use_sim_time", useSimTime) || !useSimTime) {
++        LOG(ERROR) << "Stage 2 relative stream requires the replay source clock (use_sim_time)";
++        return 1;
++      }
++    }
++  } catch (const std::runtime_error& error) {
++    LOG(ERROR) << error.what();
++    return 1;
++  }
++
+   okvis::ThreadedKFVio okvis_estimator(parameters);
++  rclcpp::Subscription<std_msgs::msg::String>::SharedPtr stage2RelativeSub;
++  if (stage2RelativeStreaming) {
++    stage2RelativeSub = node->create_subscription<std_msgs::msg::String>(
++        "/stage2_acoustic/relative_xy", rclcpp::QoS(32).reliable().durability_volatile(),
++        [&okvis_estimator, clock = node->get_clock()](std_msgs::msg::String::ConstSharedPtr msg) {
++          const auto now = clock->ros_time_is_active() ? clock->now().nanoseconds() : 0;
++          const auto receipt = now > 0 ? static_cast<std::uint64_t>(now) : std::uint64_t(0);
++          okvis::stage2_relative::Measurement parsed{};
++          const char* status = okvis_estimator.addStage2RelativeStream(msg->data, receipt, parsed);
++          LOG(INFO) << "[STAGE2_RELATIVE_XY_STREAM_RX] status=" << status
++                    << " received_ns=" << receipt << " reference_ns=" << parsed.referenceNs
++                    << " moving_ns=" << parsed.movingNs << " available_ns=" << parsed.availableNs
++                    << " source_first_ns=" << parsed.supportFirstNs << " source_last_ns=" << parsed.supportLastNs;
++        });
++    LOG(INFO) << "[STAGE2_RELATIVE_XY_STREAM_SUB] topic=/stage2_acoustic/relative_xy qos=reliable_volatile_32";
++  }
+ 
+   // Like okvis_node_synchronous to setup files to be written
+   // publisher.setCsvFile("okvis_estimator_output.csv");
+--- /dev/null
++++ b/okvis/okvis_ceres/include/okvis/ceres/RelativeHorizontalError.hpp
+@@ -0,0 +1,124 @@
++#pragma once
++
++#include <algorithm>
++#include <array>
++#include <cmath>
++#include <stdexcept>
++
++#include <ceres/autodiff_cost_function.h>
++#include <okvis/ceres/ErrorInterface.hpp>
++#include <okvis/ceres/PoseManifold.hpp>
++
++namespace okvis {
++namespace ceres {
++
++// Connects four distinct, time-bracketing T_WB pose blocks in this order:
++// reference lower/upper, then moving lower/upper. The two observations are
++// forward and right translation of the IMU/body origin, in the leveled
++// reference body. OKVIS world Z is up, and body and IMU origins coincide.
++// No attitude or vertical measurement is added. The reference orientation
++// is used only to express the predicted translation in observed axes.
++class RelativeHorizontalError final : public ::ceres::SizedCostFunction<2, 7, 7, 7, 7>,
++                                      public ErrorInterface {
++ public:
++  RelativeHorizontalError(double u, double v, double x, double y, double inv_sigma)
++      : autodiff_(new Prediction{u, v, x, y, inv_sigma}) {
++    if (!(u >= 0.0 && u <= 1.0 && v >= 0.0 && v <= 1.0) || !std::isfinite(x) ||
++        !std::isfinite(y) || !std::isfinite(inv_sigma) || !(inv_sigma > 0.0)) {
++      throw std::invalid_argument("invalid relative horizontal measurement, interpolation or weight");
++    }
++  }
++
++  bool Evaluate(double const* const* parameters, double* residuals, double** jacobians) const override {
++    return EvaluateWithMinimalJacobians(parameters, residuals, jacobians, nullptr);
++  }
++
++  bool EvaluateWithMinimalJacobians(double const* const* parameters, double* residuals,
++                                    double** jacobians, double** minimal) const override {
++    const auto fail = [&] {
++      // Upstream marginalization currently ignores Evaluate's boolean. Leave
++      // no uninitialized contribution if a stored linearization is degenerate.
++      std::fill_n(residuals, 2, 0.0);
++      for (size_t i = 0; i < 4; ++i) {
++        if (jacobians && jacobians[i]) std::fill_n(jacobians[i], 14, 0.0);
++        if (minimal && minimal[i]) std::fill_n(minimal[i], 12, 0.0);
++      }
++      return false;
++    };
++    for (size_t i = 0; i < 4; ++i) {
++      for (size_t j = 0; j < 7; ++j) {
++        if (!std::isfinite(parameters[i][j])) return fail();
++      }
++    }
++    if (minimal == nullptr) {
++      return autodiff_.Evaluate(parameters, residuals, jacobians) || fail();
++    }
++
++    using Ambient = Eigen::Matrix<double, 2, 7, Eigen::RowMajor>;
++    using Tangent = Eigen::Matrix<double, 2, 6, Eigen::RowMajor>;
++    std::array<Ambient, 4> storage;
++    std::array<double*, 4> ambient{};
++    for (size_t i = 0; i < 4; ++i) {
++      ambient[i] = jacobians && jacobians[i] ? jacobians[i] : minimal[i] ? storage[i].data() : nullptr;
++    }
++    if (!autodiff_.Evaluate(parameters, residuals, ambient.data())) return fail();
++    for (size_t i = 0; i < 4; ++i) {
++      if (!minimal[i]) continue;
++      Eigen::Matrix<double, 7, 6, Eigen::RowMajor> plus;
++      if (!PoseManifold::plusJacobian(parameters[i], plus.data())) return fail();
++      Eigen::Map<Tangent> jacobian(minimal[i]);
++      jacobian.noalias() = Eigen::Map<const Ambient>(ambient[i]) * plus;
++    }
++    return true;
++  }
++
++  size_t residualDim() const override { return 2; }
++  size_t parameterBlocks() const override { return 4; }
++  size_t parameterBlockDim(size_t i) const override { return parameter_block_sizes().at(i); }
++  std::string typeInfo() const override { return "RelativeHorizontalError"; }
++
++ private:
++  struct Prediction {
++    double u, v, x, y, inv_sigma;
++
++    template <typename T>
++    bool operator()(const T* a, const T* b, const T* c, const T* d, T* residual) const {
++      using std::sqrt;
++      // OKVIS pose storage is [p_x,p_y,p_z,q_x,q_y,q_z,q_w]. Interpolate
++      // only the reference rotation, using shortest-arc normalized lerp.
++      T dot = T(0);
++      T norm_a = T(0), norm_b = T(0);
++      for (size_t i = 3; i < 7; ++i) {
++        dot += a[i] * b[i];
++        norm_a += a[i] * a[i];
++        norm_b += b[i] * b[i];
++      }
++      if (!(norm_a > T(1e-12) && norm_b > T(1e-12))) return false;
++      if (u > 0.0 && u < 1.0 && !(dot * dot > T(1e-12) * norm_a * norm_b)) return false;
++      const T sign = dot < T(0) ? T(-1) : T(1);
++      T q[4];
++      T norm = T(0);
++      for (size_t i = 0; i < 4; ++i) {
++        q[i] = T(1.0 - u) * a[i + 3] / sqrt(norm_a) + sign * T(u) * b[i + 3] / sqrt(norm_b);
++        norm += q[i] * q[i];
++      }
++      // The horizontal projection of R_WB * body_forward (x axis).
++      const T f_x = T(1) - T(2) * (q[1] * q[1] + q[2] * q[2]) / norm;
++      const T f_y = T(2) * (q[0] * q[1] + q[3] * q[2]) / norm;
++      const T horizontal_norm_sq = f_x * f_x + f_y * f_y;
++      if (!(horizontal_norm_sq > T(1e-12))) return false;
++      const T normalizer = T(inv_sigma) / sqrt(horizontal_norm_sq);
++
++      const T dx = T(1.0 - v) * c[0] + T(v) * d[0] - T(1.0 - u) * a[0] - T(u) * b[0];
++      const T dy = T(1.0 - v) * c[1] + T(v) * d[1] - T(1.0 - u) * a[1] - T(u) * b[1];
++      residual[0] = normalizer * (f_x * dx + f_y * dy) - T(inv_sigma * x);
++      residual[1] = normalizer * (f_y * dx - f_x * dy) - T(inv_sigma * y);
++      return true;
++    }
++  };
++
++  ::ceres::AutoDiffCostFunction<Prediction, 2, 7, 7, 7, 7> autodiff_;
++};
++
++}  // namespace ceres
++}  // namespace okvis
+--- /dev/null
++++ b/okvis/okvis_ceres/include/okvis/ceres/RelativeReplayConfig.hpp
+@@ -0,0 +1,83 @@
++#pragma once
++
++#include <charconv>
++#include <cmath>
++#include <cstdint>
++#include <cstdlib>
++#include <fstream>
++#include <sstream>
++#include <stdexcept>
++#include <string>
++#include <vector>
++
++namespace okvis { namespace stage2_relative {
++
++// Experimental resolution-scale weight, not a calibrated field covariance.
++constexpr double sigmaMeters = 0.08;
++constexpr std::uint64_t maximumBracketNs = 250000000;
++constexpr std::uint64_t maximumTimeNs = std::uint64_t(1) << 62;
++
++struct Measurement {
++  std::uint64_t referenceNs, movingNs, availableNs, supportFirstNs, supportLastNs;
++  double x, y;
++};
++
++inline bool parseMeasurement(const std::string& line, Measurement& m) {
++  std::istringstream fields(line);
++  std::string token;
++  for (auto* stamp : {&m.referenceNs, &m.movingNs, &m.availableNs, &m.supportFirstNs, &m.supportLastNs}) {
++    if (!(fields >> token)) return false;
++    const auto parsed = std::from_chars(token.data(), token.data()+token.size(), *stamp);
++    if (parsed.ec != std::errc{} || parsed.ptr != token.data()+token.size()) return false;
++  }
++  return (fields >> m.x >> m.y) && !(fields >> token)
++         && std::isfinite(m.x) && std::isfinite(m.y) && m.supportFirstNs
++         && m.supportFirstNs <= m.referenceNs && m.referenceNs < m.movingNs
++         && m.movingNs <= m.supportLastNs && m.supportLastNs <= m.availableNs
++         && m.availableNs <= maximumTimeNs;
++}
++
++inline bool streamRequested() {
++  const char* stream = std::getenv("STAGE2_RELATIVE_XY_STREAM");
++  if (!stream || !*stream) return false;
++  if (std::string(stream) != "1") throw std::runtime_error("invalid STAGE2_RELATIVE_XY_STREAM");
++  return true;
++}
++
++class Replay {
++ public:
++  Replay() {
++    const char* mode = std::getenv("STAGE2_RELATIVE_XY_MODE");
++    const char* path = std::getenv("STAGE2_RELATIVE_XY_MANIFEST");
++    streaming = streamRequested();
++    if (!mode || !*mode) {
++      if (streaming) throw std::runtime_error("missing STAGE2_RELATIVE_XY_MODE for stream");
++      return;
++    }
++    const std::string value(mode);
++    if (value != "on" && value != "off") throw std::runtime_error("invalid STAGE2_RELATIVE_XY_MODE");
++    enabled = value == "on";
++    if (streaming) {
++      if (path && *path) throw std::runtime_error("stream and relative manifest are mutually exclusive");
++      return;
++    }
++    if (!path || !*path) throw std::runtime_error("missing stage2 acoustic relative manifest");
++    std::ifstream input(path);
++    if (!input) throw std::runtime_error("cannot read stage2 acoustic relative manifest");
++    for (std::string line; std::getline(input,line); ) {
++      if (line.empty()) continue;
++      Measurement m{};
++      if (!parseMeasurement(line, m) || measurements.size() >= 32
++          || (!measurements.empty() && (m.supportFirstNs <= measurements.back().supportLastNs
++                                        || m.availableNs <= measurements.back().availableNs))) {
++        throw std::runtime_error("invalid, duplicate, or shared-support stage2 relative measurement");
++      }
++      measurements.push_back(m);
++    }
++    if (!input.eof() || measurements.empty()) throw std::runtime_error("empty or unreadable stage2 relative manifest");
++  }
++
++  bool enabled = false, streaming = false;
++  std::vector<Measurement> measurements;
++};
++}}  // namespace okvis::stage2_relative
+--- /dev/null
++++ b/okvis/okvis_ceres/include/okvis/ceres/RelativeStreamIngress.hpp
+@@ -0,0 +1,69 @@
++#pragma once
++
++#include "RelativeReplayConfig.hpp"
++
++#include <algorithm>
++#include <deque>
++#include <mutex>
++#include <string>
++#include <vector>
++
++namespace okvis { namespace stage2_relative {
++
++// Diagnostic stream only. Compare source nanoseconds, never process wall time.
++constexpr std::uint64_t streamMaxTransportNs = 1000000000;
++constexpr std::size_t streamCapacity = 32;
++
++struct StreamPending {
++  Measurement measurement;
++  std::uint64_t receivedNs;
++
++  std::uint64_t readyNs() const { return std::max(receivedNs, measurement.availableNs); }
++  bool expiredAt(std::uint64_t frameNs) const {
++    return frameNs >= readyNs() && frameNs - readyNs() > streamMaxTransportNs;
++  }
++};
++
++// No calls into the estimator or ROS under this lock. Bounded copy-in/copy-out only.
++class StreamIngress {
++ public:
++  const char* push(const std::string& line, std::uint64_t receivedNs, Measurement& parsed) {
++    if (line.size() > 256 || line.find_first_not_of("0123456789+-.eE \t") != std::string::npos ||
++        !parseMeasurement(line, parsed))
++      return "malformed";
++    if (!receivedNs || receivedNs > maximumTimeNs) return "invalid_clock";
++    if (receivedNs >= parsed.availableNs && receivedNs - parsed.availableNs > streamMaxTransportNs)
++      return "stale_on_receipt";
++    if (parsed.availableNs > receivedNs && parsed.availableNs - receivedNs > maximumBracketNs)
++      return "clock_lead";
++
++    std::lock_guard<std::mutex> lock(mutex_);
++    if (receivedNs < lastReceivedNs_) return "clock_regressed";
++    if (parsed.referenceNs == lastAccepted_.referenceNs && parsed.movingNs == lastAccepted_.movingNs)
++      return "duplicate";
++    if (parsed.availableNs <= lastAccepted_.availableNs) return "out_of_order";
++    if (parsed.supportFirstNs <= lastAccepted_.supportLastNs) return "shared_support";
++    if (pending_.size() >= streamCapacity) return "queue_full";
++    pending_.push_back({parsed, receivedNs});
++    lastAccepted_ = parsed;
++    lastReceivedNs_ = receivedNs;
++    return "queued";
++  }
++
++  std::vector<StreamPending> drainReady(std::uint64_t frameNs) {
++    std::vector<StreamPending> ready;
++    std::lock_guard<std::mutex> lock(mutex_);
++    while (!pending_.empty() && pending_.front().readyNs() <= frameNs) {
++      ready.push_back(pending_.front());
++      pending_.pop_front();
++    }
++    return ready;
++  }
++
++ private:
++  std::mutex mutex_;
++  std::deque<StreamPending> pending_;
++  Measurement lastAccepted_{};
++  std::uint64_t lastReceivedNs_{0};
++};
++}}  // namespace okvis::stage2_relative

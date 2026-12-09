@@ -1,0 +1,530 @@
+--- a/core-source/Library/include/graphics/OpenGLPipeline.h
++++ b/core-source/Library/include/graphics/OpenGLPipeline.h
+@@ -94,7 +94,7 @@
+         bool IsDrawingQueueEmpty();
+ 
+         // Called by the drawing-queue producer with its snapshot still locked.
+-        void SealDrawingSnapshot();
++        void SealDrawingSnapshot(const SimulationManager& sim);
+         
+         //! A method to get mutex of the drawing queue for thread safeness.
+         SDL_mutex* GetDrawingQueueMutex();
+--- a/core-source/Library/include/graphics/OpenGLMSIS.h
++++ b/core-source/Library/include/graphics/OpenGLMSIS.h
+@@ -27,6 +27,7 @@
+ 
+ #include "graphics/OpenGLSonar.h"
+ #include <chrono>
++#include <cstdint>
+ #include <random>
+ 
+ namespace sf
+@@ -89,14 +90,23 @@
+          \param son a pointer to a sonar sensor
+          */
+         void SetSonar(MSIS* s);
++
++        // Supplied by the render scheduler for the scene actually rendered.
++        void SetCaptureStampNs(int64_t stampNs) { captureStampNs_ = stampNs; }
+         
+     private:
++        struct BeamCapture
++        {
++            GLint step = 0;
++            glm::vec2 range{};
++            int64_t sampleStampNs = -1;
++        };
++
+         struct Readback
+         {
+             GLuint buffer = 0;
+             GLsync fence = nullptr;
+-            GLint step = 0;
+-            glm::vec2 range{};
++            BeamCapture beam{};
+             std::chrono::steady_clock::time_point submitted{};
+             unsigned int profileSequence = 0;
+             long long profileRequestNs = 0;
+@@ -141,6 +151,8 @@
+ 
+         bool asyncReadback_ = false;
+         bool traceReadback_ = false;
++        int64_t captureStampNs_ = -1;
++        BeamCapture syncBeam_{};
+         std::array<Readback, 3> readbacks_{};
+         std::vector<uint8_t> readbackImage_;
+         unsigned int readbackFront_ = 0;
+--- a/core-source/Library/include/sensors/vision/MSIS.h
++++ b/core-source/Library/include/sensors/vision/MSIS.h
+@@ -26,6 +26,7 @@
+ #pragma once
+ 
+ #include <atomic>
++#include <cstdint>
+ 
+ #include <functional>
+ #include "sensors/vision/Camera.h"
+@@ -152,6 +153,7 @@
+         {
+             int step;
+             glm::vec2 range;
++            int64_t sampleStampNs = -1; // Offset simulation time, -1 when unavailable.
+         };
+         const BeamSample& GetBeamSample() const { return beamSample_; }
+         void PublishBeamSample(void* data, BeamSample sample);
+--- a/core-source/Library/src/core/SimulationManager.cpp
++++ b/core-source/Library/src/core/SimulationManager.cpp
+@@ -1182,7 +1182,7 @@
+     //Ocean currents
+     if(ocean_ != nullptr)
+         glPipeline->AddToDrawingQueue(ocean_->Render(actuators_));
+-    glPipeline->SealDrawingSnapshot();
++    glPipeline->SealDrawingSnapshot(*this);
+ }
+ 
+ std::pair<Entity*, int>  SimulationManager::PickEntity(Vector3 eye, Vector3 ray)
+--- a/core-source/Library/src/graphics/OpenGLPipeline.cpp
++++ b/core-source/Library/src/graphics/OpenGLPipeline.cpp
+@@ -27,6 +27,7 @@
+ 
+ #include <algorithm>
+ #include <chrono>
++#include <cmath>
+ #include <cstdlib>
+ #include <cstring>
+ #include "core/SimulationManager.h"
+@@ -55,6 +56,18 @@
+ namespace sf
+ {
+ 
++namespace
++{
++bool UseStage2SampleClock()
++{
++    static const bool enabled = [] {
++        const char* value = std::getenv("STAGE2_SAMPLE_CLOCK");
++        return value && std::strcmp(value, "1") == 0;
++    }();
++    return enabled;
++}
++}
++
+ OpenGLPipeline::OpenGLPipeline(RenderSettings s, HelperSettings h) : rSettings_(s), hSettings_(h)
+ {
+     drawingQueueMutex_ = SDL_CreateMutex();
+@@ -166,11 +179,19 @@
+     return drawingQueue_.empty();
+ }
+     
+-void OpenGLPipeline::SealDrawingSnapshot()
++void OpenGLPipeline::SealDrawingSnapshot(const SimulationManager& sim)
+ {
+     ++pendingSnapshotId_;
+-    pendingStampNs_ = std::chrono::duration_cast<std::chrono::nanoseconds>(
+-        std::chrono::system_clock::now().time_since_epoch()).count();
++    if(UseStage2SampleClock())
++    {
++        // The same offset simulation time used by Core scalar Sample.
++        const Scalar time = sim.GetSimulationTime(true);
++        pendingStampNs_ = std::isfinite(time) && time >= Scalar(0)
++                          ? std::llround(time * Scalar(1e9)) : -1;
++    }
++    else
++        pendingStampNs_ = std::chrono::duration_cast<std::chrono::nanoseconds>(
++            std::chrono::system_clock::now().time_since_epoch()).count();
+ }
+ 
+ void OpenGLPipeline::PerformDrawingQueueCopy(SimulationManager* sim)
+@@ -663,6 +684,11 @@
+             case ViewType::SONAR:
+             {
+                 OpenGLSonar* sonar = static_cast<OpenGLSonar*>(view);
++                if(UseStage2SampleClock() && drawingSnapshotId_ != 0)
++                {
++                    if(auto* msis = dynamic_cast<OpenGLMSIS*>(sonar))
++                        msis->SetCaptureStampNs(drawingStampNs_);
++                }
+                 //Draw objects and compute sonar data
+                 sonar->ComputeOutput(drawingQueueCopy_);
+                 //Draw sonar output
+--- a/core-source/Library/src/graphics/OpenGLMSIS.cpp
++++ b/core-source/Library/src/graphics/OpenGLMSIS.cpp
+@@ -328,7 +328,13 @@
+         void* src = glMapBuffer(GL_PIXEL_PACK_BUFFER, GL_READ_ONLY);
+         if(src)
+         {
+-            sonar_->NewDataReady(src, 1);
++            if(syncBeam_.sampleStampNs >= 0)
++            {
++                sonar_->PublishBeamSample(src, {syncBeam_.step, syncBeam_.range, syncBeam_.sampleStampNs});
++                sonar_->AdvanceRotationStep();
++            }
++            else
++                sonar_->NewDataReady(src, 1);
+             glUnmapBuffer(GL_PIXEL_PACK_BUFFER); //Release pointer to the mapped buffer
+         }
+         glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+@@ -514,14 +520,15 @@
+         readbackFront_ = (readbackFront_ + 1) % readbacks_.size();
+         --readbackCount_;
+         const long long callbackStartNs = profileStages_ ? ToNs(std::chrono::steady_clock::now()) : 0;
+-        sonar_->PublishBeamSample(readbackImage_.data(), {readback.step, readback.range});
++        sonar_->PublishBeamSample(readbackImage_.data(),
++            {readback.beam.step, readback.beam.range, readback.beam.sampleStampNs});
+         ++readbackPublished_;
+         if(profileStages_)
+         {
+             const long long callbackNs = ToNs(std::chrono::steady_clock::now()) - callbackStartNs;
+             std::fprintf(stderr,
+                 "STAGE1_MSIS_BEAM submit=%u beam_step=%d wall_ns=%lld steady_ns=%lld request_to_dispatch_ms=%.6f queue_to_dispatch_ms=%.6f submit_to_ready_ms=%.6f callback_ms=%.6f\n",
+-                readback.profileSequence, readback.step, readyWallNs, readyNs,
++                readback.profileSequence, readback.beam.step, readyWallNs, readyNs,
+                 (readback.profileDispatchNs - readback.profileRequestNs) / 1e6,
+                 (readback.profileDispatchNs - readback.profileAcceptedNs) / 1e6,
+                 (readyNs - ToNs(readback.submitted)) / 1e6, callbackNs / 1e6);
+@@ -756,8 +763,7 @@
+             if(readbackCount_ == readbacks_.size())
+                 cCritical("MSIS render scheduler attempted to overwrite a GPU readback");
+             auto& readback = readbacks_[(readbackFront_ + readbackCount_) % readbacks_.size()];
+-            readback.step = currentStep_;
+-            readback.range = range_;
++            readback.beam = {currentStep_, range_, captureStampNs_};
+             readback.submitted = std::chrono::steady_clock::now();
+             if(profileStages_)
+             {
+@@ -771,7 +777,7 @@
+                     activeStageQuery_->sequence = readback.profileSequence;
+                     activeStageQuery_->wallNs = ToNs(std::chrono::system_clock::now());
+                     activeStageQuery_->steadyNs = ToNs(readback.submitted);
+-                    activeStageQuery_->step = readback.step;
++                    activeStageQuery_->step = readback.beam.step;
+                 }
+             }
+             OpenGLState::BindTexture(TEX_POSTPROCESS1, GL_TEXTURE_2D, outputTex_[1]);
+@@ -794,6 +800,7 @@
+             UpdateBeamRotation();
+             return;
+         }
++        syncBeam_ = {currentStep_, range_, captureStampNs_};
+         OpenGLState::BindTexture(TEX_POSTPROCESS1, GL_TEXTURE_2D, outputTex_[1]);
+         glBindBuffer(GL_PIXEL_PACK_BUFFER, outputPBO_);
+         switch (outputFormat_)
+--- a/bridge-source/CMakeLists.txt
++++ b/bridge-source/CMakeLists.txt
+@@ -18,6 +18,7 @@
+ # find dependencies
+ find_package(ament_cmake REQUIRED)
+ find_package(rclcpp REQUIRED)
++find_package(rosgraph_msgs REQUIRED)
+ find_package(ament_index_cpp REQUIRED)
+ find_package(std_srvs REQUIRED)
+ find_package(geometry_msgs REQUIRED)
+@@ -69,6 +70,7 @@
+ target_link_libraries(stonefish_ros2_interface PRIVATE ${PCL_LIBRARIES})
+ ament_target_dependencies(stonefish_ros2_interface PUBLIC
+  rclcpp 
++ rosgraph_msgs
+  ament_index_cpp 
+  std_srvs
+  geometry_msgs
+@@ -85,6 +87,7 @@
+ ament_export_include_directories(include)
+ ament_export_dependencies(
+   rclcpp
++  rosgraph_msgs
+   ament_index_cpp
+   std_srvs
+   geometry_msgs
+--- a/bridge-source/package.xml
++++ b/bridge-source/package.xml
+@@ -12,6 +12,7 @@
+   <buildtool_depend>rosidl_default_generators</buildtool_depend>
+   
+   <depend>rclcpp</depend>
++  <depend>rosgraph_msgs</depend>
+   <depend>ament_index_cpp</depend>
+   <depend>std_srvs</depend>
+   <depend>geometry_msgs</depend>
+--- /dev/null
++++ b/bridge-source/include/stonefish_ros2/Stage2SampleClock.h
+@@ -0,0 +1,32 @@
++#pragma once
++
++#include <Stonefish/StonefishCommon.h>
++
++#include <cmath>
++#include <cstdint>
++#include <cstdlib>
++#include <limits>
++#include <string_view>
++
++namespace sf
++{
++inline bool Stage2SampleClockEnabled()
++{
++    static const bool enabled = [] {
++        const char* value = std::getenv("STAGE2_SAMPLE_CLOCK");
++        return value && std::string_view(value) == "1";
++    }();
++    return enabled;
++}
++
++inline int64_t Stage2TickNanoseconds(Scalar seconds)
++{
++    // Zero denotes an unstarted ROS clock. A negative value denotes no sample.
++    constexpr long double nsPerSecond = 1000000000.0L;
++    constexpr long double maxStamp = static_cast<long double>(std::numeric_limits<int32_t>::max())
++                                     * nsPerSecond + nsPerSecond - 1;
++    const auto rounded = std::round(static_cast<long double>(seconds) * nsPerSecond);
++    return std::isfinite(rounded) && rounded > 0 && rounded <= maxStamp
++        ? static_cast<int64_t>(rounded) : -1;
++}
++}
+--- a/bridge-source/include/stonefish_ros2/ROS2SimulationManager.h
++++ b/bridge-source/include/stonefish_ros2/ROS2SimulationManager.h
+@@ -32,6 +32,7 @@
+ #include <thread>
+ 
+ #include "rclcpp/rclcpp.hpp"
++#include "rosgraph_msgs/msg/clock.hpp"
+ #include "image_transport/image_transport.hpp"
+ #include "std_srvs/srv/trigger.hpp"
+ #include "std_srvs/srv/set_bool.hpp"
+@@ -211,6 +212,7 @@
+         std::mutex uniformVelocityMutex_;
+         std::unordered_map<Uniform*, Vector3> pendingUniformVelocities_;
+         rclcpp::Publisher<geometry_msgs::msg::Vector3>::SharedPtr appliedUniformVelocityPub_;
++        rclcpp::Publisher<rosgraph_msgs::msg::Clock>::SharedPtr sampleClockPub_;
+ 
+     protected:
+         std::string scenarioPath_;
+--- a/bridge-source/src/stonefish_ros2/ROS2Interface.cpp
++++ b/bridge-source/src/stonefish_ros2/ROS2Interface.cpp
+@@ -24,6 +24,7 @@
+ //
+ 
+ #include "stonefish_ros2/ROS2Interface.h"
++#include "stonefish_ros2/Stage2SampleClock.h"
+ 
+ #include "geometry_msgs/msg/accel_with_covariance_stamped.hpp"
+ #include "geometry_msgs/msg/twist_with_covariance_stamped.hpp"
+@@ -82,6 +83,25 @@
+ 
+ namespace sf
+ {
++namespace
++{
++bool StampScalarSample(builtin_interfaces::msg::Time& stamp, const sf::Sample& sample,
++                       rclcpp::Clock& clock)
++{
++    if(!Stage2SampleClockEnabled())
++    {
++        stamp = clock.now();
++        return true;
++    }
++
++    const auto tickNs = Stage2TickNanoseconds(sample.GetTimestamp());
++    if(tickNs <= 0)
++        return false;
++
++    stamp = rclcpp::Time(tickNs, RCL_ROS_TIME);
++    return true;
++}
++}
+ 
+ ROS2Interface::ROS2Interface(const std::shared_ptr<rclcpp::Node> nh) : nh_(nh)
+ {
+@@ -158,7 +178,8 @@
+                                         imu->GetSensorChannelDescription(8).stdDev);
+     //Variance is sigma^2!
+     sensor_msgs::msg::Imu msg;
+-    msg.header.stamp = nh_->get_clock()->now();    
++    if(!StampScalarSample(msg.header.stamp, s, *nh_->get_clock()))
++        return;
+     msg.header.frame_id = imu->GetName();
+     msg.orientation.x = quat.x();
+     msg.orientation.y = quat.y();
+@@ -186,7 +207,8 @@
+ {
+     Sample s = press->GetLastSample();
+     sensor_msgs::msg::FluidPressure msg;
+-    msg.header.stamp = nh_->get_clock()->now();
++    if(!StampScalarSample(msg.header.stamp, s, *nh_->get_clock()))
++        return;
+     msg.header.frame_id = press->GetName();
+     msg.fluid_pressure = s.GetValue(0);
+     msg.variance = press->GetSensorChannelDescription(0).stdDev;
+@@ -270,7 +292,8 @@
+ {
+     Sample s = odom->GetLastSample();
+     nav_msgs::msg::Odometry msg;
+-    msg.header.stamp = nh_->get_clock()->now();
++    if(!StampScalarSample(msg.header.stamp, s, *nh_->get_clock()))
++        return;
+     msg.header.frame_id = "world_ned";
+     msg.child_frame_id = odom->GetName();
+     msg.pose.pose.position.x = s.GetValue(0);
+@@ -1025,4 +1048,4 @@
+     return std::make_pair(img, disp);
+ }
+ 
+-}
+\ 文件末尾没有换行符
++}
+--- a/bridge-source/src/stonefish_ros2/ROS2SimulationManager.cpp
++++ b/bridge-source/src/stonefish_ros2/ROS2SimulationManager.cpp
+@@ -26,6 +26,7 @@
+ #include "stonefish_ros2/ROS2SimulationManager.h"
+ #include "stonefish_ros2/ROS2ScenarioParser.h"
+ #include "stonefish_ros2/ROS2Interface.h"
++#include "stonefish_ros2/Stage2SampleClock.h"
+ #include "stonefish_ros2/ROS2SensorPluginInterface.h"
+ #include "stonefish_ros2/ROS2ActuatorPluginInterface.h"
+ #include "stonefish_ros2/ROS2CommPluginInterface.h"
+@@ -92,6 +93,8 @@
+     it_ = std::make_shared<image_transport::ImageTransport>(nh_);
+     interface_ = std::make_shared<ROS2Interface>(nh_);
+     tf_ = std::make_unique<tf2_ros::TransformBroadcaster>(nh_);
++    if(Stage2SampleClockEnabled())
++        sampleClockPub_ = nh_->create_publisher<rosgraph_msgs::msg::Clock>("/clock", rclcpp::ClockQoS());
+     // Keep SDL/OpenGL and other ROS callbacks on their original executor.
+     thrusterCommandGroup_ = nh_->create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive, false);
+ }
+@@ -140,16 +143,29 @@
+ 
+ uint64_t ROS2SimulationManager::GetSimulationClock() const
+ {
+-    rclcpp::Time now = nh_->get_clock()->now(); // Using nh_->get_clock()->now() is WRONG beacause use_sim_time will not work!
++    if(Stage2SampleClockEnabled())
++    {
++        // Physics drives /clock. Waiting for that same clock here would stop
++        // the first physics step, and wall clock corrections must not move it.
++        const auto us = std::chrono::duration_cast<std::chrono::microseconds>(
++            std::chrono::steady_clock::now().time_since_epoch()).count();
++        return static_cast<uint64_t>(std::ceil(GetRealtimeFactor() * Scalar(us)));
++    }
++    rclcpp::Time now = nh_->get_clock()->now();
+     return now.nanoseconds()/1000;
+ }
+ 
+ void ROS2SimulationManager::SimulationClockSleep(uint64_t us)
+ {
+-    rclcpp::Duration duration(0, (uint32_t)us*1000);
+     auto context = nh_->get_node_base_interface()->get_context();
+     if (!rclcpp::ok(context))
+         return;
++    if(Stage2SampleClockEnabled())
++    {
++        SimulationManager::SimulationClockSleep(us);
++        return;
++    }
++    rclcpp::Duration duration(0, (uint32_t)us*1000);
+ 
+     // SIGINT/SIGTERM may invalidate the context between the check and sleep.
+     // The app joins physics in Shutdown; allow that normal stop to complete.
+@@ -282,6 +298,18 @@
+ {
+     (void)timeStep; // Suppress warning
+ 
++    if(sampleClockPub_ && rclcpp::ok(nh_->get_node_base_interface()->get_context()))
++    {
++        // Advance the public clock in the same epoch used by Sample, never by wall time.
++        const auto tickNs = Stage2TickNanoseconds(GetSimulationTime(true));
++        if(tickNs > 0)
++        {
++            rosgraph_msgs::msg::Clock msg;
++            msg.clock = rclcpp::Time(tickNs, RCL_ROS_TIME);
++            sampleClockPub_->publish(msg);
++        }
++    }
++
+     // Apply pending current snapshots before the next physics step without waiting for ROS.
+     decltype(pendingUniformVelocities_) updates;
+     {
+@@ -976,11 +1004,17 @@
+         for(auto* cam : pair.cameras)
+             stereoCameraPairs_.emplace(cam, &pair);
+         if(pair.cameras.size() != 2 || pair.cameras[0]->GetUpdateFrequency() <= 0 ||
+-           pair.cameras[0]->GetUpdateFrequency() != pair.cameras[1]->GetUpdateFrequency() ||
+-           nh_->get_clock()->ros_time_is_active())
++           pair.cameras[0]->GetUpdateFrequency() != pair.cameras[1]->GetUpdateFrequency())
+         {
+             RCLCPP_ERROR(nh_->get_logger(),
+-                         "Stereo group '%s' needs exactly two equal positive rates and ROS system time; suppressing this group",
++                         "Stereo group '%s' needs exactly two equal positive rates; suppressing this group",
++                         group.c_str());
++            continue;
++        }
++        if(!Stage2SampleClockEnabled() && nh_->get_clock()->ros_time_is_active())
++        {
++            RCLCPP_ERROR(nh_->get_logger(),
++                         "Stereo group '%s' needs system time unless the simulation sample clock is enabled; suppressing this group",
+                          group.c_str());
+             continue;
+         }
+@@ -995,7 +1029,7 @@
+ void ROS2SimulationManager::PublishColorCamera(const std::string& name, int64_t stampNs)
+ {
+     auto& [img, info] = cameraMsgPrototypes_.at(name);
+-    img->header.stamp = rclcpp::Time(stampNs);
++    img->header.stamp = rclcpp::Time(stampNs, Stage2SampleClockEnabled() ? RCL_ROS_TIME : RCL_SYSTEM_TIME);
+     info->header.stamp = img->header.stamp;
+     imgPubs_.at(name).publish(img);
+     std::static_pointer_cast<rclcpp::Publisher<sensor_msgs::msg::CameraInfo>>(pubs_.at(name + "/info"))->publish(*info);
+@@ -1007,9 +1041,12 @@
+     auto group = stereoCameraPairs_.find(cam);
+     if(group == stereoCameraPairs_.end())
+     {
+-        const auto stamp = nh_->get_clock()->now();
++        const bool sampleClock = Stage2SampleClockEnabled();
++        const auto stampNs = sampleClock ? cam->GetCaptureStampNs() : nh_->get_clock()->now().nanoseconds();
++        if(sampleClock && stampNs <= 0)
++            return;
+         memcpy(img->data.data(), cam->GetImageDataPointer(), img->step * img->height);
+-        PublishColorCamera(cam->GetName(), stamp.nanoseconds());
++        PublishColorCamera(cam->GetName(), stampNs);
+         return;
+     }
+ 
+@@ -1020,7 +1057,7 @@
+     const auto stamp = cam->GetCaptureStampNs();
+     if(!pair.active || !snapshot || stamp <= 0 || snapshot < pair.snapshot)
+         return;
+-    if(nh_->get_clock()->ros_time_is_active())
++    if(!Stage2SampleClockEnabled() && nh_->get_clock()->ros_time_is_active())
+     {
+         pair.ready = 3;
+         RCLCPP_ERROR_ONCE(nh_->get_logger(),
+@@ -1187,9 +1224,16 @@
+ 
+ void ROS2SimulationManager::MSISScanReady(MSIS* msis)
+ {
++    const auto& sample = msis->GetBeamSample();
++    const bool sampleClock = Stage2SampleClockEnabled();
++    if(sampleClock && sample.sampleStampNs <= 0)
++    {
++        RCLCPP_WARN_ONCE(nh_->get_logger(), "MSIS beam without a capture tick not published in sample-clock mode");
++        return;
++    }
+     //Fill in the data message
+     sensor_msgs::msg::Image::SharedPtr img = sonarMsgPrototypes_[msis->GetName()].first;
+-    img->header.stamp = nh_->get_clock()->now();
++    img->header.stamp = sampleClock ? rclcpp::Time(sample.sampleStampNs, RCL_ROS_TIME) : nh_->get_clock()->now();
+     memcpy(img->data.data(), msis->GetImageDataPointer(), img->step * img->height);
+ 
+     // The parser leaves the native preview prototype empty in external mode.
+@@ -1201,7 +1245,6 @@
+     }
+ 
+     //Fill in the laser scan message
+-    const auto& sample = msis->GetBeamSample();
+     Scalar currentAngle = (sample.step * msis->GetRotationStepAngle()) * M_PI / 180.0;
+     unsigned int currentBeamIndex = sample.step + static_cast<int>(img->width / 2);
+ 
+@@ -1596,4 +1639,4 @@
+     res->success = true;
+ }
+ 
+-}
+\ 文件末尾没有换行符
++}

@@ -1,0 +1,13 @@
+--- a/okvis/okvis_ceres/src/DepthError.cpp
++++ b/okvis/okvis_ceres/src/DepthError.cpp
+@@ -128,8 +128,8 @@
+ 
+       if (jacobiansMinimal != NULL) {
+         if (jacobiansMinimal[0] != NULL) {
+-          Eigen::Map<Eigen::Matrix<double, 1, 7, Eigen::RowMajor> > J0_minimal_mapped(jacobiansMinimal[0]);
+-          J0_minimal_mapped = J0_minimal;
++          Eigen::Map<Eigen::Matrix<double, 1, 6, Eigen::RowMajor> > J0_minimal_mapped(jacobiansMinimal[0]);
++          J0_minimal_mapped = J0_minimal.leftCols<6>();
+         }
+       }
+     }

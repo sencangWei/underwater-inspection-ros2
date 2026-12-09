@@ -1,0 +1,67 @@
+--- a/okvis/okvis_frontend/include/okvis/Stage2VisualConsensus.hpp
++++ b/okvis/okvis_frontend/include/okvis/Stage2VisualConsensus.hpp
+@@ -1,6 +1,7 @@
+ #pragma once
+ 
+ #include <algorithm>
++#include <cmath>
+ #include <cstddef>
+ #include <cstdint>
+ 
+@@ -8,6 +9,20 @@
+ constexpr std::size_t inheritedInlierFloor = 10;
+ inline bool acceptsModel(bool modelValid, std::size_t inliers) {
+   return modelValid && inliers >= inheritedInlierFloor;
++}
++
++// Exact per-draw probability for distinct candidates within one draw, with
++// nominal independent repeated draws. This is coverage of the observed support
++// under the sampler, not posterior pose correctness or a uniqueness test.
++inline double sampleCoverage(std::size_t candidates, std::size_t inliers,
++                             std::size_t sampleSize, std::size_t trials) {
++  if (!trials || !sampleSize || sampleSize > inliers || inliers > candidates)
++    return 0.0;
++  if (inliers == candidates) return 1.0;
++  double draw = 1.0;
++  for (std::size_t i = 0; i < sampleSize; ++i)
++    draw *= static_cast<double>(inliers - i) / static_cast<double>(candidates - i);
++  return -std::expm1(static_cast<double>(trials) * std::log1p(-draw));
+ }
+ 
+ // Under estimator lock there are no future observations in this graph.
+--- a/okvis/okvis_frontend/src/Frontend.cpp
++++ b/okvis/okvis_frontend/src/Frontend.cpp
+@@ -676,7 +676,19 @@
+   if (finalTemporalGate) {
+     namespace gate = stage2_visual_consensus;
+     const auto frameId = currentFrame->id();
+-    const bool accepted = gate::acceptsModel(modelValid, numInliers);
++    static const bool requireBudgetCoverage = [] {
++      const auto* value = std::getenv("STAGE2_VIO_RANSAC_BUDGET_GATE");
++      return value && std::string_view(value) == "1";
++    }();
++    const auto sampleSize = static_cast<std::size_t>(absposeproblem_ptr->getSampleSize());
++    const auto nominalTrials = static_cast<std::size_t>(ransac.max_iterations_);
++    // Native iterations_ counts evaluated hypotheses, not skipped draw attempts.
++    const auto evaluatedTrials = numCorrespondences >= 5
++        ? static_cast<std::size_t>(ransac.iterations_) : 0;
++    const double nominalCoverage = gate::sampleCoverage(numCorrespondences, numInliers, sampleSize, nominalTrials);
++    const double evaluatedCoverage = gate::sampleCoverage(numCorrespondences, numInliers, sampleSize, evaluatedTrials);
++    const bool accepted = gate::acceptsModel(modelValid, numInliers) &&
++        (!requireBudgetCoverage || nominalCoverage >= ransac.probability_);
+     std::set<std::pair<size_t, size_t>> acceptedKeypoints;
+     if (accepted) {
+       for (const auto k : ransac.inliers_)
+@@ -706,7 +718,11 @@
+     LOG(INFO) << "[STAGE2_TEMPORAL_VISUAL_GATE] frame_ns=" << currentFrame->timestamp().toNSec()
+               << " candidates=" << numCorrespondences << " inliers=" << numInliers
+               << " model_valid=" << modelValid << " accepted=" << accepted
+-              << " historical=" << historical << " removed=" << removed << " fresh_preserved=" << fresh;
++              << " historical=" << historical << " removed=" << removed << " fresh_preserved=" << fresh
++              << " budget_gate=" << requireBudgetCoverage << " draw_size=" << sampleSize
++              << " nominal_trials=" << nominalTrials << " evaluated_trials=" << evaluatedTrials
++              << " target_coverage=" << ransac.probability_ << " nominal_coverage=" << nominalCoverage
++              << " evaluated_coverage=" << evaluatedCoverage;
+     return numInliers;
+   }
+   if (numInliers >= static_cast<int>(stage2_visual_consensus::inheritedInlierFloor)) {

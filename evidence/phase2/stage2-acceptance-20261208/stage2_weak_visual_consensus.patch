@@ -1,0 +1,190 @@
+--- /dev/null
++++ b/okvis/okvis_frontend/include/okvis/Stage2VisualConsensus.hpp
+@@ -0,0 +1,20 @@
++#pragma once
++
++#include <algorithm>
++#include <cstddef>
++#include <cstdint>
++
++namespace okvis::stage2_visual_consensus {
++constexpr std::size_t inheritedInlierFloor = 10;
++inline bool acceptsModel(bool modelValid, std::size_t inliers) {
++  return modelValid && inliers >= inheritedInlierFloor;
++}
++
++// Under estimator lock there are no future observations in this graph.
++template <typename Observations>
++bool hasHistoricalObservation(const Observations& observations, std::uint64_t currentFrame) {
++  return std::any_of(observations.begin(), observations.end(), [currentFrame](const auto& entry) {
++    return entry.first.frameId != currentFrame;
++  });
++}
++} // namespace okvis::stage2_visual_consensus
+--- a/okvis/okvis_frontend/include/opengv/absolute_pose/FrameNoncentralAbsoluteAdapter.hpp
++++ b/okvis/okvis_frontend/include/opengv/absolute_pose/FrameNoncentralAbsoluteAdapter.hpp
+@@ -81,7 +81,8 @@
+    */
+   FrameNoncentralAbsoluteAdapter(const okvis::Estimator& estimator,
+                                  const okvis::cameras::NCameraSystem& nCameraSystem,
+-                                 std::shared_ptr<okvis::MultiFrame> frame);
++                                 std::shared_ptr<okvis::MultiFrame> frame,
++                                 bool temporalOnly = false);
+ 
+   virtual ~FrameNoncentralAbsoluteAdapter() {}
+ 
+--- a/okvis/okvis_frontend/src/FrameNoncentralAbsoluteAdapter.cpp
++++ b/okvis/okvis_frontend/src/FrameNoncentralAbsoluteAdapter.cpp
+@@ -43,6 +43,7 @@
+ 
+ // cameras and distortions
+ #include <memory>
++#include <okvis/Stage2VisualConsensus.hpp>
+ #include <okvis/cameras/EquidistantDistortion.hpp>
+ #include <okvis/cameras/PinholeCamera.hpp>
+ #include <okvis/cameras/RadialTangentialDistortion.hpp>
+@@ -51,7 +52,7 @@
+ opengv::absolute_pose::FrameNoncentralAbsoluteAdapter::FrameNoncentralAbsoluteAdapter(
+     const okvis::Estimator& estimator,
+     const okvis::cameras::NCameraSystem& nCameraSystem,
+-    std::shared_ptr<okvis::MultiFrame> frame) {
++    std::shared_ptr<okvis::MultiFrame> frame, bool temporalOnly) {
+   size_t numCameras = nCameraSystem.numCameras();
+ 
+   // find distortion type
+@@ -78,12 +79,17 @@
+       okvis::MapPoint landmark;
+       estimator.getLandmark(lmId, landmark);
+       if (landmark.observations.size() < 2) continue;
++      if (temporalOnly &&
++          (!estimator.isLandmarkInitialized(lmId) ||
++           !landmark.observations.count(okvis::KeypointIdentifier(frame->id(), im, k)) ||
++           !okvis::stage2_visual_consensus::hasHistoricalObservation(landmark.observations, frame->id())))
++        continue;
+ 
+       // get it
+       const Eigen::Vector4d hp = landmark.point;
+ 
+       // check if not at infinity
+-      if (fabs(hp[3]) < 1.0e-8) continue;
++      if (fabs(hp[3]) < 1.0e-8 || (temporalOnly && !hp.allFinite())) continue;
+ 
+       // add landmark here
+       points_.push_back(hp.head<3>() / hp[3]);
+--- a/okvis/okvis_frontend/include/okvis/Frontend.hpp
++++ b/okvis/okvis_frontend/include/okvis/Frontend.hpp
+@@ -379,7 +379,7 @@
+   int runRansac3d2d(okvis::Estimator& estimator,  // NOLINT
+                     const okvis::cameras::NCameraSystem& nCameraSystem,
+                     std::shared_ptr<okvis::MultiFrame> currentFrame,
+-                    bool removeOutliers);
++                    bool removeOutliers, bool finalTemporalGate = false);
+ 
+   /**
+    * @brief Perform 2D/2D RANSAC.
+--- a/okvis/okvis_frontend/src/Frontend.cpp
++++ b/okvis/okvis_frontend/src/Frontend.cpp
+@@ -53,6 +53,9 @@
+ #include <algorithm>
+ #include <cstdlib>
+ #include <memory>
++#include <set>
++#include <string_view>
++#include <okvis/Stage2VisualConsensus.hpp>
+ #include <okvis/cameras/EquidistantDistortion.hpp>
+ #include <okvis/cameras/PinholeCamera.hpp>
+ #include <okvis/cameras/RadialTangentialDistortion.hpp>
+@@ -239,6 +242,16 @@
+   }
+   matchStereoTimer.stop();
+ 
++  static const bool failClosedTemporal = [] {
++    const auto* value = std::getenv("STAGE2_VIO_FAIL_CLOSED_TEMPORAL");
++    return value && std::string_view(value) == "1";
++  }();
++  if (failClosedTemporal && isInitialized_ && estimator.numFrames() > 1) {
++    // Stereo has cross-camera 3D/2D passes that can attach old landmarks.
++    // Gate last and explicitly exclude freshly seeded stereo-only points.
++    runRansac3d2d(estimator, params.nCameraSystem, framesInOut, true, true);
++  }
++
+   return true;
+ }
+ 
+@@ -618,7 +631,7 @@
+ int Frontend::runRansac3d2d(okvis::Estimator& estimator,
+                             const okvis::cameras::NCameraSystem& nCameraSystem,
+                             std::shared_ptr<okvis::MultiFrame> currentFrame,
+-                            bool removeOutliers) {
++                            bool removeOutliers, bool finalTemporalGate) {
+   if (estimator.numFrames() < 2) {
+     // nothing to match against, we are just starting up.
+     return 1;
+@@ -630,11 +643,11 @@
+   int numInliers = 0;
+ 
+   // absolute pose adapter for Kneip toolchain
+-  opengv::absolute_pose::FrameNoncentralAbsoluteAdapter adapter(estimator, nCameraSystem, currentFrame);
++  opengv::absolute_pose::FrameNoncentralAbsoluteAdapter adapter(estimator, nCameraSystem, currentFrame, finalTemporalGate);
+ 
+   size_t numCorrespondences = adapter.getNumberCorrespondences();
+   static const bool traceSupport = std::getenv("STAGE2_VISUAL_ASSOCIATION_TRACE") != nullptr;
+-  if (numCorrespondences < 5) {
++  if (numCorrespondences < 5 && !finalTemporalGate) {
+     if (traceSupport)
+       LOG(INFO) << "[STAGE2_VISUAL_ABS] frame_ns=" << currentFrame->timestamp().toNSec()
+                 << " count=" << numCorrespondences << " model_inliers=0 model_valid=0";
+@@ -651,7 +664,7 @@
+   ransac.max_iterations_ = 50;
+   // initial guess not needed...
+   // run the ransac
+-  const bool modelValid = ransac.computeModel(0);
++  const bool modelValid = numCorrespondences >= 5 && ransac.computeModel(0);
+ 
+   // assign transformation
+   numInliers = ransac.inliers_.size();
+@@ -660,7 +673,43 @@
+               << " count=" << numCorrespondences << " model_inliers=" << numInliers
+               << " model_valid=" << static_cast<int>(modelValid);
+   }
+-  if (numInliers >= 10) {
++  if (finalTemporalGate) {
++    namespace gate = stage2_visual_consensus;
++    const auto frameId = currentFrame->id();
++    const bool accepted = gate::acceptsModel(modelValid, numInliers);
++    std::set<std::pair<size_t, size_t>> acceptedKeypoints;
++    if (accepted) {
++      for (const auto k : ransac.inliers_)
++        acceptedKeypoints.emplace(adapter.camIndex(k), adapter.keypointIndex(k));
++    }
++
++    size_t historical = 0;
++    size_t removed = 0;
++    size_t fresh = 0;
++    for (size_t camera = 0; camera < currentFrame->numFrames(); ++camera) {
++      for (size_t keypoint = 0; keypoint < currentFrame->numKeypoints(camera); ++keypoint) {
++        const auto id = currentFrame->landmarkId(camera, keypoint);
++        if (!id || !estimator.isLandmarkAdded(id) || !estimator.isLandmarkInitialized(id))
++          continue;
++        okvis::MapPoint landmark;
++        if (!estimator.getLandmark(id, landmark)) continue;
++        if (!gate::hasHistoricalObservation(landmark.observations, frameId)) {
++          ++fresh;
++          continue;
++        }
++        ++historical;
++        if (acceptedKeypoints.count({camera, keypoint})) continue;
++        if (estimator.removeObservation(id, frameId, camera, keypoint)) ++removed;
++        currentFrame->setLandmarkId(camera, keypoint, 0);
++      }
++    }
++    LOG(INFO) << "[STAGE2_TEMPORAL_VISUAL_GATE] frame_ns=" << currentFrame->timestamp().toNSec()
++              << " candidates=" << numCorrespondences << " inliers=" << numInliers
++              << " model_valid=" << modelValid << " accepted=" << accepted
++              << " historical=" << historical << " removed=" << removed << " fresh_preserved=" << fresh;
++    return numInliers;
++  }
++  if (numInliers >= static_cast<int>(stage2_visual_consensus::inheritedInlierFloor)) {
+     // kick out outliers:
+     std::vector<bool> inliers(numCorrespondences, false);
+     for (size_t k = 0; k < ransac.inliers_.size(); ++k) {

@@ -1,0 +1,18 @@
+case: B0
+label: 清水无流
+jerlov: 0.1
+current:
+  ned_mps:
+  - 0.0
+  - 0.0
+  - 0.0
+  profile: uniform
+features:
+  dvl: false
+  usbl: false
+  moving_obstacle: false
+  wake: false
+spawn_ned_m:
+- -5.0
+- 0.0
+- 2.5

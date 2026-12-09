@@ -1,0 +1,20 @@
+diff --git a/okvis_ros/okvis/okvis_frontend/src/Frontend.cpp b/okvis_ros/okvis/okvis_frontend/src/Frontend.cpp
+index b60045f..095dc5a 100644
+--- a/okvis_ros/okvis/okvis_frontend/src/Frontend.cpp
++++ b/okvis_ros/okvis/okvis_frontend/src/Frontend.cpp
+@@ -918,11 +918,12 @@ int Frontend::runRansac2d2d(okvis::Estimator& estimator,
+     std::shared_ptr<okvis::MultiFrame> multiFrame = estimator.multiFrame(currentFrameId);
+ 
+     for (size_t k = 0; k < numCorrespondences; ++k) {
+-      size_t idxB = adapter.getMatchKeypointIdxB(k);
+       if (!inliers[k]) {
+-        uint64_t lmId = multiFrame->landmarkId(im, k);
++        // RANSAC indices refer to the packed matches, not the camera's keypoints.
++        const size_t idxB = adapter.getMatchKeypointIdxB(k);
++        uint64_t lmId = multiFrame->landmarkId(im, idxB);
+         // reset ID:
+-        multiFrame->setLandmarkId(im, k, 0);
++        multiFrame->setLandmarkId(im, idxB, 0);
+         // remove observation
+         if (removeOutliers) {
+           if (lmId != 0 && estimator.isLandmarkAdded(lmId)) {

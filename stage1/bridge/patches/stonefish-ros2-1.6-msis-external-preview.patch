@@ -1,0 +1,60 @@
+diff --git a/src/stonefish_ros2/ROS2ScenarioParser.cpp b/src/stonefish_ros2/ROS2ScenarioParser.cpp
+index 6a51db7..0cf97bf 100644
+--- a/src/stonefish_ros2/ROS2ScenarioParser.cpp
++++ b/src/stonefish_ros2/ROS2ScenarioParser.cpp
+@@ -62,6 +62,9 @@
+ #include "stonefish_ros2/msg/event.hpp"
+ #include "stonefish_ros2/msg/event_array.hpp"
+ 
++#include <cstdlib>
++#include <cstring>
++
+ #include <Stonefish/core/Robot.h>
+ #include <Stonefish/entities/AnimatedEntity.h>
+ #include <Stonefish/entities/animation/ManualTrajectory.h>
+@@ -1025,7 +1028,12 @@ std::unique_ptr<Sensor, SensorDeleter> ROS2ScenarioParser::ParseSensor(XMLElemen
+                         std::bind(&ROS2SimulationManager::MSISService, sim, _1, _2, msis);                    
+                         srvs[sensorName] = nh_->create_service<stonefish_ros2::srv::SonarSettings2>(it->second + "/settings", callbackFunc);
+                         imgPubs[sensorName] = imgTrans->advertise(it->second + "/image", queueSize);
+-                        imgPubs[sensorName + "/display"] = imgTrans->advertise(it->second + "/display", queueSize);
++                        // An external node owns the optional color preview in this mode.
++                        const char* externalPreview = std::getenv("STAGE1_MSIS_EXTERNAL_PREVIEW");
++                        if(externalPreview == nullptr || std::strcmp(externalPreview, "1") != 0)
++                            imgPubs[sensorName + "/display"] = imgTrans->advertise(it->second + "/display", queueSize);
++                        else
++                            sonarMsgProto.at(sensorName).second.reset();
+                         pubs[sensorName + "/beam"] = nh_->create_publisher<sensor_msgs::msg::LaserScan>(it->second + "/last_beam", queueSize);
+                     }
+                 }
+diff --git a/src/stonefish_ros2/ROS2SimulationManager.cpp b/src/stonefish_ros2/ROS2SimulationManager.cpp
+index 72fec25..eae7442 100644
+--- a/src/stonefish_ros2/ROS2SimulationManager.cpp
++++ b/src/stonefish_ros2/ROS2SimulationManager.cpp
+@@ -1192,10 +1192,13 @@ void ROS2SimulationManager::MSISScanReady(MSIS* msis)
+     img->header.stamp = nh_->get_clock()->now();
+     memcpy(img->data.data(), msis->GetImageDataPointer(), img->step * img->height);
+ 
+-    //Fill in the display message
+-    sensor_msgs::msg::Image::SharedPtr disp = sonarMsgPrototypes_[msis->GetName()].second;
+-    disp->header.stamp = img->header.stamp;
+-    memcpy(disp->data.data(), msis->GetDisplayDataPointer(), disp->step * disp->height);
++    // The parser leaves the native preview prototype empty in external mode.
++    const auto& disp = sonarMsgPrototypes_.at(msis->GetName()).second;
++    if(disp)
++    {
++        disp->header.stamp = img->header.stamp;
++        memcpy(disp->data.data(), msis->GetDisplayDataPointer(), disp->step * disp->height);
++    }
+ 
+     //Fill in the laser scan message
+     Scalar currentAngle = (msis->GetCurrentRotationStep() * msis->GetRotationStepAngle()) * M_PI / 180.0;
+@@ -1221,7 +1224,8 @@ void ROS2SimulationManager::MSISScanReady(MSIS* msis)
+ 
+     //Publish messages
+     imgPubs_.at(msis->GetName()).publish(img);
+-    imgPubs_.at(msis->GetName() + "/display").publish(disp);
++    if(disp)
++        imgPubs_.at(msis->GetName() + "/display").publish(disp);
+     std::static_pointer_cast<rclcpp::Publisher<sensor_msgs::msg::LaserScan>>(pubs_.at(msis->GetName() + "/beam"))->publish(laserscan);
+ }
+ 

@@ -1,0 +1,1236 @@
+diff --git a/okvis_ros/include/okvis/StonefishMsisBeamAdapter.hpp b/okvis_ros/include/okvis/StonefishMsisBeamAdapter.hpp
+new file mode 100644
+index 0000000..e1c16a5
+--- /dev/null
++++ b/okvis_ros/include/okvis/StonefishMsisBeamAdapter.hpp
+@@ -0,0 +1,146 @@
++#pragma once
++
++#include <cmath>
++#include <cstddef>
++#include <cstdint>
++#include <stdexcept>
++#include <string>
++#include <string_view>
++#include <utility>
++#include <vector>
++
++namespace okvis {
++
++// Simulation-only profile matching the B0 native single-beam audit. The
++// LaserScan carries one angle and a descending range grid, not a fan of ranges.
++class StonefishMsisBeamAdapter {
++ public:
++  enum class Status {
++    InvalidHeader,
++    InvalidGrid,
++    Stale,
++    NoPeak,
++    MultiplePeaks,
++    Clipped,
++    TiedMaximum,
++    Candidate,
++  };
++
++  struct Result {
++    Status status;
++    std::size_t index = 0;
++  };
++
++  static const char* statusName(Status status) {
++    switch (status) {
++      case Status::InvalidHeader: return "invalid_angle_frame_or_stamp";
++      case Status::InvalidGrid: return "invalid_b0_beam";
++      case Status::Stale: return "nonincreasing_stamp";
++      case Status::NoPeak: return "no_supported_near_peak";
++      case Status::MultiplePeaks: return "multiple_supported_peaks";
++      case Status::Clipped: return "peak_cluster_clipped";
++      case Status::TiedMaximum: return "peak_maximum_tied";
++      case Status::Candidate: return "accepted_candidate_only";
++    }
++    return "unknown";
++  }
++
++  StonefishMsisBeamAdapter(std::string frame, std::int64_t threshold_u8,
++                           double near_limit_m, std::int64_t min_run)
++      : frame_(std::move(frame)),
++        threshold_u8_(threshold_u8),
++        near_limit_m_(near_limit_m),
++        min_run_(static_cast<std::size_t>(min_run)) {
++    if (frame_.empty() || threshold_u8 <= 0 || threshold_u8 > 255 ||
++        !(near_limit_m > kMinRange && near_limit_m <= kMaxRange) ||
++        min_run < 2 || min_run > static_cast<std::int64_t>(kBins)) {
++      throw std::invalid_argument("Invalid explicit Stonefish B0 beam detector parameters");
++    }
++  }
++
++  Result extract(std::string_view frame, std::int32_t sec, std::uint32_t nanosec,
++                 float angle_min, float angle_max, float angle_increment, float time_increment,
++                 const std::vector<float>& ranges, const std::vector<float>& intensities) {
++    constexpr double kPi = 3.14159265358979323846;
++    constexpr std::int64_t kNsPerSec = 1000000000;
++    if (frame != frame_ || sec < 0 || nanosec >= kNsPerSec ||
++        !std::isfinite(angle_min) || std::abs(angle_min) > kPi + 1e-6 ||
++        angle_min != angle_max || angle_increment != 0.0f || time_increment != 0.0f ||
++        (sec == 0 && nanosec == 0)) {
++      return {Status::InvalidHeader};
++    }
++    const std::int64_t stamp = sec * kNsPerSec + nanosec;
++    if (stamp <= last_stamp_) {
++      return {Status::Stale};
++    }
++    if (ranges.size() != kBins || intensities.size() != kBins) {
++      return {Status::InvalidGrid};
++    }
++    for (std::size_t i = 0; i < kBins; ++i) {
++      const double expected_range =
++          kMaxRange - (kMaxRange - kMinRange) * i / (kBins - 1);
++      const float power = intensities[i];
++      if (!std::isfinite(ranges[i]) || std::abs(ranges[i] - expected_range) > 3e-6 ||
++          !std::isfinite(power) || power < 0.0f || power > 255.0f ||
++          power != std::floor(power)) {
++        return {Status::InvalidGrid};
++      }
++    }
++    // A valid no-return beam also advances the ingress watermark. Do not let
++    // a malformed beam advance it, or use the publish time as a replacement.
++    last_stamp_ = stamp;
++    auto active = [&](std::size_t i) {
++      return ranges[i] <= near_limit_m_ && intensities[i] >= threshold_u8_;
++    };
++    std::size_t begin = 0, end = 0;
++    bool found = false;
++    for (std::size_t i = 0; i < kBins;) {
++      if (!active(i)) {
++        ++i;
++        continue;
++      }
++      const std::size_t start = i++;
++      while (i < kBins && active(i)) {
++        ++i;
++      }
++      if (i - start < min_run_) {
++        continue;
++      }
++      if (found) {
++        return {Status::MultiplePeaks};
++      }
++      begin = start;
++      end = i;
++      found = true;
++    }
++    if (!found) {
++      return {Status::NoPeak};
++    }
++    if (begin == 0 || end == kBins || ranges[begin - 1] > near_limit_m_) {
++      return {Status::Clipped};
++    }
++    std::size_t peak = begin;
++    bool tied = false;
++    for (std::size_t i = begin + 1; i < end; ++i) {
++      if (intensities[i] > intensities[peak]) {
++        peak = i;
++        tied = false;
++      } else if (intensities[i] == intensities[peak]) {
++        tied = true;
++      }
++    }
++    return tied ? Result{Status::TiedMaximum} : Result{Status::Candidate, peak};
++  }
++
++ private:
++  static constexpr std::size_t kBins = 500;
++  static constexpr double kMinRange = 0.75;
++  static constexpr double kMaxRange = 20.0;
++  std::string frame_;
++  std::int64_t threshold_u8_;
++  double near_limit_m_;
++  std::size_t min_run_;
++  std::int64_t last_stamp_ = 0;
++};
++
++}  // namespace okvis
+diff --git a/okvis_ros/include/okvis/Subscriber.hpp b/okvis_ros/include/okvis/Subscriber.hpp
+index a587ad1..8980a91 100644
+--- a/okvis_ros/include/okvis/Subscriber.hpp
++++ b/okvis_ros/include/okvis/Subscriber.hpp
+@@ -52,6 +52,7 @@
+ #include <sensor_msgs/msg/fluid_pressure.hpp>
+ #include <sensor_msgs/msg/image.hpp>
+ #include <sensor_msgs/msg/imu.hpp>
++#include <sensor_msgs/msg/laser_scan.hpp>
+ #include <sensor_msgs/msg/point_cloud2.hpp>
+ #include <thread>
+ #include <vector>
+@@ -71,6 +72,7 @@
+ #include <geometry_msgs/msg/transform_stamped.hpp>
+ #include <okvis/PressureDepthAdapter.hpp>
+ #include <okvis/Publisher.hpp>
++#include <okvis/StonefishMsisBeamAdapter.hpp>
+ #include <okvis/ThreadedKFVio.hpp>
+ #include <okvis/Time.hpp>
+ #include <okvis/VioInterface.hpp>
+@@ -139,13 +141,14 @@ class Subscriber {
+   /// @brief Convert an explicitly configured Stonefish gauge pressure stream.
+   void pressureCallback(sensor_msgs::msg::FluidPressure::ConstSharedPtr msg);
+ 
++  /// @brief Convert a native Stonefish single-beam scan, preserving acquisition time.
++  void sonarBeamCallback(sensor_msgs::msg::LaserScan::ConstSharedPtr msg);
++
+   /// @brief The Relocalization callback. @Sharmin
+   void relocCallback(const sensor_msgs::msg::PointCloud::SharedPtr points_msg);
+ 
+-  /// @brief The Sonar Range callback. @Sharmin
+   std::shared_ptr<tf2_ros::Buffer> tfBuffer_;
+   std::shared_ptr<tf2_ros::TransformListener> tfListener_;
+-  // void sonarCallback(const imagenex831l::msg::ProcessedRange::ConstPtr& msg);
+ 
+   std::shared_ptr<rclcpp::Node> node_;                             ///< The node handle.
+   std::unique_ptr<image_transport::ImageTransport> imgTransport_;  ///< The image transporter.
+@@ -155,10 +158,12 @@ class Subscriber {
+   unsigned int imgLeftCounter;                                     // @Sharmin
+   unsigned int imgRightCounter;                                    // @Sharmin
+   rclcpp::Subscription<sensor_msgs::msg::Imu>::SharedPtr subImu_;  ///< The IMU message subscriber.
+-  // ros::Subscriber subSonarRange_;                                ///< The Sonar Range Subscriber @Sharmin
+   std::optional<PressureDepthAdapter> pressureDepth_;
+   rclcpp::Subscription<sensor_msgs::msg::FluidPressure>::SharedPtr subPressure_;
+   unsigned int depthTraceRemaining_ = 0;
++  std::optional<StonefishMsisBeamAdapter> sonarBeam_;
++  rclcpp::Subscription<sensor_msgs::msg::LaserScan>::SharedPtr subSonarBeam_;
++  bool traceSonarBeam_ = false;
+   rclcpp::Subscription<sensor_msgs::msg::PointCloud>::SharedPtr
+       subReloPoints_;        ///< The Relocalization Points Subscriber from pose_graph @Sharmin
+   cv::Ptr<cv::CLAHE> clahe;  /// Sharmin
+diff --git a/okvis_ros/okvis/okvis_ceres/include/okvis/ceres/SonarError.hpp b/okvis_ros/okvis/okvis_ceres/include/okvis/ceres/SonarError.hpp
+index 9cd01af..b3c417a 100644
+--- a/okvis_ros/okvis/okvis_ceres/include/okvis/ceres/SonarError.hpp
++++ b/okvis_ros/okvis/okvis_ceres/include/okvis/ceres/SonarError.hpp
+@@ -52,7 +52,7 @@ namespace okvis {
+ /// \brief ceres Namespace for ceres-related functionality implemented in okvis.
+ namespace ceres {
+ 
+-/// \brief Absolute error of a sonar homogeneous point (landmark).
++/// \brief One weighted distance residual from the sonar phase center to an associated landmark.
+ class SonarError : public ::ceres::SizedCostFunction<1 /* number of residuals */, 7 /* size of first parameter */>,
+                    public ErrorInterface {
+  public:
+@@ -80,15 +80,22 @@ class SonarError : public ::ceres::SizedCostFunction<1 /* number of residuals */
+   /* SonarError(const Eigen::Vector4d & measurement,
+                          const information_t & information);*/
+ 
+-  /// \brief Construct with homogeneous measurement and variance.
+-  /// @param[in] measurement The measurement.
+-  /// @param[in] variance The variance of the measurement, i.e. information_ has variance in its diagonal.
+-  /// TODO document.
++  /// \brief Same-time measurement using the sonar mounting transform.
+   SonarError(const okvis::SonarParameters& params,
+              double range,
+              double heading,
+              const information_t& information,
+-             std::vector<Eigen::Vector3d> landmarkSubset);
++             const std::vector<Eigen::Vector3d>& landmarkSubset);
++
++  /// \brief Range in meters from the beam's phase center to the associated world landmark.
++  /// The fixed T_S_SoBeam maps sonar coordinates at beam capture to the state whose pose is optimized.
++  /// Bearing is only used for association (before construction), not as an additional residual.
++  /// Information is inverse range variance in 1/m^2.
++  SonarError(const okvis::kinematics::Transformation& T_S_SoBeam,
++             double range,
++             double heading,
++             const information_t& information,
++             const std::vector<Eigen::Vector3d>& landmarkSubset);
+ 
+   /// \brief Trivial destructor.
+   virtual ~SonarError() {}
+@@ -179,7 +186,7 @@ class SonarError : public ::ceres::SizedCostFunction<1 /* number of residuals */
+   covariance_t covariance_;              ///< The 6x6 covariance matrix.
+ 
+  private:
+-  const okvis::SonarParameters sonar_params_;  // Sharmin
++  const Eigen::Vector3d phaseCenter_S_;
+ };
+ 
+ }  // namespace ceres
+diff --git a/okvis_ros/okvis/okvis_ceres/src/Estimator.cpp b/okvis_ros/okvis/okvis_ceres/src/Estimator.cpp
+index 9fde8fa..c391a52 100644
+--- a/okvis_ros/okvis/okvis_ceres/src/Estimator.cpp
++++ b/okvis_ros/okvis/okvis_ceres/src/Estimator.cpp
+@@ -40,7 +40,11 @@
+ 
+ #include <glog/logging.h>
+ 
++#include <algorithm>
++#include <cmath>
+ #include <cstdlib>
++#include <iterator>
++#include <limits>
+ #include <string_view>
+ #include <okvis/Estimator.hpp>
+ #include <okvis/IdProvider.hpp>
+@@ -56,6 +60,38 @@
+ /// \brief okvis Main namespace of this package.
+ namespace okvis {
+ 
++namespace {
++// Interpolate only the two endpoints. Keeping the original IMU knots inside the
++// interval lets the standard OKVIS propagator integrate an exact beam time.
++bool sonarImuInterval(const ImuMeasurementDeque& source, const Time& begin, const Time& end,
++                      ImuMeasurementDeque& interval) {
++  if (begin >= end || source.size() < 2 ||
++      source.front().timeStamp > begin || source.back().timeStamp < end) {
++    return false;
++  }
++  const auto atOrAfter = [&](const Time& stamp) {
++    return std::lower_bound(source.begin(), source.end(), stamp,
++        [](const ImuMeasurement& imu, const Time& t) { return imu.timeStamp < t; });
++  };
++  const auto boundary = [](const Time& stamp, ImuMeasurementDeque::const_iterator high) {
++    if (high->timeStamp == stamp) return *high;
++    const auto low = std::prev(high);
++    const double f = (stamp - low->timeStamp).toSec() / (high->timeStamp - low->timeStamp).toSec();
++    return ImuMeasurement(stamp, ImuSensorReadings(
++        ((1.0-f) * low->measurement.gyroscopes + f * high->measurement.gyroscopes).eval(),
++        ((1.0-f) * low->measurement.accelerometers + f * high->measurement.accelerometers).eval()));
++  };
++  const auto first = atOrAfter(begin);
++  const auto last = atOrAfter(end);
++  interval.push_back(boundary(begin, first));
++  for (auto it = first; it != last; ++it) {
++    if (it->timeStamp > begin) interval.push_back(*it);
++  }
++  interval.push_back(boundary(end, last));
++  return true;
++}
++}  // namespace
++
+ // Constructor if a ceres map is already available.
+ Estimator::Estimator(std::shared_ptr<okvis::ceres::Map> mapPtr)
+     : mapPtr_(mapPtr),
+@@ -90,6 +126,11 @@ int Estimator::addImu(const ImuParameters& imuParameters) {
+   return imuParametersVec_.size() - 1;
+ }
+ 
++int Estimator::addSonar(const SonarParameters& sonarParameters) {
++  sonarParameters_ = sonarParameters;
++  return 0;
++}
++
+ // Remove all cameras from the configuration
+ void Estimator::clearCameras() { extrinsicsEstimationParametersVec_.clear(); }
+ 
+@@ -108,6 +149,10 @@ bool Estimator::addStates(okvis::MultiFramePtr multiFrame,
+ 
+   okvis::kinematics::Transformation T_WS;
+   okvis::SpeedAndBias speedAndBias;
++  const bool havePreviousState = !statesMap_.empty();
++  okvis::Time previousStamp(0.0);
++  okvis::kinematics::Transformation T_WS_previous;
++  okvis::SpeedAndBias previousSpeedAndBias;
+   if (statesMap_.empty()) {
+     // in case this is the first frame ever, let's initialize the pose:
+     bool success0 = initPoseFromImu(imuMeasurements, T_WS);
+@@ -140,6 +185,11 @@ bool Estimator::addStates(okvis::MultiFramePtr multiFrame,
+     speedAndBias =
+         std::static_pointer_cast<ceres::SpeedAndBiasParameterBlock>(mapPtr_->parameterBlockPtr(speedAndBias_id))
+             ->estimate();
++    if (!sonarMeasurements.empty()) {
++      previousStamp = statesMap_.rbegin()->second.timestamp;
++      T_WS_previous = T_WS;
++      previousSpeedAndBias = speedAndBias;
++    }
+ 
+     Eigen::Vector3d acc_doubleinteg;
+     Eigen::Vector3d acc_integ;
+@@ -273,58 +323,90 @@ bool Estimator::addStates(okvis::MultiFramePtr multiFrame,
+     std::cout << "Residual block z: " << (*poseParameterBlock->parameters()) + 2 << std::endl;
+   }
+ 
+-  // @Sharmin
+-  if (sonarMeasurements.size() != 0) {
+-    // Sonar
+-    std::vector<Eigen::Vector3d> landmarkSubset;
+-    Eigen::Vector3d sonar_landmark;
+-    double range = 0.0, heading = 0.0;
+-    auto last_sonarMeasurement_it = sonarMeasurements.rbegin();
+-
+-    // Taking the nearest range value to the n+1 th frame
+-    range = last_sonarMeasurement_it->measurement.range;
+-    heading = last_sonarMeasurement_it->measurement.heading;
+-
+-    okvis::kinematics::Transformation T_WSo = T_WS * sonarParameters_.T_SSo;
+-
+-    okvis::kinematics::Transformation sonar_point(Eigen::Vector3d(range * cos(heading), range * sin(heading), 0.0),
+-                                                  Eigen::Quaterniond(1.0, 0.0, 0.0, 0.0));
+-    okvis::kinematics::Transformation T_WSo_point = T_WSo * sonar_point;
+-
+-    sonar_landmark = T_WSo_point.r();
+-    // std::cout << "T_WSo: " << T_WSo.r() << std::endl;
+-    // std::cout << "T_WSo_point: " << sonar_landmark << std::endl;
+-
+-    // may be the reverse searching is faster
+-    for (PointMap::const_reverse_iterator rit = landmarksMap_.rbegin(); rit != landmarksMap_.rend(); ++rit) {
+-      Eigen::Vector3d visual_landmark;
+-      if (fabs(rit->second.point[3]) > 1.0e-8) {
+-        visual_landmark = (rit->second.point / rit->second.point[3]).head<3>();
+-        // LOG (INFO) << "Visual Landmark: " << visual_landmark;
++  static const bool traceSonar = [] {
++    const char* value = std::getenv("STAGE2_SONAR_FACTOR_TRACE");
++    return value && std::string_view(value) == "1";
++  }();
++  for (const auto& beam : sonarMeasurements) {
++    const Time frameStamp = multiFrame->timestamp();
++    const auto trace = [&](const char* status) {
++      if (traceSonar) {
++        LOG(INFO) << "[STAGE2_SONAR_ASSOC] frame_ns=" << frameStamp.toNSec()
++                  << " beam_ns=" << beam.timeStamp.toNSec() << " status=" << status;
+       }
+-      // double distance_from_sonar = (sonar_landmark - visual_landmark).norm();  //Euclidean distance
+-      if (fabs(sonar_landmark[0] - visual_landmark[0]) < 0.1 && fabs(sonar_landmark[1] - visual_landmark[1]) < 0.1 &&
+-          fabs(sonar_landmark[2] - visual_landmark[2]) < 0.1) {
+-        // TODO(sharmin) parameter!!
+-        // searching around 10 cm of sonar landmark
+-
+-        landmarkSubset.push_back(visual_landmark);
++    };
++    ImuMeasurementDeque interval;
++    if (!havePreviousState || beam.timeStamp > frameStamp ||
++        !sonarImuInterval(imuMeasurements, previousStamp, beam.timeStamp, interval)) {
++      trace("unbracketed");
++      continue;
++    }
++    auto T_WS_beam = T_WS_previous;
++    auto beamSpeedAndBias = previousSpeedAndBias;
++    if (ceres::ImuError::propagation(interval, imuParametersVec_.at(0), T_WS_beam,
++                                    beamSpeedAndBias, previousStamp, beam.timeStamp, nullptr, nullptr) <= 0 ||
++        !T_WS_beam.r().allFinite() || !T_WS_beam.q().coeffs().allFinite()) {
++      trace("propagation_failed");
++      continue;
++    }
++    const double range = beam.measurement.range;
++    const double heading = beam.measurement.heading;
++    const auto T_WSo_beam = T_WS_beam * sonarParameters_.T_SSo;
++    const auto T_SoW_beam = T_WSo_beam.inverse();
++
++    // Find the best initialized visual landmark within the actual beam fan and
++    // radial gate. Do not average points from different possible reflectors.
++    double bestScore = std::numeric_limits<double>::infinity();
++    double secondScore = std::numeric_limits<double>::infinity();
++    Eigen::Vector3d bestPoint = Eigen::Vector3d::Zero();
++    uint64_t bestId = 0;
++    for (const auto& item : landmarksMap_) {
++      const auto& point = item.second;
++      if (!point.point.allFinite() || std::abs(point.point.w()) <= 1.0e-8 ||
++          point.observations.size() < 2 || !isLandmarkInitialized(item.first)) {
++        continue;
++      }
++      const Eigen::Vector3d landmark = point.point.head<3>() / point.point.w();
++      const Eigen::Vector3d local = T_SoW_beam.C() * landmark + T_SoW_beam.r();
++      const double radial = std::abs(local.norm() - range) / sonarParameters_.associationRangeGateM;
++      if (radial > 1.0) continue;
++      const double angle = std::atan2(local.y(), local.x()) - heading;
++      const double azimuth = std::abs(std::atan2(std::sin(angle), std::cos(angle))) /
++                             sonarParameters_.associationHalfAzimuthRad;
++      const double elevation = std::abs(std::atan2(local.z(), std::hypot(local.x(), local.y()))) /
++                               sonarParameters_.associationHalfElevationRad;
++      if (azimuth > 1.0 || elevation > 1.0) continue;
++      const double score = radial*radial + azimuth*azimuth + elevation*elevation;
++      if (score < bestScore) {
++        secondScore = bestScore;
++        bestScore = score;
++        bestPoint = landmark;
++        bestId = item.first;
++      } else if (score < secondScore) {
++        secondScore = score;
+       }
+     }
++    if (!std::isfinite(bestScore) || secondScore - bestScore < 1.0e-9) {
++      trace("no_unique_visual_match");
++      continue;
++    }
+ 
+-    // std::cout << "Size of visual patch: "<<landmarkSubset.size() << std::endl;
+-
+-    if (landmarkSubset.size() > 0) {
+-      // LOG (INFO) << " Sonar added for ceres optimization";
+-      // @Sharmin
+-      // add sonarError and related addResidualBlock
+-      double information_sonar = 1.0;  // TODO(sharmin) calculate properly?
+-
+-      std::shared_ptr<ceres::SonarError> sonarError(
+-          new ceres::SonarError(sonarParameters_, range, heading, information_sonar, landmarkSubset));
+-      mapPtr_->addResidualBlock(sonarError, NULL, poseParameterBlock);
++    // The frozen relative transform puts the asynchronous phase center under
++    // the current pose parameter. Visual landmark coordinates are also frozen
++    // at association time, as in the original unary factor.
++    const auto T_S_SoBeam = T_WS.inverse() * T_WSo_beam;
++    constexpr double informationSonar = 1.0;  // Preserve upstream, not a calibration.
++    auto sonarError = std::make_shared<ceres::SonarError>(
++        T_S_SoBeam, range, heading, informationSonar, std::vector<Eigen::Vector3d>{bestPoint});
++    const auto factor = mapPtr_->addResidualBlock(sonarError, nullptr, poseParameterBlock);
++    trace(factor ? "factor" : "add_failed");
++    if (traceSonar && factor) {
++      const auto currentOrigin = (T_WS * sonarParameters_.T_SSo).r();
++      LOG(INFO) << "[STAGE2_SONAR_FACTOR] frame_ns=" << frameStamp.toNSec()
++                << " beam_ns=" << beam.timeStamp.toNSec() << " range_m=" << range
++                << " heading_rad=" << heading << " landmark_id=" << bestId
++                << " beam_origin_delta_m=" << (T_WSo_beam.r() - currentOrigin).norm();
+     }
+-    // End @Sharmin
+   }
+ 
+   // depending on whether or not this is the very beginning, we will add priors or relative terms to the last state:
+diff --git a/okvis_ros/okvis/okvis_ceres/src/SonarError.cpp b/okvis_ros/okvis/okvis_ceres/src/SonarError.cpp
+index dd4d7f4..573242c 100644
+--- a/okvis_ros/okvis/okvis_ceres/src/SonarError.cpp
++++ b/okvis_ros/okvis/okvis_ceres/src/SonarError.cpp
+@@ -38,7 +38,7 @@
+ 
+ #include <okvis/ceres/PoseManifold.hpp>
+ #include <okvis/ceres/SonarError.hpp>
+-#include <vector>
++#include <cmath>
+ 
+ /// \brief okvis Main namespace of this package.
+ namespace okvis {
+@@ -52,16 +52,21 @@ namespace ceres {
+   setInformation(information);
+ }*/
+ 
+-// Construct with measurement, variance and LandmarkSubset.
+ SonarError::SonarError(const okvis::SonarParameters& sonar_params,
+                        double range,
+                        double heading,
+                        const information_t& information,
+-                       std::vector<Eigen::Vector3d> landmarkSubset)
+-    : sonar_params_(sonar_params) {
++                       const std::vector<Eigen::Vector3d>& landmarkSubset)
++    : SonarError(sonar_params.T_SSo, range, heading, information, landmarkSubset) {}
++
++SonarError::SonarError(const okvis::kinematics::Transformation& T_S_SoBeam,
++                       double range,
++                       double heading,
++                       const information_t& information,
++                       const std::vector<Eigen::Vector3d>& landmarkSubset)
++    : phaseCenter_S_(T_S_SoBeam.r()) {
+   setMeasurement(range, heading);
+   setInformation(information);
+-  // computeCovarianceMatrix(landmarkSubset);
+   setLandmarkSubset(landmarkSubset);
+ }
+ 
+@@ -114,68 +119,42 @@ bool SonarError::EvaluateWithMinimalJacobians(double const* const* parameters,
+                                               double* residuals,
+                                               double** jacobians,
+                                               double** jacobiansMinimal) const {
+-  // compute error
+-  Eigen::Vector3d mean;
+-  mean.setZero();
+-  double range_corrected = 0.0, error = 0.0;
+-  for (auto it = landmarkSubset_.begin(); it != landmarkSubset_.end(); ++it) {
+-    mean[0] += (*it)[0];
+-    mean[1] += (*it)[1];
+-    mean[2] += (*it)[2];
++  if (landmarkSubset_.empty()) {
++    return false;
++  }
++  Eigen::Vector3d landmark_W = Eigen::Vector3d::Zero();
++  for (const auto& point_W : landmarkSubset_) {
++    landmark_W += point_W;
+   }
+-  mean = mean / landmarkSubset_.size();
+-  okvis::kinematics::Transformation T_WS(
++  landmark_W /= landmarkSubset_.size();
++  const okvis::kinematics::Transformation T_WS(
+       Eigen::Vector3d(parameters[0][0], parameters[0][1], parameters[0][2]),
+       Eigen::Quaterniond(parameters[0][6], parameters[0][3], parameters[0][4], parameters[0][5]));
+-
+-  // calculating the distance between the T_WS and mean of landmarkSubset
+-  range_corrected = (T_WS.r() - mean).norm();
+-  error = range_ - range_corrected;
+-
+-  // LOG(INFO)<<hp.toHomogeneous().transpose() << " : " << measurement.transpose();
+-
+-  // weight:
+-  double weighted_error = _squareRootInformation * error;
+-
+-  // assign:
+-  residuals[0] = weighted_error;
+-  Eigen::Vector3d sonar_landmark;
+-
+-  okvis::kinematics::Transformation T_WSo = T_WS * sonar_params_.T_SSo;
+-
+-  okvis::kinematics::Transformation sonar_point(Eigen::Vector3d(range_ * cos(heading_), range_ * sin(heading_), 0.0),
+-                                                Eigen::Quaterniond(1.0, 0.0, 0.0, 0.0));
+-  okvis::kinematics::Transformation T_WSo_point = T_WSo * sonar_point;
+-
+-  sonar_landmark = T_WSo_point.r();
+-
+-  // compute Jacobian...
+-  if (jacobians != NULL) {
+-    if (jacobians[0] != NULL) {
+-      Eigen::Map<Eigen::Matrix<double, 1, 7, Eigen::RowMajor> > J0(jacobians[0]);
+-      Eigen::Matrix<double, 1, 7, Eigen::RowMajor> J0_minimal;
+-      J0_minimal.setZero();
+-      Eigen::Vector3d temp = (T_WS.r() - sonar_landmark) / range_;
+-      J0_minimal(0, 0) = temp[0];
+-      J0_minimal(0, 1) = temp[1];
+-      J0_minimal(0, 2) = temp[2];
+-      // double J0_minimal;
+-
+-      J0_minimal = (_squareRootInformation * J0_minimal).eval();
+-
+-      // pseudo inverse of the local parametrization Jacobian:
+-      // Eigen::Matrix<double, 7, 1, Eigen::RowMajor> J_lift;
+-      // PoseManifold::liftJacobian(parameters[0], J_lift.data());
+-
+-      // hallucinate Jacobian w.r.t. state
+-      J0 = J0_minimal;
+-
+-      if (jacobiansMinimal != NULL) {
+-        if (jacobiansMinimal[0] != NULL) {
+-          Eigen::Map<Eigen::Matrix<double, 1, 7, Eigen::RowMajor> > J0_minimal_mapped(jacobiansMinimal[0]);
+-          J0_minimal_mapped = J0_minimal;
+-        }
+-      }
++  const Eigen::Vector3d phaseCenterOffset_W = T_WS.C() * phaseCenter_S_;
++  const Eigen::Vector3d toLandmark_W = landmark_W - (T_WS.r() + phaseCenterOffset_W);
++  const double expectedRange = toLandmark_W.norm();
++  if (!std::isfinite(expectedRange) || expectedRange <= 1e-12) {
++    return false;
++  }
++  residuals[0] = _squareRootInformation * (range_ - expectedRange);
++
++  const bool needAmbient = jacobians && jacobians[0];
++  const bool needMinimal = jacobiansMinimal && jacobiansMinimal[0];
++  if (needAmbient || needMinimal) {
++    const Eigen::Vector3d direction_W = toLandmark_W / expectedRange;
++    Eigen::Matrix<double, 1, 6> J_minimal;
++    J_minimal.head<3>() = _squareRootInformation * direction_W.transpose();
++    // PoseManifold applies the rotation increment on the left, in world axes.
++    J_minimal.tail<3>() = _squareRootInformation * phaseCenterOffset_W.cross(direction_W).transpose();
++    if (needMinimal) {
++      Eigen::Map<Eigen::Matrix<double, 1, 6>> J_local(jacobiansMinimal[0]);
++      J_local = J_minimal;
++    }
++    if (needAmbient) {
++      Eigen::Matrix<double, 6, 7, Eigen::RowMajor> J_lift;
++      PoseManifold::liftJacobian(parameters[0], J_lift.data());
++      Eigen::Map<Eigen::Matrix<double, 1, 7>> J_global(jacobians[0]);
++      J_global = J_minimal * J_lift;
+     }
+   }
+ 
+diff --git a/okvis_ros/okvis/okvis_common/include/okvis/Parameters.hpp b/okvis_ros/okvis/okvis_common/include/okvis/Parameters.hpp
+index 0d74697..a37189a 100644
+--- a/okvis_ros/okvis/okvis_common/include/okvis/Parameters.hpp
++++ b/okvis_ros/okvis/okvis_common/include/okvis/Parameters.hpp
+@@ -185,6 +185,9 @@ struct GpsParameters {
+ struct SonarParameters {
+   EIGEN_MAKE_ALIGNED_OPERATOR_NEW
+   okvis::kinematics::Transformation T_SSo;  ///< Transformation from IMU frame (IMU frame S) to Sonar (Sonar frame So).
++  double associationHalfAzimuthRad = 0.0;
++  double associationHalfElevationRad = 0.0;
++  double associationRangeGateM = 0.0;
+   // Eigen::Vector3d sonarSensorOffset; ///< The position offset of the sonar sensor in body (B) coordinates.
+   // bool isLeveled; ///< If true, the position sensor measurements are assumed to be world z up (exactly, i.e. only yaw
+   // gets estimated).
+diff --git a/okvis_ros/okvis/okvis_common/src/VioParametersReader.cpp b/okvis_ros/okvis/okvis_common/src/VioParametersReader.cpp
+index a3c8cf2..6e08339 100644
+--- a/okvis_ros/okvis/okvis_common/src/VioParametersReader.cpp
++++ b/okvis_ros/okvis/okvis_common/src/VioParametersReader.cpp
+@@ -41,6 +41,7 @@
+ #include <glog/logging.h>
+ 
+ #include <algorithm>
++#include <cmath>
+ #include <memory>
+ #include <okvis/VioParametersReader.hpp>
+ #include <okvis/cameras/EquidistantDistortion.hpp>
+@@ -316,6 +317,21 @@ void VioParametersReader::readConfigFile(const std::string& filename) {
+         T_SSo_[9], T_SSo_[10], T_SSo_[11], T_SSo_[12], T_SSo_[13], T_SSo_[14], T_SSo_[15];
+ 
+     vioParameters_.sonar.T_SSo = okvis::kinematics::Transformation(T_SSo_e);
++    const auto sonar = file["sonar_params"];
++    OKVIS_ASSERT_TRUE(Exception,
++        !sonar["association_half_azimuth_rad"].empty() &&
++        !sonar["association_half_elevation_rad"].empty() &&
++        !sonar["association_range_gate_m"].empty(),
++        "sonar association gates must be explicitly configured");
++    auto& sonarParameters = vioParameters_.sonar;
++    sonar["association_half_azimuth_rad"] >> sonarParameters.associationHalfAzimuthRad;
++    sonar["association_half_elevation_rad"] >> sonarParameters.associationHalfElevationRad;
++    sonar["association_range_gate_m"] >> sonarParameters.associationRangeGateM;
++    OKVIS_ASSERT_TRUE(Exception,
++        sonarParameters.associationHalfAzimuthRad > 0.0 && sonarParameters.associationHalfAzimuthRad < 1.57 &&
++        sonarParameters.associationHalfElevationRad > 0.0 && sonarParameters.associationHalfElevationRad < 1.57 &&
++        sonarParameters.associationRangeGateM > 0.0 && std::isfinite(sonarParameters.associationRangeGateM),
++        "invalid sonar association gates");
+     std::stringstream ss;
+     ss << vioParameters_.sonar.T_SSo.T();
+     LOG(INFO) << "Sonar with transformation T_SSo=\n" << ss.str();
+diff --git a/okvis_ros/okvis/okvis_multisensor_processing/include/okvis/ThreadedKFVio.hpp b/okvis_ros/okvis/okvis_multisensor_processing/include/okvis/ThreadedKFVio.hpp
+index f18983a..e68ffa2 100644
+--- a/okvis_ros/okvis/okvis_multisensor_processing/include/okvis/ThreadedKFVio.hpp
++++ b/okvis_ros/okvis/okvis_multisensor_processing/include/okvis/ThreadedKFVio.hpp
+@@ -89,7 +89,9 @@ struct CameraProcessingTask {
+  *  between the processing threads.
+  *
+  *  To ensure fast return from user callbacks, new data are collected in thread save
+- *  input queues and are processed in data consumer threads, one for each data source.
++ *  input queues and are processed in data consumer threads. Sonar uses a
++ *  bounded buffer directly and never delays visual or inertial processing
++ *  to wait for a beam.
+  *  The algorithm tasks are running in individual threads with thread save queue for
+  *  message passing.
+  *  For sending back data to the user, publisher threads are created for each output
+@@ -183,12 +185,11 @@ class ThreadedKFVio : public VioInterface {
+   /// \param depth    Depth measurement in meter
+   virtual bool addDepthMeasurement(const okvis::Time& stamp, double depth);
+ 
+-  /// @Sharmin
+-  /// \brief          Add an Sonar measurement.
+-  /// \param stamp    The measurement timestamp.
+-  /// \param point    The sonar point measured (in world coordinate) at this time.
+-  /// \param range    Distance where sonar beam hit
+-  /// \param heading  head position of sonar beam.
++  /// \brief          Add an optional range observation.
++  /// \param stamp    Original beam acquisition time, in estimator clock.
++  /// \param range    Positive range of the beam return, in metres.
++  /// \param heading  Beam angle, in radians about the sonar vertical axis.
++  /// \return True if buffered, false for disabled, invalid, or old data.
+   virtual bool addSonarMeasurement(const okvis::Time& stamp, double range, double heading);
+   /**
+    * \brief                      Add a position measurement.
+@@ -277,9 +278,6 @@ class ThreadedKFVio : public VioInterface {
+   /// \brief Loop to process IMU measurements.
+   void imuConsumerLoop();
+   /// @Sharmin
+-  /// \brief Loop to process Sonar measurements.
+-  void sonarConsumerLoop();
+-  /// @Sharmin
+   /// \brief Loop to process Depth measurements.
+   void depthConsumerLoop();
+ 
+@@ -318,15 +316,11 @@ class ThreadedKFVio : public VioInterface {
+    */
+   okvis::DepthMeasurementDeque getDepthMeasurements(okvis::Time& start, okvis::Time& end);  // NOLINT
+ 
+-  /**
+-   * @Sharmin
+-   * @brief Get a subset of the recorded Sonar measurements.
+-   * @param start The first Sonar measurement in the return value will be older than this timestamp.
+-   * @param end The last Sonar measurement in the return value will be newer than this timestamp.
+-   * @remark This function is threadsafe.
+-   * @return The Sonar Measurement spanning at least the time between start and end.
+-   */
+-  okvis::SonarMeasurementDeque getSonarMeasurements(okvis::Time& start, okvis::Time& end);  // NOLINT
++  /// Snapshot the sonar candidates whose original timestamps are in (start, end].
++  okvis::SonarMeasurementDeque getSonarMeasurements(const okvis::Time& start, const okvis::Time& end);
++
++  /// After successful state insertion, retire beams through its timestamp.
++  void closeSonarWindow(const okvis::Time& start, const okvis::Time& end, size_t selectedCount);
+ 
+   /**
+    * @brief Remove IMU measurements from the internal buffer.
+@@ -380,8 +374,6 @@ class ThreadedKFVio : public VioInterface {
+ 
+   /// @}
+ 
+-  // SonarFrameSynchronizer sonarFrameSynchronizer_;  ///< The Sonar frame synchronizer. @Sharmin
+-
+   // DepthFrameSynchronizer depthFrameSynchronizer_;  ///< The Depth frame synchronizer. @Sharmin
+ 
+   ImuFrameSynchronizer imuFrameSynchronizer_;  ///< The IMU frame synchronizer.
+@@ -404,10 +396,6 @@ class ThreadedKFVio : public VioInterface {
+   /// Position measurement input queue.
+   okvis::threadsafe::ThreadSafeQueue<okvis::PositionMeasurement> positionMeasurementsReceived_;
+ 
+-  /// @Sharmin
+-  /// Sonar measurement input queue.
+-  okvis::threadsafe::ThreadSafeQueue<okvis::SonarMeasurement> sonarMeasurementsReceived_;
+-
+   /// @Sharmin
+   /// Depth measurement input queue.
+   okvis::threadsafe::ThreadSafeQueue<okvis::DepthMeasurement> depthMeasurementsReceived_;
+@@ -423,9 +411,13 @@ class ThreadedKFVio : public VioInterface {
+   /// \brief The IMU measurements.
+   /// \warning Lock with imuMeasurements_mutex_.
+   okvis::ImuMeasurementDeque imuMeasurements_;
+-  /// \brief The Sonar measurements.
+-  /// \warning Lock with sonarMeasurements_mutex_.
+-  okvis::SonarMeasurementDeque sonarMeasurements_;  /// @Sharmin
++  /// Sonar ingress and delivery watermark, protected by sonarMeasurements_mutex_.
++  static constexpr size_t kMaxBufferedSonarMeasurements = 256;
++  okvis::SonarMeasurementDeque sonarMeasurements_;
++  okvis::Time latestSonarInputTimestamp_{0, 0};
++  okvis::Time sonarWindowClosedThrough_{0, 0};
++  size_t sonarRejectedTimestamps_ = 0;
++  size_t sonarBufferOverflows_ = 0;
+   okvis::DepthMeasurementDeque depthMeasurements_;  /// @Sharmin
+   /// \brief The Position measurements.
+   /// \warning Lock with positionMeasurements_mutex_.
+@@ -462,7 +454,6 @@ class ThreadedKFVio : public VioInterface {
+   std::vector<std::thread> keypointConsumerThreads_;  ///< Threads running matchingLoop().
+   std::vector<std::thread> matchesConsumerThreads_;   ///< Unused.
+   std::thread imuConsumerThread_;                     ///< Thread running imuConsumerLoop().
+-  std::thread sonarConsumerThread_;                   ///< Thread running sonarConsumerLoop().   @Sharmin
+   std::thread depthConsumerThread_;                   ///< Thread running depthConsumerLoop().   @Sharmin
+   std::thread positionConsumerThread_;                ///< Thread running positionConsumerLoop().
+   std::thread gpsConsumerThread_;                     ///< Thread running gpsConsumerLoop().
+diff --git a/okvis_ros/okvis/okvis_multisensor_processing/src/ThreadedKFVio.cpp b/okvis_ros/okvis/okvis_multisensor_processing/src/ThreadedKFVio.cpp
+index 5557b1e..abe51da 100644
+--- a/okvis_ros/okvis/okvis_multisensor_processing/src/ThreadedKFVio.cpp
++++ b/okvis_ros/okvis/okvis_multisensor_processing/src/ThreadedKFVio.cpp
+@@ -41,6 +41,8 @@
+ #include <glog/logging.h>
+ 
+ #include <algorithm>
++#include <cmath>
++#include <cstdlib>
+ #include <list>
+ #include <map>
+ #include <memory>
+@@ -49,6 +51,7 @@
+ #include <okvis/cameras/PinholeCamera.hpp>               // Sharmin
+ #include <okvis/cameras/RadialTangentialDistortion.hpp>  // Sharmin
+ #include <okvis/ceres/ImuError.hpp>
++#include <string_view>
+ #include <utility>
+ #include <vector>
+ /// @Sharmin
+@@ -142,6 +145,11 @@ void ThreadedKFVio::init() {
+       temporal_imu_data_overlap;  // s.t. last_timestamp_ - overlap >= 0 (since okvis::time(-0.02) returns big number)
+ 
+   estimator_.addImu(parameters_.imu);
++#ifndef USE_MOCK
++  if (parameters_.sensorList.isSonarUsed) {
++    estimator_.addSonar(parameters_.sonar);
++  }
++#endif
+   for (size_t i = 0; i < numCameras_; ++i) {
+     // parameters_.camera_extrinsics is never set (default 0's)...
+     // do they ever change?
+@@ -170,10 +178,6 @@ void ThreadedKFVio::startThreads() {
+   }
+   imuConsumerThread_ = std::thread(&ThreadedKFVio::imuConsumerLoop, this);
+ 
+-  // Sharmin
+-  if (parameters_.sensorList.isSonarUsed) {
+-    sonarConsumerThread_ = std::thread(&ThreadedKFVio::sonarConsumerLoop, this);  // @Sharmin
+-  }
+   // Sharmin
+   if (parameters_.sensorList.isDepthUsed) {
+     depthConsumerThread_ = std::thread(&ThreadedKFVio::depthConsumerLoop, this);  // @Sharmin
+@@ -199,10 +203,6 @@ ThreadedKFVio::~ThreadedKFVio() {
+   matchedFrames_.Shutdown();
+   imuMeasurementsReceived_.Shutdown();
+   // Sharmin
+-  if (parameters_.sensorList.isSonarUsed) {
+-    sonarMeasurementsReceived_.Shutdown();  // @Sharmin
+-  }
+-  // Sharmin
+   if (parameters_.sensorList.isDepthUsed) {
+     depthMeasurementsReceived_.Shutdown();  // @Sharmin
+   }
+@@ -221,10 +221,6 @@ ThreadedKFVio::~ThreadedKFVio() {
+   }
+   imuConsumerThread_.join();
+   // Sharmin
+-  if (parameters_.sensorList.isSonarUsed) {
+-    sonarConsumerThread_.join();
+-  }
+-  // Sharmin
+   if (parameters_.sensorList.isDepthUsed) {
+     depthConsumerThread_.join();
+   }
+@@ -378,22 +374,31 @@ bool ThreadedKFVio::addDepthMeasurement(const okvis::Time& stamp, double depth)
+     return depthMeasurementsReceived_.Size() == 1;
+   }
+ }
+-// @Sharmin
+-// Add a Sonar measurement.
++// Sonar is optional aiding. Insert directly into a bounded timestamp-ordered
++// buffer without a worker queue or a condition the visual pipeline must await.
+ bool ThreadedKFVio::addSonarMeasurement(const okvis::Time& stamp, double range, double heading) {
+-  okvis::SonarMeasurement sonar_measurement;
+-  sonar_measurement.timeStamp = stamp;
+-  sonar_measurement.measurement.range = range;
+-  sonar_measurement.measurement.heading = heading;
++  if (!parameters_.sensorList.isSonarUsed || !std::isfinite(range) || range <= 0.0 ||
++      !std::isfinite(heading) || stamp.isZero()) {
++    return false;
++  }
+ 
+-  if (blocking_) {
+-    sonarMeasurementsReceived_.PushBlockingIfFull(sonar_measurement, 1);
+-    return true;
+-  } else {
+-    sonarMeasurementsReceived_.PushNonBlockingDroppingIfFull(sonar_measurement,
+-                                                             maxImuInputQueueSize_);  // Running same rate as imu
+-    return sonarMeasurementsReceived_.Size() == 1;
++  std::lock_guard<std::mutex> lock(sonarMeasurements_mutex_);
++  if (stamp <= sonarWindowClosedThrough_ || stamp <= latestSonarInputTimestamp_) {
++    ++sonarRejectedTimestamps_;
++    return false;
++  }
++
++  okvis::SonarMeasurement measurement;
++  measurement.timeStamp = stamp;
++  measurement.measurement.range = range;
++  measurement.measurement.heading = heading;
++  sonarMeasurements_.push_back(measurement);
++  latestSonarInputTimestamp_ = stamp;
++  if (sonarMeasurements_.size() > kMaxBufferedSonarMeasurements) {
++    sonarMeasurements_.pop_front();
++    ++sonarBufferOverflows_;
+   }
++  return true;
+ }
+ 
+ // Add an IMU measurement.
+@@ -520,59 +525,7 @@ void ThreadedKFVio::frameConsumerLoop(size_t cameraIndex) {
+       // std::cout<< "lastOptimizedStateTimestamp_: "<< lastOptimizedStateTimestamp_ << std::endl;
+     }
+ 
+-    // Depth is optional aiding. Take it once at state insertion; a missing
+-    // or delayed pressure sample must not discard an otherwise valid visual frame.
+-    // Sonar
+-    if (parameters_.sensorList.isSonarUsed) {
+-      // -- get relevant sonar messages for new state
+-      okvis::Time sonarDataEndTime = multiFrame->timestamp();
+-      okvis::Time sonarDataBeginTime = lastTimestamp;
+-
+-      OKVIS_ASSERT_TRUE_DBG(
+-          Exception, sonarDataBeginTime < sonarDataEndTime, "sonar data end time is smaller than begin time.");
+-
+-      // wait until all relevant sonar messages have arrived and check for termination request
+-      // if (sonarFrameSynchronizer_.waitForUpToDateSonarData(okvis::Time(sonarDataEndTime)) == false) {
+-      //   return;
+-      // }
+-      OKVIS_ASSERT_TRUE_DBG(Exception,
+-                            sonarDataEndTime < sonarMeasurements_.back().timeStamp,
+-                            "Waiting for up to date sonar data seems to have failed!");
+-
+-      okvis::SonarMeasurementDeque sonarData = getSonarMeasurements(sonarDataBeginTime, sonarDataEndTime);
+-
+-      // if sonar_data is empty, either end_time > begin_time or
+-      // no measurements in timeframe, should not happen, as we waited for measurements
+-      if (sonarData.size() == 0) {
+-        beforeDetectTimer.stop();
+-        continue;
+-      }
+-
+-      if (sonarData.front().timeStamp > frame->timeStamp) {
+-        LOG(WARNING) << "Frame is newer than oldest Sonar measurement. Dropping it.";
+-        beforeDetectTimer.stop();
+-        continue;
+-      }
+-
+-      okvis::kinematics::Transformation T_WSo = T_WS * parameters_.sonar.T_SSo;
+-
+-      // LOG (INFO) << "StereoRig V2 translation T_SSo: " << T_SSo.r();
+-      // LOG (INFO) << "StereoRig V2 rot T_SSo: " << T_SSo.q().toRotationMatrix();
+-
+-      // TODO(sharmin) check it
+-      // Add sonar landmark (in world frame) to the graph
+-      for (okvis::SonarMeasurementDeque::const_iterator it = sonarData.begin(); it != sonarData.end(); ++it) {
+-        double range = it->measurement.range;
+-        double heading = it->measurement.heading;
+-        uint64_t lmId = okvis::IdProvider::instance().newId();
+-
+-        okvis::kinematics::Transformation sonar_point(Eigen::Vector3d(range * cos(heading), range * sin(heading), 0.0),
+-                                                      Eigen::Quaterniond(1.0, 0.0, 0.0, 0.0));
+-        okvis::kinematics::Transformation T_WSo_point = T_WSo * sonar_point;
+-
+-        Eigen::Vector3d sonar_landmark = T_WSo_point.r();
+-      }
+-    }
++    // Pressure and sonar are optional aiding, selected only at state insertion.
+ 
+     // -- get relevant imu messages for new state
+     okvis::Time imuDataEndTime = multiFrame->timestamp() + temporal_imu_data_overlap;
+@@ -709,8 +662,6 @@ void ThreadedKFVio::matchingLoop() {
+                           imuDataEndTime < imuMeasurements_.back().timeStamp,
+                           "Waiting for up to date imu data seems to have failed!");
+ 
+-    // TODO(Sharmin): check if needed to wait until all relevant sonar messages
+-
+     okvis::ImuMeasurementDeque imuData = getImuMeasurments(imuDataBeginTime, imuDataEndTime);
+ 
+     prepareToAddStateTimer.stop();
+@@ -718,32 +669,6 @@ void ThreadedKFVio::matchingLoop() {
+     // no measurements in timeframe, should not happen, as we waited for measurements
+     if (imuData.size() == 0) continue;
+ 
+-    // @Sharmin
+-    // Sonar Data
+-    okvis::SonarMeasurementDeque sonarData;
+-    if (parameters_.sensorList.isSonarUsed) {
+-      // -- get relevant sonar messages for new state
+-      okvis::Time sonarDataEndTime = frame->timestamp();
+-      okvis::Time sonarDataBeginTime = lastAddedStateTimestamp_;
+-
+-      OKVIS_ASSERT_TRUE_DBG(
+-          Exception, sonarDataBeginTime < sonarDataEndTime, "sonar data end time is smaller than begin time.");
+-
+-      // wait until all relevant sonar messages have arrived and check for termination request
+-      // if (sonarFrameSynchronizer_.waitForUpToDateSonarData(okvis::Time(sonarDataEndTime)) == false) {
+-      //   return;
+-      // }
+-      OKVIS_ASSERT_TRUE_DBG(Exception,
+-                            sonarDataEndTime < sonarMeasurements_.back().timeStamp,
+-                            "Waiting for up to date sonar data seems to have failed!");
+-
+-      sonarData = getSonarMeasurements(sonarDataBeginTime, sonarDataEndTime);
+-      // prepareToAddStateTimer.stop();
+-
+-      // if sonar_data is empty, either end_time > begin_time or
+-      // no measurements in timeframe, should not happen, as we waited for measurements
+-      if (sonarData.size() == 0) continue;
+-    }
+     // Depth data
+     okvis::DepthMeasurementDeque depthData;
+     if (parameters_.sensorList.isDepthUsed) {
+@@ -765,10 +690,20 @@ void ThreadedKFVio::matchingLoop() {
+       addStateTimer.start();
+       okvis::Time t0Matching = okvis::Time::now();
+       bool asKeyframe = false;
+-      // @Sharmin
++      const okvis::Time frameTimestamp = frame->timestamp();
++      const okvis::Time sonarWindowStart = lastAddedStateTimestamp_;
++      okvis::SonarMeasurementDeque sonarData;
++      if (parameters_.sensorList.isSonarUsed && estimator_.numFrames() > 0) {
++        // Select once, after the preceding state optimization. An empty window
++        // is valid, and the first state has no preceding pose for beam timing.
++        sonarData = getSonarMeasurements(sonarWindowStart, frameTimestamp);
++      }
+       if (estimator_.addStates(frame, imuData, asKeyframe, sonarData, depthData,
+                                depthData.empty() ? 0.0 : firstDepth_)) {
+-        lastAddedStateTimestamp_ = frame->timestamp();
++        if (parameters_.sensorList.isSonarUsed) {
++          closeSonarWindow(sonarWindowStart, frameTimestamp, sonarData.size());
++        }
++        lastAddedStateTimestamp_ = frameTimestamp;
+         addStateTimer.stop();
+       } else {
+         LOG(ERROR) << "Failed to add state! will drop multiframe.";
+@@ -889,37 +824,6 @@ void ThreadedKFVio::depthConsumerLoop() {
+   }
+ }
+ 
+-// @Sharmin
+-// Loop to process sonar measurements.
+-void ThreadedKFVio::sonarConsumerLoop() {
+-  okvis::SonarMeasurement data;
+-  TimerSwitchable processSonarTimer("0 processSonarMeasurements", true);
+-  for (;;) {
+-    // get data and check for termination request
+-    if (sonarMeasurementsReceived_.PopBlocking(&data) == false) return;
+-    processSonarTimer.start();
+-    okvis::Time start;
+-    const okvis::Time* end;  // do not need to copy end timestamp
+-    {
+-      std::lock_guard<std::mutex> sonarLock(sonarMeasurements_mutex_);
+-      OKVIS_ASSERT_TRUE(Exception,
+-                        sonarMeasurements_.empty() || sonarMeasurements_.back().timeStamp < data.timeStamp,
+-                        "Sonar measurement from the past received");
+-      if (sonarMeasurements_.size() > 0)
+-        start = sonarMeasurements_.back().timeStamp;
+-      else
+-        start = okvis::Time(0, 0);
+-      end = &data.timeStamp;
+-      sonarMeasurements_.push_back(data);
+-    }  // unlock sonarMeasurements_mutex_
+-
+-    // notify other threads that sonar data with timeStamp is here.
+-    // sonarFrameSynchronizer_.gotSonarData(data.timeStamp);
+-
+-    processSonarTimer.stop();
+-  }
+-}
+-
+ // Loop to process position measurements.
+ void ThreadedKFVio::positionConsumerLoop() {
+   okvis::PositionMeasurement data;
+@@ -1027,37 +931,47 @@ okvis::DepthMeasurementDeque ThreadedKFVio::getDepthMeasurements(okvis::Time& be
+   return okvis::DepthMeasurementDeque(first, last);
+ }
+ 
+-// @Sharmin
+-// Get a subset of the recorded Sonar measurements.
+-okvis::SonarMeasurementDeque ThreadedKFVio::getSonarMeasurements(okvis::Time& sonarDataBeginTime,
+-                                                                 okvis::Time& sonarDataEndTime) {
+-  // sanity checks:
+-  // if end time is smaller than begin time, return empty queue.
+-  // if begin time is larger than newest sonar time, return empty queue.
+-  if (sonarDataEndTime < sonarDataBeginTime || sonarDataBeginTime > sonarMeasurements_.back().timeStamp)
+-    return okvis::SonarMeasurementDeque();
++okvis::SonarMeasurementDeque ThreadedKFVio::getSonarMeasurements(const okvis::Time& beginTime,
++                                                                 const okvis::Time& endTime) {
++  if (endTime <= beginTime) {
++    return {};
++  }
+ 
+   std::lock_guard<std::mutex> lock(sonarMeasurements_mutex_);
+-  // get iterator to sonar data before previous frame
+-  okvis::SonarMeasurementDeque::iterator first_sonar_package = sonarMeasurements_.begin();
+-  okvis::SonarMeasurementDeque::iterator last_sonar_package = sonarMeasurements_.end();
+-  // TODO(sharmin) go backwards through queue. Is probably faster.
+-  for (auto iter = sonarMeasurements_.begin(); iter != sonarMeasurements_.end(); ++iter) {
+-    // move first_sonar_package iterator back until iter->timeStamp is higher than requested begintime
+-    if (iter->timeStamp <= sonarDataBeginTime) first_sonar_package = iter;
+-
+-    // set last_sonar_package iterator as soon as we hit first timeStamp higher than requested endtime & break
+-    if (iter->timeStamp >= sonarDataEndTime) {
+-      last_sonar_package = iter;
+-      // since we want to include this last sonar measurement in returned Deque we
+-      // increase last_sonar_package iterator once.
+-      ++last_sonar_package;
+-      break;
++  const auto compare = [](const okvis::Time& time, const okvis::SonarMeasurement& measurement) {
++    return time < measurement.timeStamp;
++  };
++  const auto first = std::upper_bound(sonarMeasurements_.begin(), sonarMeasurements_.end(), beginTime, compare);
++  const auto last = std::upper_bound(first, sonarMeasurements_.end(), endTime, compare);
++  return okvis::SonarMeasurementDeque(first, last);
++}
++
++void ThreadedKFVio::closeSonarWindow(const okvis::Time& beginTime, const okvis::Time& endTime,
++                                     size_t selectedCount) {
++  size_t rejectedTimestamps = 0;
++  size_t bufferOverflows = 0;
++  {
++    std::lock_guard<std::mutex> lock(sonarMeasurements_mutex_);
++    sonarWindowClosedThrough_ = endTime;
++    // Discard anything from a committed window, including data delivered after
++    // its snapshot. Keep newer beams for a later state.
++    while (!sonarMeasurements_.empty() && sonarMeasurements_.front().timeStamp <= endTime) {
++      sonarMeasurements_.pop_front();
+     }
++    rejectedTimestamps = sonarRejectedTimestamps_;
++    bufferOverflows = sonarBufferOverflows_;
+   }
+ 
+-  // create copy of sonar buffer
+-  return okvis::SonarMeasurementDeque(first_sonar_package, last_sonar_package);
++  static const bool traceSonar = [] {
++    const char* value = std::getenv("STAGE2_SONAR_FACTOR_TRACE");
++    return value && std::string_view(value) == "1";
++  }();
++  if (traceSonar) {
++    LOG(INFO) << "[STAGE2_SONAR_WINDOW] begin_ns=" << beginTime.toNSec()
++              << " frame_ns=" << endTime.toNSec() << " candidate_count=" << selectedCount
++              << " timestamp_rejections_total=" << rejectedTimestamps
++              << " buffer_overflows_total=" << bufferOverflows;
++  }
+ }
+ 
+ // Remove IMU measurements from the internal buffer.
+diff --git a/okvis_ros/src/Subscriber.cpp b/okvis_ros/src/Subscriber.cpp
+index f5199e9..c74dbca 100644
+--- a/okvis_ros/src/Subscriber.cpp
++++ b/okvis_ros/src/Subscriber.cpp
+@@ -45,6 +45,7 @@
+ #include <memory>
+ #include <okvis/SynchronizedCompressedImageSubscriber.hpp>
+ #include <okvis/Subscriber.hpp>
++#include <sstream>
+ #include <vector>
+ 
+ #define THRESHOLD_DATA_DELAY_WARNING 0.1  // in seconds
+@@ -136,10 +137,6 @@ Subscriber::Subscriber(std::shared_ptr<rclcpp::Node> node,
+   //subImu_ = node->create_subscription<sensor_msgs::msg::Imu>(
+   //    "imu", rclcpp::SensorDataQoS(), std::bind(&Subscriber::imuCallback, this, std::placeholders::_1), options);
+ 
+-  // Sharmin
+-  // if (vioParameters_.sensorList.isSonarUsed) {
+-  //   subSonarRange_ = nh_->subscribe("/imagenex831l/range", 1000, &Subscriber::sonarCallback, this);
+-  // }
+   if (vioParameters_.sensorList.isDepthUsed) {
+     std::string model, frame;
+     double density = 0.0, gravity = 0.0;
+@@ -162,6 +159,31 @@ Subscriber::Subscriber(std::shared_ptr<rclcpp::Node> node,
+         << " frame=" << frame << " rho_kg_m3=" << density << " gravity_m_s2=" << gravity);
+   }
+ 
++  if (vioParameters_.sensorList.isSonarUsed) {
++    std::string model, frame;
++    std::int64_t threshold = 0, minRun = 0;
++    double nearLimit = 0.0;
++    if (!node_->get_parameter("sonar_beam_model", model) || model != "stonefish_msis_b0" ||
++        !node_->get_parameter("sonar_beam_frame", frame) ||
++        !node_->get_parameter("sonar_beam_threshold_u8", threshold) ||
++        !node_->get_parameter("sonar_beam_near_limit_m", nearLimit) ||
++        !node_->get_parameter("sonar_beam_min_run", minRun)) {
++      throw std::invalid_argument(
++          "isSonarUsed requires explicit sonar_beam_model=stonefish_msis_b0, sonar_beam_frame, "
++          "sonar_beam_threshold_u8, sonar_beam_near_limit_m and sonar_beam_min_run");
++    }
++    const auto topic = node_->get_parameter_or<std::string>("sonar_beam_topic", "/bluerov2/msis/last_beam");
++    sonarBeam_.emplace(frame, threshold, nearLimit, minRun);
++    traceSonarBeam_ = node_->get_parameter_or<bool>("sonar_beam_trace", false);
++    // The native bridge publishes a reliable LaserScan with one beam and one
++    // acquisition time. The default callback group serializes the watermark.
++    subSonarBeam_ = node_->create_subscription<sensor_msgs::msg::LaserScan>(
++        topic, rclcpp::QoS(64), std::bind(&Subscriber::sonarBeamCallback, this, std::placeholders::_1));
++    RCLCPP_INFO_STREAM(node_->get_logger(), "[SVIN_SONAR_CONFIG] model=" << model << " topic=" << topic
++        << " frame=" << frame << " threshold_u8=" << threshold
++        << " near_limit_m=" << nearLimit << " min_run=" << minRun);
++  }
++
+   // Sharmin
+   // if (vioParameters_.relocParameters.isRelocalization) {
+   //   std::cout << "Subscribing to /pose_graph/match_points topic" << std::endl;
+@@ -371,28 +393,30 @@ void Subscriber::watchdogTick() {
+   }
+ }
+ 
+-// @Sharmin
+-// void Subscriber::sonarCallback(const imagenex831l::ProcessedRange::ConstPtr& msg) {
+-//   double rangeResolution = msg->max_range / msg->intensity.size();
+-//   int max = 0;
+-//   int maxIndex = 0;
+-
+-//   // @Sharmin: discarding as range was set higher (which introduced some noisy data) during data collection
+-//   for (unsigned int i = 0; i < msg->intensity.size() - 100; i++) {
+-//     if (msg->intensity[i] > max) {
+-//       max = msg->intensity[i];
+-//       maxIndex = i;
+-//     }
+-//   }
+-
+-//   double range = (maxIndex + 1) * rangeResolution;
+-//   double heading = (msg->head_position * M_PI) / 180;
+-
+-//   // No magic no!! within 4.5 meter
+-//   if (range < 4.5 && max > 10) {
+-//     vioInterface_->addSonarMeasurement(okvis::Time(msg->header.stamp.sec, msg->header.stamp.nsec), range, heading);
+-//   }
+-// }
++void Subscriber::sonarBeamCallback(sensor_msgs::msg::LaserScan::ConstSharedPtr msg) {
++  if (frozen_) return;
++  const auto& stamp = msg->header.stamp;
++  const auto result = sonarBeam_->extract(msg->header.frame_id, stamp.sec, stamp.nanosec,
++                                          msg->angle_min, msg->angle_max, msg->angle_increment,
++                                          msg->time_increment, msg->ranges, msg->intensities);
++  const bool candidate = result.status == StonefishMsisBeamAdapter::Status::Candidate;
++  if (candidate) {
++    // Forward the exact native distance bin and the angle in radians.
++    vioInterface_->addSonarMeasurement(
++        okvis::Time(stamp.sec, stamp.nanosec), msg->ranges[result.index], msg->angle_min);
++  }
++  if (traceSonarBeam_) {
++    const std::int64_t stampNs = static_cast<std::int64_t>(stamp.sec) * 1000000000 + stamp.nanosec;
++    std::ostringstream line;
++    line << "[SVIN_SONAR_INPUT] stamp_ns=" << stampNs
++         << " status=" << StonefishMsisBeamAdapter::statusName(result.status);
++    if (candidate) {
++      line << std::setprecision(17) << " index=" << result.index
++           << " range_m=" << msg->ranges[result.index] << " heading_rad=" << msg->angle_min;
++    }
++    RCLCPP_INFO(node_->get_logger(), "%s", line.str().c_str());
++  }
++}
+ 
+ const cv::Mat Subscriber::readRosImage(const sensor_msgs::msg::Image::ConstSharedPtr img_msg) const {
+   CHECK(img_msg);

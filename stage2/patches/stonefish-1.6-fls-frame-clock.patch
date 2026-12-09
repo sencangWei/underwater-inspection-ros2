@@ -1,0 +1,169 @@
+--- a/core-source/Library/include/graphics/OpenGLFLS.h
++++ b/core-source/Library/include/graphics/OpenGLFLS.h
+@@ -26,6 +26,7 @@
+ #pragma once
+ 
+ #include "graphics/OpenGLSonar.h"
++#include <cstdint>
+ #include <random>
+ 
+ namespace sf
+@@ -89,10 +90,13 @@
+          \param son a pointer to a sonar sensor
+          */
+         void SetSonar(FLS* s);
++        void SetCaptureStampNs(int64_t stampNs) { captureStampNs_ = stampNs; }
+                  
+     private:
+         //FLS specific
+         FLS* sonar_;
++        int64_t captureStampNs_ = -1;
++        int64_t pendingFrameStampNs_ = -1;
+         std::vector<SonarView> views_;
+         GLuint nBeams_;
+         GLuint nViewBeams_;
+--- a/core-source/Library/include/sensors/vision/FLS.h
++++ b/core-source/Library/include/sensors/vision/FLS.h
+@@ -25,6 +25,7 @@
+ 
+ #pragma once
+ 
++#include <cstdint>
+ #include <functional>
+ #include "sensors/vision/Camera.h"
+ #include "graphics/OpenGLSonar.h"
+@@ -71,6 +72,10 @@
+          \param index the id of the OpenGL camera (here sonar) uploading the data
+          */
+         void NewDataReady(void* data, unsigned int index = 0) override;
++        //! Deliver a raw frame or its display from the capture-stamped PBO slots.
++        void PublishFrameSample(void* data, unsigned int index, int64_t stampNs);
++        int64_t GetFrameStampNs() const { return frameStampNs_; }
++        int64_t GetDisplayStampNs() const { return displayStampNs_; }
+         
+         //! A method used to set a callback function called when new data is available.
+         /*!
+@@ -161,6 +166,8 @@
+         
+         OpenGLFLS* glFLS_;
+         void* sonarData_;
++        int64_t frameStampNs_ = -1;
++        int64_t displayStampNs_ = -1;
+         std::vector<GLubyte> displayData_;
+         glm::vec2 range_;
+         glm::vec2 noise_;
+--- a/core-source/Library/src/graphics/OpenGLFLS.cpp
++++ b/core-source/Library/src/graphics/OpenGLFLS.cpp
+@@ -299,7 +299,7 @@
+         void* src = glMapBuffer(GL_PIXEL_PACK_BUFFER, GL_READ_ONLY);
+         if(src)
+         {
+-            sonar_->NewDataReady(src, 0);
++            sonar_->PublishFrameSample(src, 0, pendingFrameStampNs_);
+             glUnmapBuffer(GL_PIXEL_PACK_BUFFER); //Release pointer to the mapped buffer
+         }
+         
+@@ -307,7 +307,7 @@
+         src = glMapBuffer(GL_PIXEL_PACK_BUFFER, GL_READ_ONLY);
+         if(src)
+         {
+-            sonar_->NewDataReady(src, 1);
++            sonar_->PublishFrameSample(src, 1, pendingFrameStampNs_);
+             glUnmapBuffer(GL_PIXEL_PACK_BUFFER); //Release pointer to the mapped buffer
+         }
+         glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+@@ -502,6 +502,7 @@
+         glGetTexImage(GL_TEXTURE_2D, 0, GL_RGB, GL_UNSIGNED_BYTE, NULL);
+         glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+         OpenGLState::UnbindTexture(TEX_POSTPROCESS1);
++        pendingFrameStampNs_ = captureStampNs_;
+         newData_ = true;
+     }
+ }
+--- a/core-source/Library/src/graphics/OpenGLPipeline.cpp
++++ b/core-source/Library/src/graphics/OpenGLPipeline.cpp
+@@ -44,6 +44,7 @@
+ #include "graphics/OpenGLSegmentationCamera.h"
+ #include "graphics/OpenGLEventBasedCamera.h"
+ #include "graphics/OpenGLSonar.h"
++#include "graphics/OpenGLFLS.h"
+ #include "graphics/OpenGLMSIS.h"
+ #include "graphics/OpenGLAtmosphere.h"
+ #include "graphics/OpenGLLight.h"
+@@ -688,6 +689,8 @@
+                 {
+                     if(auto* msis = dynamic_cast<OpenGLMSIS*>(sonar))
+                         msis->SetCaptureStampNs(drawingStampNs_);
++                    else if(auto* fls = dynamic_cast<OpenGLFLS*>(sonar))
++                        fls->SetCaptureStampNs(drawingStampNs_);
+                 }
+                 //Draw objects and compute sonar data
+                 sonar->ComputeOutput(drawingQueueCopy_);
+--- a/core-source/Library/src/sensors/vision/FLS.cpp
++++ b/core-source/Library/src/sensors/vision/FLS.cpp
+@@ -173,6 +173,11 @@
+ 
+ void FLS::NewDataReady(void* data, unsigned int index)
+ {
++    PublishFrameSample(data, index, -1);
++}
++
++void FLS::PublishFrameSample(void* data, unsigned int index, int64_t stampNs)
++{
+     if(newDataCallback_ != nullptr)
+     {
+         if(index == 0)
+@@ -180,9 +185,13 @@
+             unsigned int w, h;
+             GetDisplayResolution(w, h);
+             memcpy(displayData_.data(), data, w*h*3);
++            displayStampNs_ = stampNs;
+         }
+         else
+         {
++            if(stampNs > 0 && stampNs <= frameStampNs_)
++                return;
++            frameStampNs_ = stampNs;
+             sonarData_ = data;
+             newDataCallback_(this);
+             sonarData_ = nullptr;
+--- a/bridge-source/src/stonefish_ros2/ROS2SimulationManager.cpp
++++ b/bridge-source/src/stonefish_ros2/ROS2SimulationManager.cpp
+@@ -1189,20 +1189,27 @@
+ 
+ void ROS2SimulationManager::FLSScanReady(FLS* fls)
+ {
++    const bool sampleClock = Stage2SampleClockEnabled();
++    const int64_t stampNs = fls->GetFrameStampNs();
++    if(sampleClock && stampNs <= 0)
++    {
++        RCLCPP_WARN_ONCE(nh_->get_logger(), "FLS frame without a capture tick not published in sample-clock mode");
++        return;
++    }
+     //Fill in the data message
+     sensor_msgs::msg::Image::SharedPtr img = sonarMsgPrototypes_[fls->GetName()].first;
+-    img->header.stamp = nh_->get_clock()->now();
++    img->header.stamp = sampleClock ? rclcpp::Time(stampNs, RCL_ROS_TIME) : nh_->get_clock()->now();
+     memcpy(img->data.data(), fls->GetImageDataPointer(), img->step * img->height);
+-
+-    //Fill in the display message
+-    sensor_msgs::msg::Image::SharedPtr disp = sonarMsgPrototypes_[fls->GetName()].second;
+-    disp->header.stamp = img->header.stamp;
+-    memcpy(disp->data.data(), fls->GetDisplayDataPointer(), disp->step * disp->height);
+-
+-    //Publish messages
+     imgPubs_.at(fls->GetName()).publish(img);
+-    imgPubs_.at(fls->GetName() + "/display").publish(disp);
+-
++
++    // If a display readback failed, never attach the newer frame ID to its older buffer.
++    if(!sampleClock || fls->GetDisplayStampNs() == stampNs)
++    {
++        sensor_msgs::msg::Image::SharedPtr disp = sonarMsgPrototypes_[fls->GetName()].second;
++        disp->header.stamp = img->header.stamp;
++        memcpy(disp->data.data(), fls->GetDisplayDataPointer(), disp->step * disp->height);
++        imgPubs_.at(fls->GetName() + "/display").publish(disp);
++    }
+ }
+ 
+ void ROS2SimulationManager::SSSScanReady(SSS* sss)

@@ -1,0 +1,50 @@
+# 阶段三 · B0 点云与建图接线
+
+按共享服务器《stonfish仿真验证SVln2》§5.3 先核对双目和逐束声呐。现有 B0 #15 录包以原速回放，无需启动 Stonefish 或飞控。此处没有地图控制权限、没有替换既有 A* 地图，也没有将 T2 水平候选当成三维位姿。
+
+- `cloud_inputs.py` 严格同步左右图与 CameraInfo。仿真图已平行校正，原右目 CameraInfo Tx 为 0，按当次机器人快照里光轴与 0.120 m 基线恢复 `Tx=-fx·B`，原始录包不改。实机必须提供自身标定，不使用该仿真适配。
+- 双目以 Humble `stereo_image_proc` 生成 `/stage3/stereo/points2`。声呐向 `/stage3/sonar/points` 独立发布每束有效回波，保留采样时刻。它是垂直扇面中心投影，不可据此估计高度、清空空间或当作完整 3D 点。不同时间的束不得使用最后一帧位姿批量落图。
+- `--mapping` 是 **B0 回放接线冒烟**。原始 `/tf`、真值里程计、控制指令不放进 ROS 图。只将同源时间且状态为全状态有效的 SVIn2 反馈变换为隔离的 Z-up / FLU `stage3_odom → stage3_base_link`，保留原戳、旋转协方差、不插值跨缺口。该局部帧不宣称地理 ENU。RTAB-Map 从修正后的双目图 + 同戳外部里程计生成点云和内置 OctoMap 投影。声呐目前只发布给审核，不将单束回波送入与图像同步的 RTAB-Map 组合回调。
+- `score_b0_clouds.py` 单独从磁盘读取真值配准到场景坐标，只用于诊断静止和慢速段轮廓。它不启动 ROS 节点，不将真值送入实时建图或定位。
+
+依赖 ROS 2 Humble、stereo_image_proc、rtabmap_slam 及依赖，Python 使用已有 NumPy、SciPy、Matplotlib、psutil。此次缺失的 25 个包根据 APT 元数据下载并解包到 `.local/stage3-humble/root`，未改系统包，实测版本随证据归档。若使用另一主机，可传 `--runtime` 指定同布局的本地前缀，或在系统安装对应包后使用该节点组。
+
+```bash
+source /opt/ros/humble/setup.bash
+python3 stage3/run_b0_replay.py evidence/phase2/stage2-acceptance-20261208/B0_svin2_15 evidence/phase3/B0_svin2_stereo_msis_NEW --domain 229 --mapping
+python3 stage3/score_b0_clouds.py evidence/phase3/B0_svin2_stereo_msis_NEW
+```
+
+默认复用该次阶段二快照里的本机 Fast DDS SHM。可用 `--transport default` 做传输对照。严格视差诊断参数用 `--stereo-profile strict-diagnostic` 单独试验，不改变 RTAB-Map 内部的匹配方法，也不是正式地图定版。
+
+[阶段小结](../evidence/phase3/phase_summary.md) · [ROS 双目接口](https://index.ros.org/p/stereo_image_proc/) · [RTAB-Map ROS 节点接口](https://github.com/introlab/rtabmap_ros/blob/ros2/rtabmap_slam/doc/rtabmap.md)
+
+## 侧扫三维表面与按采样顺序的地图预览
+
+三维面来自通过左右匹配和跨视角验证的深度。新帧只和已经到达的相机位置互证，不能用后续帧提前显示表面。通过复核的相邻有效像素才可形成三角网格，不补未观测区域。声呐回波另外用原始采样时刻落到局部坐标系，提供水平结构证据，不提供高度。
+
+```bash
+source /opt/ros/humble/setup.bash
+python3 stage3/replay_incremental_surface.py evidence/phase3/B0_svin2_contour_survey_01 evidence/phase3/B0_svin2_incremental_NEW
+python3 stage3/render_incremental_preview.py evidence/phase3/B0_svin2_incremental_NEW
+```
+
+输出关键时刻的地图、逐帧计时、浏览器动画、H.264 预览和最终三维点/面。算法只用现场采样和有效 SVIn2 反馈。回放的实际 CPU 时间与地图测量等待不同，均不等同部署后端到端延迟。回放预先解码录包，不接管推进，不产生新 Costmap。若采集失败，保留原目录，用明确的 `--through-tick` 截断到保护退出之前，仅分析有效前缀。
+
+增量最后一帧与同样输入和门限下的批处理逐字段比较，另可按独立时间窗口回放核对。不同录包的姿态局部原点不共用，离线参考表面覆盖报告可以比集合，不据此把地图拼起来。
+
+## 本机 B0 实时联跑
+
+2026-12-09 的 B0 联跑同时启动 Stonefish 1.6、SVIn2 和 RTAB-Map，不使用录包输入。24.25 s 任务窗口内两路双目 243 对同戳都在地图端看到对应的 CameraInfo，约 10 Hz。RTAB-Map 发布 23 条处理信息，10 次占据图内容实际改变，约 0.41 Hz，低于 1 Hz 地图检查目标。录包仿真时钟和墙钟约 1∶1。处理中位约 29 ms（整次运行），定位一次短暂停止约 0.24 s 后恢复。地图更新源时刻全部有精确匹配的已准入 SVIn2 位姿。地图 TF 与仿真真值隔离。该工况尚无证据表明 GPU 算力是地图更新率的主要瓶颈。没有上云。
+
+该 RTAB-Map 联跑用双目输入，声呐逐束点独立记录。自研三维轮廓是另一条回放展示支路。此结果不代表声呐已经融合进 RTAB-Map，也不代表运动中回环验收、Nav2 或避障完成。
+
+```bash
+source scripts/env.sh
+export STAGE1_BRIDGE_BUILD_ROOT="$PWD/.local/stage2-sample-clock"
+source "$STAGE1_BRIDGE_BUILD_ROOT/bridge-install/local_setup.bash"
+export LD_LIBRARY_PATH="$STAGE1_BRIDGE_BUILD_ROOT/core-install/lib:$LD_LIBRARY_PATH"
+python3 stage3/run_b0_live_rtabmap.py --domain 232 --sequence 1
+```
+
+录包、原始观测、数据库、生成的媒体和本机 SDK 不随 Git 同步。运行前需备齐 Stage 1 1.6 control/description、Stage 2 源采样时钟桥和 SVIn2 估计器构建，以及 ROS 2 Humble 的 RTAB-Map/OctoMap。见 [B0 构建与两端版本约定](B0_LIVE_SETUP.md)。

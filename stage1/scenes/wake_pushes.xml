@@ -1,0 +1,42 @@
+<actuator name="Fx_plus" type="push">
+  <limits max_positive_force="40" max_negative_force="40"/>
+  <watchdog timeout="0.3"/>
+  <origin xyz="0 0 0.10" rpy="0 0 0"/>
+  <link name="base_link"/>
+  <ros_subscriber topic="/stage1/wake/Fx_plus"/>
+</actuator>
+<actuator name="Fx_minus" type="push">
+  <limits max_positive_force="40" max_negative_force="40"/>
+  <watchdog timeout="0.3"/>
+  <origin xyz="0 0 -0.10" rpy="0 0 0"/>
+  <link name="base_link"/>
+  <ros_subscriber topic="/stage1/wake/Fx_minus"/>
+</actuator>
+<actuator name="Fy_plus" type="push">
+  <limits max_positive_force="40" max_negative_force="40"/>
+  <watchdog timeout="0.3"/>
+  <origin xyz="0.10 0 0" rpy="0 0 1.57079632679"/>
+  <link name="base_link"/>
+  <ros_subscriber topic="/stage1/wake/Fy_plus"/>
+</actuator>
+<actuator name="Fy_minus" type="push">
+  <limits max_positive_force="40" max_negative_force="40"/>
+  <watchdog timeout="0.3"/>
+  <origin xyz="-0.10 0 0" rpy="0 0 1.57079632679"/>
+  <link name="base_link"/>
+  <ros_subscriber topic="/stage1/wake/Fy_minus"/>
+</actuator>
+<actuator name="Fz_plus" type="push">
+  <limits max_positive_force="40" max_negative_force="40"/>
+  <watchdog timeout="0.3"/>
+  <origin xyz="0 0.10 0" rpy="0 -1.57079632679 0"/>
+  <link name="base_link"/>
+  <ros_subscriber topic="/stage1/wake/Fz_plus"/>
+</actuator>
+<actuator name="Fz_minus" type="push">
+  <limits max_positive_force="40" max_negative_force="40"/>
+  <watchdog timeout="0.3"/>
+  <origin xyz="0 -0.10 0" rpy="0 -1.57079632679 0"/>
+  <link name="base_link"/>
+  <ros_subscriber topic="/stage1/wake/Fz_minus"/>
+</actuator>

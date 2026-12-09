@@ -1,0 +1,56 @@
+diff --git a/Library/include/graphics/OpenGLSonar.h b/Library/include/graphics/OpenGLSonar.h
+index a8c7dd3..2e7709c 100644
+--- a/Library/include/graphics/OpenGLSonar.h
++++ b/Library/include/graphics/OpenGLSonar.h
+@@ -25,6 +25,8 @@
+ 
+ #pragma once
+ 
++#include <atomic>
++
+ #include "graphics/OpenGLView.h"
+ #include <random>
+ 
+@@ -144,7 +146,7 @@ namespace sf
+         std::uniform_real_distribution<float> randDist_;
+         ColorMap cMap_;
+         bool settingsUpdated_;
+-        bool needsUpdate_;
++        std::atomic<bool> needsUpdate_{false};
+         bool newData_;
+         
+         //OpenGL
+diff --git a/Library/src/graphics/OpenGLSonar.cpp b/Library/src/graphics/OpenGLSonar.cpp
+index f30b15d..2d6bb12 100644
+--- a/Library/src/graphics/OpenGLSonar.cpp
++++ b/Library/src/graphics/OpenGLSonar.cpp
+@@ -43,7 +43,6 @@ std::array<std::unique_ptr<GLSLShader>, 2> OpenGLSonar::sonarVisualizeShader_;
+ OpenGLSonar::OpenGLSonar(glm::vec3 eyePosition, glm::vec3 direction, glm::vec3 sonarUp, glm::uvec2 displayResolution, glm::vec2 range, SonarOutputFormat outputFormat)
+     : OpenGLView(0, 0, displayResolution.x, displayResolution.y), randDist_(0.f, 1.f)
+ {
+-    needsUpdate_ = false;
+     continuous_ = false;
+     newData_ = false;
+     range_ = range;
+@@ -137,18 +136,13 @@ GLfloat OpenGLSonar::GetFOVY() const
+ 
+ void OpenGLSonar::Update()
+ {
+-    needsUpdate_ = true;
++    needsUpdate_.store(true, std::memory_order_relaxed);
+ }
+ 
+ bool OpenGLSonar::NeedsUpdate()
+ {
+-    if(needsUpdate_)
+-    {
+-        needsUpdate_ = false;
+-        return enabled_;
+-    }
+-    else
+-        return false;
++    // Physics and the renderer share a single pending request, not a queue.
++    return needsUpdate_.exchange(false, std::memory_order_relaxed) && enabled_;
+ }
+ 
+ void OpenGLSonar::SetColorMap(ColorMap cm)

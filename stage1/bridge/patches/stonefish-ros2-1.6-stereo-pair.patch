@@ -1,0 +1,193 @@
+diff --git a/include/stonefish_ros2/ROS2SimulationManager.h b/include/stonefish_ros2/ROS2SimulationManager.h
+index 8382d77..0f3f4ed 100644
+--- a/include/stonefish_ros2/ROS2SimulationManager.h
++++ b/include/stonefish_ros2/ROS2SimulationManager.h
+@@ -26,6 +26,7 @@
+ #pragma once
+ 
+ #include <atomic>
++#include <cstdint>
+ #include <chrono>
+ #include <mutex>
+ #include <thread>
+@@ -119,6 +120,7 @@ namespace sf
+         virtual void DestroyScenario();
+ 		virtual void SimulationStepCompleted(Scalar timeStep);
+         virtual void ColorCameraImageReady(ColorCamera* cam);
++        void RegisterStereoCamera(ColorCamera* cam, const std::string& group);
+ 	    virtual void DepthCameraImageReady(DepthCamera* cam);
+         virtual void ThermalCameraImageReady(ThermalCamera* cam);
+         virtual void OpticalFlowCameraImageReady(OpticalFlowCamera* cam);
+@@ -186,6 +188,19 @@ namespace sf
+         void CommCallback(const std_msgs::msg::String::SharedPtr msg, Comm* comm);
+ 
+     private:
++        void ConfigureStereoGroups();
++        void PublishColorCamera(const std::string& name, int64_t stampNs);
++        struct StereoPair
++        {
++            std::vector<ColorCamera*> cameras;
++            uint64_t snapshot{0};
++            int64_t stampNs{0};
++            uint8_t ready{0};
++            bool active{false};
++        };
++        std::unordered_map<std::string, StereoPair> stereoPairs_;
++        std::unordered_map<ColorCamera*, StereoPair*> stereoCameraPairs_;
++
+         void StartThrusterCommandReceiver();
+         void StopThrusterCommandReceiver();
+         rclcpp::CallbackGroup::SharedPtr thrusterCommandGroup_;
+diff --git a/src/stonefish_ros2/ROS2ScenarioParser.cpp b/src/stonefish_ros2/ROS2ScenarioParser.cpp
+index d1ac211..6a51db7 100644
+--- a/src/stonefish_ros2/ROS2ScenarioParser.cpp
++++ b/src/stonefish_ros2/ROS2ScenarioParser.cpp
+@@ -903,6 +903,8 @@ std::unique_ptr<Sensor, SensorDeleter> ROS2ScenarioParser::ParseSensor(XMLElemen
+                         imgPubs[sensorName] = imgTrans->advertise(it->second + "/image_color", queueSize);
+                         pubs[sensorName + "/info"] = nh_->create_publisher<sensor_msgs::msg::CameraInfo>(it->second + "/camera_info", queueSize);
+                         ColorCamera* cam = static_cast<ColorCamera*>(sens.get());
++                        if (auto group = pubTopics.find("stereo_group"); group != pubTopics.end())
++                            sim->RegisterStereoCamera(cam, std::string(namePrefix) + "/" + group->second);
+                         cam->InstallNewDataHandler(std::bind(&ROS2SimulationManager::ColorCameraImageReady, sim, _1));
+                         camMsgProto[sensorName] = ROS2Interface::GenerateCameraMsgPrototypes(cam, false, frameIdStr);
+                     }
+diff --git a/src/stonefish_ros2/ROS2SimulationManager.cpp b/src/stonefish_ros2/ROS2SimulationManager.cpp
+index 58f42a2..72fec25 100644
+--- a/src/stonefish_ros2/ROS2SimulationManager.cpp
++++ b/src/stonefish_ros2/ROS2SimulationManager.cpp
+@@ -39,6 +39,7 @@
+ 
+ #include <algorithm>
+ #include <cmath>
++#include <cstdlib>
+ #include <exception>
+ 
+ #include <Stonefish/entities/animation/ManualTrajectory.h>
+@@ -242,6 +243,9 @@ void ROS2SimulationManager::BuildScenario()
+     if(!success2)
+         RCLCPP_ERROR(nh_->get_logger(), "Parser log file '%s' could not be saved!", logPath.c_str());
+ 
++    if(success)
++        ConfigureStereoGroups();
++
+     // Standard services
+     srvs_["enable_currents"] = nh_->create_service<std_srvs::srv::Trigger>("enable_currents", std::bind(&ROS2SimulationManager::EnableCurrentsService, this, _1, _2));
+     srvs_["disable_currents"] = nh_->create_service<std_srvs::srv::Trigger>("disable_currents", std::bind(&ROS2SimulationManager::DisableCurrentsService, this, _1, _2));
+@@ -265,6 +269,8 @@ void ROS2SimulationManager::DestroyScenario()
+     }
+     appliedUniformVelocityPub_.reset();
+     srvs_.clear();
++    stereoCameraPairs_.clear();
++    stereoPairs_.clear();
+     cameraMsgPrototypes_.clear();
+     sonarMsgPrototypes_.clear();
+     rosRobots_.clear();
+@@ -958,20 +964,98 @@ void ROS2SimulationManager::SimulationStepCompleted(Scalar timeStep)
+     }
+ }
+ 
+-void ROS2SimulationManager::ColorCameraImageReady(ColorCamera* cam)
++void ROS2SimulationManager::RegisterStereoCamera(ColorCamera* cam, const std::string& group)
+ {
+-    //Fill in the image message
+-    sensor_msgs::msg::Image::SharedPtr img = cameraMsgPrototypes_[cam->GetName()].first;
+-    img->header.stamp = nh_->get_clock()->now();
+-    memcpy(img->data.data(), (uint8_t*)cam->GetImageDataPointer(), img->step * img->height);
++    stereoPairs_[group].cameras.push_back(cam);
++}
+ 
+-    //Fill in the info message
+-    sensor_msgs::msg::CameraInfo::SharedPtr info = cameraMsgPrototypes_[cam->GetName()].second;
++void ROS2SimulationManager::ConfigureStereoGroups()
++{
++    for(auto& [group, pair] : stereoPairs_)
++    {
++        for(auto* cam : pair.cameras)
++            stereoCameraPairs_.emplace(cam, &pair);
++        if(pair.cameras.size() != 2 || pair.cameras[0]->GetUpdateFrequency() <= 0 ||
++           pair.cameras[0]->GetUpdateFrequency() != pair.cameras[1]->GetUpdateFrequency() ||
++           nh_->get_clock()->ros_time_is_active())
++        {
++            RCLCPP_ERROR(nh_->get_logger(),
++                         "Stereo group '%s' needs exactly two equal positive rates and ROS system time; suppressing this group",
++                         group.c_str());
++            continue;
++        }
++        pair.active = true;
++        for(auto* cam : pair.cameras)
++            cam->SetStereoGroup(group);
++        RCLCPP_INFO(nh_->get_logger(), "Stereo group '%s' uses one capture snapshot: %s, %s",
++                    group.c_str(), pair.cameras[0]->GetName().c_str(), pair.cameras[1]->GetName().c_str());
++    }
++}
++
++void ROS2SimulationManager::PublishColorCamera(const std::string& name, int64_t stampNs)
++{
++    auto& [img, info] = cameraMsgPrototypes_.at(name);
++    img->header.stamp = rclcpp::Time(stampNs);
+     info->header.stamp = img->header.stamp;
++    imgPubs_.at(name).publish(img);
++    std::static_pointer_cast<rclcpp::Publisher<sensor_msgs::msg::CameraInfo>>(pubs_.at(name + "/info"))->publish(*info);
++}
+ 
+-    //Publish messages
+-    imgPubs_.at(cam->GetName()).publish(img);
+-    std::static_pointer_cast<rclcpp::Publisher<sensor_msgs::msg::CameraInfo>>(pubs_.at(cam->GetName() + "/info"))->publish(*info);
++void ROS2SimulationManager::ColorCameraImageReady(ColorCamera* cam)
++{
++    auto& img = cameraMsgPrototypes_.at(cam->GetName()).first;
++    auto group = stereoCameraPairs_.find(cam);
++    if(group == stereoCameraPairs_.end())
++    {
++        const auto stamp = nh_->get_clock()->now();
++        memcpy(img->data.data(), cam->GetImageDataPointer(), img->step * img->height);
++        PublishColorCamera(cam->GetName(), stamp.nanoseconds());
++        return;
++    }
++
++    // The two PBO callbacks can return at different wall times. Only match a
++    // frame to the other eye from its original drawing snapshot.
++    StereoPair& pair = *group->second;
++    const auto snapshot = cam->GetCaptureSnapshotId();
++    const auto stamp = cam->GetCaptureStampNs();
++    if(!pair.active || !snapshot || stamp <= 0 || snapshot < pair.snapshot)
++        return;
++    if(nh_->get_clock()->ros_time_is_active())
++    {
++        pair.ready = 3;
++        RCLCPP_ERROR_ONCE(nh_->get_logger(),
++                          "Stereo capture uses system-time snapshots; grouped output suspended while ROS sim time is active");
++        return;
++    }
++    if(snapshot != pair.snapshot)
++    {
++        pair.snapshot = snapshot;
++        pair.stampNs = stamp;
++        pair.ready = 0;
++    }
++    const uint8_t eye = (pair.cameras[0] == cam) ? 1 : 2;
++    if(stamp != pair.stampNs || (pair.ready & eye))
++        return;
++    memcpy(img->data.data(), cam->GetImageDataPointer(), img->step * img->height);
++    pair.ready |= eye;
++    if(pair.ready == 3)
++    {
++        static const bool trace = [] {
++            const auto* env = std::getenv("STAGE1_STEREO_TRACE");
++            return env && std::string_view(env) == "1";
++        }();
++        const auto start = trace ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
++        for(const auto* camera : pair.cameras)
++            PublishColorCamera(camera->GetName(), stamp);
++        if(trace)
++        {
++            const auto usec = std::chrono::duration_cast<std::chrono::microseconds>(
++                std::chrono::steady_clock::now() - start).count();
++            RCLCPP_INFO(nh_->get_logger(), "STAGE1_STEREO snapshot=%llu stamp_ns=%lld publish_us=%lld",
++                        static_cast<unsigned long long>(snapshot), static_cast<long long>(stamp),
++                        static_cast<long long>(usec));
++        }
++    }
+ }
+ 
+ void ROS2SimulationManager::DepthCameraImageReady(DepthCamera* cam)

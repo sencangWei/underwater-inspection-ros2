@@ -1,0 +1,362 @@
+diff --git a/Library/include/graphics/OpenGLMSIS.h b/Library/include/graphics/OpenGLMSIS.h
+index 46cb7d9..e9c411f 100644
+--- a/Library/include/graphics/OpenGLMSIS.h
++++ b/Library/include/graphics/OpenGLMSIS.h
+@@ -26,6 +26,7 @@
+ #pragma once
+ 
+ #include "graphics/OpenGLSonar.h"
++#include <chrono>
+ #include <random>
+ 
+ namespace sf
+@@ -71,6 +72,7 @@ namespace sf
+         
+         //! A method that updates sonar world transform.
+         void UpdateTransform() override;
++        bool NeedsUpdate() override;
+ 
+         //! A method to set the noise properties of the sonar.
+         /*!
+@@ -84,6 +86,32 @@ namespace sf
+          */
+         void SetSonar(MSIS* s);
+         
++    private:
++        struct Readback
++        {
++            GLuint buffer = 0;
++            GLsync fence = nullptr;
++            GLint step = 0;
++            glm::vec2 range{};
++            std::chrono::steady_clock::time_point submitted{};
++        };
++
++        void PollReadbacks();
++        void UpdateBeamRotation();
++
++        bool asyncReadback_ = false;
++        bool traceReadback_ = false;
++        std::array<Readback, 3> readbacks_{};
++        std::vector<uint8_t> readbackImage_;
++        unsigned int readbackFront_ = 0;
++        unsigned int readbackCount_ = 0;
++        unsigned int readbackSubmitted_ = 0;
++        unsigned int readbackPublished_ = 0;
++        unsigned int readbackNotReady_ = 0;
++        unsigned int readbackFull_ = 0;
++        double readbackMapMs_ = 0.0;
++        double readbackAgeMs_ = 0.0;
++
+     protected:
+         //MSIS specific
+         MSIS* sonar_;
+diff --git a/Library/include/sensors/vision/MSIS.h b/Library/include/sensors/vision/MSIS.h
+index 359730f..fd3c31f 100644
+--- a/Library/include/sensors/vision/MSIS.h
++++ b/Library/include/sensors/vision/MSIS.h
+@@ -25,6 +25,8 @@
+ 
+ #pragma once
+ 
++#include <atomic>
++
+ #include <functional>
+ #include "sensors/vision/Camera.h"
+ #include "graphics/OpenGLSonar.h"
+@@ -144,6 +146,17 @@ namespace sf
+         //! A method returning the current rotation step.
+         int GetCurrentRotationStep() const;
+ 
++        // The renderer may acquire a later beam before this callback's GPU
++        // result is ready. These getters describe data during the callback.
++        struct BeamSample
++        {
++            int step;
++            glm::vec2 range;
++        };
++        const BeamSample& GetBeamSample() const { return beamSample_; }
++        void PublishBeamSample(void* data, BeamSample sample);
++        void AdvanceRotationStep();
++
+         //! A method returning the current bean index in the sonar image.
+         GLuint GetCurrentBeamIndex() const;
+ 
+@@ -188,7 +201,8 @@ namespace sf
+         OpenGLMSIS* glMSIS_;
+         void* sonarData_;
+         std::vector<GLubyte> displayData_;
+-        int currentStep_;
++        std::atomic<int> currentStep_;
++        BeamSample beamSample_{};
+         bool cw_;
+         glm::ivec2 roi_;
+         bool fullRotation_;
+diff --git a/Library/src/graphics/OpenGLMSIS.cpp b/Library/src/graphics/OpenGLMSIS.cpp
+index dabfb47..413c0c5 100644
+--- a/Library/src/graphics/OpenGLMSIS.cpp
++++ b/Library/src/graphics/OpenGLMSIS.cpp
+@@ -26,6 +26,7 @@
+ #include "graphics/OpenGLMSIS.h"
+ 
+ #include <algorithm>
++#include <cstdio>
+ #include <cstdlib>
+ #include <cstring>
+ #include "core/GraphicalSimulationApp.h"
+@@ -216,6 +217,16 @@ OpenGLMSIS::OpenGLMSIS(glm::vec3 eyePosition, glm::vec3 direction, glm::vec3 son
+ 
+ OpenGLMSIS::~OpenGLMSIS()
+ {
++    if(traceReadback_ && asyncReadback_)
++        std::fprintf(stderr, "STAGE1_MSIS_READBACK_TOTAL submitted=%u published=%u pending=%u not_ready=%u full_frames=%u\n",
++                     readbackSubmitted_, readbackPublished_, readbackCount_, readbackNotReady_, readbackFull_);
++    for(auto& readback : readbacks_)
++    {
++        if(readback.fence)
++            glDeleteSync(readback.fence);
++        if(readback.buffer)
++            glDeleteBuffers(1, &readback.buffer);
++    }
+     glDeleteTextures(2, outputTex_);
+ }
+ 
+@@ -311,12 +322,78 @@ void OpenGLMSIS::UpdateTransform()
+         newData_ = false;
+     }
+ 
+-    //Update rotation
++    UpdateBeamRotation();
++}
++
++void OpenGLMSIS::UpdateBeamRotation()
++{
+     currentStep_ = sonar_->GetCurrentRotationStep();
+     GLfloat rotAngle = currentStep_ * (2.f*M_PI/(GLfloat)nSteps_);
+     beamRotation_ = glm::rotate(rotAngle, glm::vec3(0.f,1.f,0.f));
+ }
+ 
++bool OpenGLMSIS::NeedsUpdate()
++{
++    if(asyncReadback_)
++    {
++        // Called by the render scheduler outside the drawing snapshot mutex.
++        PollReadbacks();
++        if(readbackCount_ == readbacks_.size())
++        {
++            ++readbackFull_;
++            return false; // Keep the pending request, without skipping a rotor step.
++        }
++    }
++    return OpenGLSonar::NeedsUpdate();
++}
++
++void OpenGLMSIS::PollReadbacks()
++{
++    while(readbackCount_ > 0)
++    {
++        auto& readback = readbacks_[readbackFront_];
++        const GLenum result = glClientWaitSync(readback.fence, GL_SYNC_FLUSH_COMMANDS_BIT, 0);
++        if(result == GL_TIMEOUT_EXPIRED)
++        {
++            ++readbackNotReady_;
++            return;
++        }
++        if(result != GL_ALREADY_SIGNALED && result != GL_CONDITION_SATISFIED)
++            cCritical("MSIS GPU readback fence failed");
++
++        const auto mapBegin = std::chrono::steady_clock::now();
++        glBindBuffer(GL_PIXEL_PACK_BUFFER, readback.buffer);
++        const void* src = glMapBuffer(GL_PIXEL_PACK_BUFFER, GL_READ_ONLY);
++        if(!src)
++            cCritical("MSIS GPU readback mapping failed");
++        std::memcpy(readbackImage_.data(), src, readbackImage_.size());
++        if(glUnmapBuffer(GL_PIXEL_PACK_BUFFER) != GL_TRUE)
++            cCritical("MSIS GPU readback buffer corrupted");
++        glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
++        if(traceReadback_)
++        {
++            using Milliseconds = std::chrono::duration<double, std::milli>;
++            const auto copied = std::chrono::steady_clock::now();
++            readbackMapMs_ += Milliseconds(copied - mapBegin).count();
++            readbackAgeMs_ += Milliseconds(copied - readback.submitted).count();
++        }
++
++        glDeleteSync(readback.fence);
++        readback.fence = nullptr;
++        readbackFront_ = (readbackFront_ + 1) % readbacks_.size();
++        --readbackCount_;
++        sonar_->PublishBeamSample(readbackImage_.data(), {readback.step, readback.range});
++        ++readbackPublished_;
++        if(traceReadback_ && readbackPublished_ % 32 == 0)
++        {
++            std::fprintf(stderr, "STAGE1_MSIS_READBACK submitted=%u published=%u pending=%u not_ready=%u full_frames=%u map_mean_ms=%.3f age_mean_ms=%.3f\n",
++                         readbackSubmitted_, readbackPublished_, readbackCount_, readbackNotReady_, readbackFull_,
++                         readbackMapMs_ / 32.0, readbackAgeMs_ / 32.0);
++            readbackMapMs_ = readbackAgeMs_ = 0.0;
++        }
++    }
++}
++
+ void OpenGLMSIS::SetNoise(glm::vec2 signalStdDev)
+ {
+     noise_ = signalStdDev;
+@@ -326,6 +403,24 @@ void OpenGLMSIS::SetSonar(MSIS* s)
+ {
+     sonar_ = s;
+ 
++    const char* async = std::getenv("STAGE1_MSIS_ASYNC_READBACK");
++    const char* trace = std::getenv("STAGE1_GRAPHICS_TIMING");
++    asyncReadback_ = UseExternalMSISPreview() && outputFormat_ == SonarOutputFormat::U8
++                      && async && std::strcmp(async, "1") == 0;
++    traceReadback_ = trace && std::strcmp(trace, "1") == 0;
++    if(asyncReadback_)
++    {
++        readbackImage_.resize(nSteps_ * nBins_);
++        for(auto& readback : readbacks_)
++        {
++            glGenBuffers(1, &readback.buffer);
++            glBindBuffer(GL_PIXEL_PACK_BUFFER, readback.buffer);
++            glBufferData(GL_PIXEL_PACK_BUFFER, readbackImage_.size(), nullptr, GL_STREAM_READ);
++        }
++        glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
++        return;
++    }
++
+     glGenBuffers(1, &outputPBO_);
+     glBindBuffer(GL_PIXEL_PACK_BUFFER, outputPBO_);
+     switch (outputFormat_)
+@@ -489,6 +584,28 @@ void OpenGLMSIS::DrawLDR(GLuint destinationFBO, bool updated)
+     //Copy texture to sonar buffer
+     if(sonar_ != nullptr && updated)
+     {
++        if(asyncReadback_)
++        {
++            if(readbackCount_ == readbacks_.size())
++                cCritical("MSIS render scheduler attempted to overwrite a GPU readback");
++            auto& readback = readbacks_[(readbackFront_ + readbackCount_) % readbacks_.size()];
++            readback.step = currentStep_;
++            readback.range = range_;
++            readback.submitted = std::chrono::steady_clock::now();
++            OpenGLState::BindTexture(TEX_POSTPROCESS1, GL_TEXTURE_2D, outputTex_[1]);
++            glBindBuffer(GL_PIXEL_PACK_BUFFER, readback.buffer);
++            glGetTexImage(GL_TEXTURE_2D, 0, GL_RED, GL_UNSIGNED_BYTE, nullptr);
++            glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
++            OpenGLState::UnbindTexture(TEX_POSTPROCESS1);
++            readback.fence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
++            if(!readback.fence)
++                cCritical("MSIS failed to create a GPU readback fence");
++            ++readbackCount_;
++            ++readbackSubmitted_;
++            sonar_->AdvanceRotationStep();
++            UpdateBeamRotation();
++            return;
++        }
+         OpenGLState::BindTexture(TEX_POSTPROCESS1, GL_TEXTURE_2D, outputTex_[1]);
+         glBindBuffer(GL_PIXEL_PACK_BUFFER, outputPBO_);
+         switch (outputFormat_)
+diff --git a/Library/src/sensors/vision/MSIS.cpp b/Library/src/sensors/vision/MSIS.cpp
+index 2100254..ee2aa49 100644
+--- a/Library/src/sensors/vision/MSIS.cpp
++++ b/Library/src/sensors/vision/MSIS.cpp
+@@ -141,12 +141,12 @@ Scalar MSIS::GetRotationStepAngle() const
+ 
+ int MSIS::GetCurrentRotationStep() const
+ {
+-    return currentStep_;
++    return currentStep_.load(std::memory_order_relaxed);
+ }
+ 
+ GLuint MSIS::GetCurrentBeamIndex() const
+ {
+-    return (GLuint)(currentStep_ + (GLint)(resX_/2));
++    return (GLuint)(GetCurrentRotationStep() + (GLint)(resX_/2));
+ }
+ 
+ Scalar MSIS::GetRangeMin() const
+@@ -220,41 +220,51 @@ void MSIS::InstallNewDataHandler(std::function<void(MSIS*)> callback)
+ 
+ void MSIS::NewDataReady(void* data, unsigned int index)
+ {
+-    if(newDataCallback_ != nullptr)
++    if(index == 0)
+     {
+-        if(index == 0)
++        if(newDataCallback_ != nullptr)
+         {
+             unsigned int w, h;
+             GetDisplayResolution(w, h);
+             memcpy(displayData_.data(), data, w*h*3);
+         }
+-        else
+-        {
+-            sonarData_ = data;
+-            newDataCallback_(this);
+-            sonarData_ = nullptr;
+-        }
+     }
++    else
++    {
++        PublishBeamSample(data, {GetCurrentRotationStep(), range_});
++        AdvanceRotationStep();
++    }
++}
+ 
+-    if(index == 1)
++void MSIS::PublishBeamSample(void* data, BeamSample sample)
++{
++    if(newDataCallback_ != nullptr)
+     {
+-        currentStep_ += cw_ ? 1 : -1;
+-        
+-        if(fullRotation_)
+-        {
+-            if(cw_ && currentStep_ > roi_.y)
+-                currentStep_ = roi_.x;
+-            else if(!cw_ && currentStep_ < roi_.x)
+-                currentStep_ = roi_.y;
+-        }
+-        else
+-        {
+-            if(cw_ && currentStep_ == roi_.y)
+-                cw_ = false;
+-            else if(!cw_ && currentStep_ == roi_.x)
+-                cw_ = true;
+-        }
++        beamSample_ = sample;
++        sonarData_ = data;
++        newDataCallback_(this);
++        sonarData_ = nullptr;
++    }
++}
++
++void MSIS::AdvanceRotationStep()
++{
++    int next = GetCurrentRotationStep() + (cw_ ? 1 : -1);
++    if(fullRotation_)
++    {
++        if(cw_ && next > roi_.y)
++            next = roi_.x;
++        else if(!cw_ && next < roi_.x)
++            next = roi_.y;
++    }
++    else
++    {
++        if(cw_ && next == roi_.y)
++            cw_ = false;
++        else if(!cw_ && next == roi_.x)
++            cw_ = true;
+     }
++    currentStep_.store(next, std::memory_order_relaxed);
+ }
+ 
+ void MSIS::InternalUpdate(Scalar dt)
+@@ -326,7 +336,7 @@ std::vector<Renderable> MSIS::Render()
+             hAngle += fovStep;
+         }
+         //Current beam position
+-        hAngle = currentStep_ * stepSize_;
++        hAngle = GetCurrentRotationStep() * stepSize_;
+         GLfloat zc = cosf(hAngle) * cosVAngle;
+         GLfloat xc = sinf(hAngle) * cosVAngle;
+         points->push_back(glm::vec3(0,0,0));

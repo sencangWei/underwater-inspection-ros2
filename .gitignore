@@ -7,3 +7,11 @@ __pycache__/
 evidence/raw/
 evidence/rosbag*/
 evidence/**/*.mp4
+evidence/**/*.db3
+evidence/**/*.db3-*
+evidence/**/*.mcap
+evidence/**/*.bag
+evidence/**/*.db3.zst
+evidence/**/*.mcap.zst
+evidence/**/*.bag.zst
+evidence/**/*.packing

@@ -1,0 +1,722 @@
+diff --git a/Library/src/core/GraphicalSimulationApp.cpp b/Library/src/core/GraphicalSimulationApp.cpp
+--- a/Library/src/core/GraphicalSimulationApp.cpp
++++ b/Library/src/core/GraphicalSimulationApp.cpp
+@@ -34,6 +34,7 @@
+ #include "graphics/OpenGLPipeline.h"
+ #include "graphics/OpenGLConsole.h"
+ #include "graphics/OpenGLPrinter.h"
++#include "graphics/PreviewChineseUI.h"
+ #include "graphics/IMGUI.h"
+ #include "graphics/OpenGLTrackball.h"
+ #include "utils/SystemUtil.hpp"
+@@ -220,7 +221,7 @@
+     SDL_GL_SetAttribute(SDL_GL_SHARE_WITH_CURRENT_CONTEXT, 1);
+     
+     //Create window
+-    window_ = SDL_CreateWindow(GetName().c_str(),
++    window_ = SDL_CreateWindow(preview_ui::Text(GetName().c_str()),
+                               SDL_WINDOWPOS_CENTERED,
+                               SDL_WINDOWPOS_CENTERED,
+                               windowW_,
+@@ -314,10 +315,13 @@
+ {
+     if(GetGlPipeline()->GetContent()->GetViewsCount() == 0)
+     {
+-        std::unique_ptr<OpenGLTrackball> trackball = std::make_unique<OpenGLTrackball>(glm::vec3(0.f,0.f,-1.f), 5.0, glm::vec3(0.f,0.f,-1.f), 0, 0, 
++        const bool overview = preview_ui::EnvFlag("STONEFISH_PREVIEW_OVERVIEW");
++        const glm::vec3 center = overview ? glm::vec3(0.f, 0.f, preview_ui::OverviewCenterDepth()) : glm::vec3(0.f, 0.f, -1.f);
++        const GLfloat radius = overview ? 13.5f : 5.f;
++        auto trackball = std::make_unique<OpenGLTrackball>(center, radius, glm::vec3(0.f, 0.f, -1.f), 0, 0,
+             GetWindowWidth(), GetWindowHeight(), 90.f, glm::vec2(STD_NEAR_PLANE_DISTANCE, STD_FAR_PLANE_DISTANCE));
+         trackball_ = trackball.get();
+-        trackball_->Rotate(glm::quat(glm::eulerAngleYXZ(0.0, 0.0, 0.25)));
++        trackball_->Rotate(glm::quat(overview ? glm::eulerAngleYXZ(0.0, 0.30, 0.42) : glm::eulerAngleYXZ(0.0, 0.0, 0.25)));
+         GetGlPipeline()->GetContent()->AddView(std::move(trackball));
+     }
+ }
+@@ -675,7 +679,7 @@
+     GLfloat offset = 10.f;
+     gui_->DoPanel(10.f, offset, 160.f, ocn != nullptr ? 226.f : 159.f);
+     offset += 5.f;
+-    gui_->DoLabel(15.f, offset, "DEBUG");
++    gui_->DoLabel(15.f, offset, preview_ui::Text("DEBUG"));
+     offset += 15.f;
+     
+     Uid id;
+@@ -683,42 +687,42 @@
+     
+     id.item = 0;
+     bool displayPhysical = GetSimulationManager()->GetSolidDisplayMode() == DisplayMode::PHYSICAL; 
+-    displayPhysical = gui_->DoCheckBox(id, 15.f, offset, 110.f, displayPhysical, "Physical objects");
++    displayPhysical = gui_->DoCheckBox(id, 15.f, offset, 110.f, displayPhysical, preview_ui::Text("Physical objects"));
+     GetSimulationManager()->SetSolidDisplayMode(displayPhysical ? DisplayMode::PHYSICAL : DisplayMode::GRAPHICAL);
+     offset += 22.f;
+     
+     id.item = 1;
+-    hs.showCoordSys = gui_->DoCheckBox(id, 15.f, offset, 110.f, hs.showCoordSys, "Frames");
++    hs.showCoordSys = gui_->DoCheckBox(id, 15.f, offset, 110.f, hs.showCoordSys, preview_ui::Text("Frames"));
+     offset += 22.f;
+     
+     id.item = 2;
+-    hs.showSensors = gui_->DoCheckBox(id, 15.f, offset, 110.f, hs.showSensors, "Sensors");
++    hs.showSensors = gui_->DoCheckBox(id, 15.f, offset, 110.f, hs.showSensors, preview_ui::Text("Sensors"));
+     offset += 22.f;
+     
+     id.item = 3;
+-    hs.showActuators = gui_->DoCheckBox(id, 15.f, offset, 110.f, hs.showActuators, "Actuators");
++    hs.showActuators = gui_->DoCheckBox(id, 15.f, offset, 110.f, hs.showActuators, preview_ui::Text("Actuators"));
+     offset += 22.f;
+     
+     id.item = 4;
+-    hs.showJoints = gui_->DoCheckBox(id, 15.f, offset, 110.f, hs.showJoints, "Joints");
++    hs.showJoints = gui_->DoCheckBox(id, 15.f, offset, 110.f, hs.showJoints, preview_ui::Text("Joints"));
+     offset += 22.f;
+     
+     id.item = 5;
+-    hs.showBulletDebugInfo = gui_->DoCheckBox(id, 15.f, offset, 110.f, hs.showBulletDebugInfo, "Collision");
++    hs.showBulletDebugInfo = gui_->DoCheckBox(id, 15.f, offset, 110.f, hs.showBulletDebugInfo, preview_ui::Text("Collision"));
+     offset += 22.f;
+     
+     if(ocn != nullptr)
+     {
+         id.item = 6;
+-        hs.showForces = gui_->DoCheckBox(id, 15.f, offset, 110.f, hs.showForces, "Fluid Forces");
++        hs.showForces = gui_->DoCheckBox(id, 15.f, offset, 110.f, hs.showForces, preview_ui::Text("Fluid Forces"));
+         offset += 22.f;
+     
+         id.item = 7;
+-        hs.showFluidDynamics = gui_->DoCheckBox(id, 15.f, offset, 110.f, hs.showFluidDynamics, "Hydrodynamics");
++        hs.showFluidDynamics = gui_->DoCheckBox(id, 15.f, offset, 110.f, hs.showFluidDynamics, preview_ui::Text("Hydrodynamics"));
+         offset += 22.f;
+ 
+         id.item = 8;
+-        hs.showOceanVelocityField = gui_->DoCheckBox(id, 15.f, offset, 110.f, hs.showOceanVelocityField, "Water velocity");
++        hs.showOceanVelocityField = gui_->DoCheckBox(id, 15.f, offset, 110.f, hs.showOceanVelocityField, preview_ui::Text("Water velocity"));
+         offset += 22.f;
+     }
+     
+@@ -730,16 +734,16 @@
+     
+     gui_->DoPanel(10.f, offset, 160.f, 125.f);
+     offset += 5.f;
+-    gui_->DoLabel(15.f, offset, "SUN POSITION");
++    gui_->DoLabel(15.f, offset, preview_ui::Text("SUN POSITION"));
+     offset += 15.f;
+     
+     id.owner = 1;
+     id.item = 0;
+-    az = gui_->DoSlider(id, 15.f, offset, 150.f, Scalar(-180), Scalar(180), az, "Azimuth[deg]");
++    az = gui_->DoSlider(id, 15.f, offset, 150.f, Scalar(-180), Scalar(180), az, preview_ui::Text("Azimuth[deg]"));
+     offset += 50.f;
+     
+     id.item = 1;
+-    elev = gui_->DoSlider(id, 15.f, offset, 150.f, Scalar(-10), Scalar(90), elev, "Elevation[deg]");
++    elev = gui_->DoSlider(id, 15.f, offset, 150.f, Scalar(-10), Scalar(90), elev, preview_ui::Text("Elevation[deg]"));
+     offset += 61.f;
+     
+     GetSimulationManager()->GetAtmosphere()->SetSunPosition(az, elev);
+@@ -751,23 +755,30 @@
+         
+         bool oceanOn = ocn->IsRenderable();
+         
+-        gui_->DoPanel(10.f, offset, 160.f, oceanOn ? 112.f : 33.f);
++        const bool explainWaterType = oceanOn && preview_ui::Chinese();
++        const GLfloat noteHeight = explainWaterType ? 16.f : 0.f;
++        gui_->DoPanel(10.f, offset, 160.f, oceanOn ? 112.f + noteHeight : 33.f);
+         offset += 5.f;
+        
+         id.owner = 2;
+         id.item = 0;
+-        ocn->SetRenderable(gui_->DoCheckBox(id, 15.f, offset, 110.f, oceanOn, "OCEAN"));
++        ocn->SetRenderable(gui_->DoCheckBox(id, 15.f, offset, 110.f, oceanOn, preview_ui::Text("OCEAN")));
+         offset += 26.f;
+         
+         if(oceanOn)
+         {
+             id.item = 1;
+-            waterType = gui_->DoSlider(id, 15.f, offset, 150.f, Scalar(0), Scalar(1), waterType, "Jerlov water type");
++            waterType = gui_->DoSlider(id, 15.f, offset, 150.f, Scalar(0), Scalar(1), waterType, preview_ui::Text("Jerlov water type"));
+             ocn->SetWaterType(waterType);
+             offset += 50.f;
++            if(explainWaterType)
++            {
++                gui_->DoLabel(20.f, offset - 2.f, preview_ui::Text("Water type is not a turbidity reading"));
++                offset += noteHeight;
++            }
+             
+             id.item = 2;
+-            ocn->SetParticles(gui_->DoCheckBox(id, 19.f, offset, 110.f, ocn->HasParticles(), "Suspended particles"));
++            ocn->SetParticles(gui_->DoCheckBox(id, 19.f, offset, 110.f, ocn->HasParticles(), preview_ui::Text("Suspended particles")));
+             offset += 29.f;
+         }
+ 
+@@ -777,13 +788,13 @@
+     //Main view exposure
+     gui_->DoPanel(10.f, offset, 160.f, 126.f);
+     offset += 5.f;
+-    gui_->DoLabel(15.f, offset, "VIEW");
++    gui_->DoLabel(15.f, offset, preview_ui::Text("VIEW"));
+     offset += 15.f;
+     
+     id.owner = 3;
+     id.item = 0;
+     std::vector<std::string> options;
+-    options.push_back("Free");
++    options.push_back(preview_ui::Text("Free"));
+ 
+     unsigned int selected = 0;
+     unsigned int newSelected = 0;
+@@ -814,7 +825,7 @@
+         ++eid;
+     }
+ 
+-    newSelected = gui_->DoComboBox(id, 15.f, offset, 150.f, options, selected, "Trackball center");
++    newSelected = gui_->DoComboBox(id, 15.f, offset, 150.f, options, selected, preview_ui::Text("Trackball center"));
+     
+     if(newSelected != selected)
+     {
+@@ -833,7 +844,7 @@
+     
+     id.owner = 3;
+     id.item = 1;
+-    trackball_->SetExposureCompensation(gui_->DoSlider(id, 15.f, offset, 150.f, Scalar(-3), Scalar(3), trackball_->GetExposureCompensation(), "Exposure[EV]"));
++    trackball_->SetExposureCompensation(gui_->DoSlider(id, 15.f, offset, 150.f, Scalar(-3), Scalar(3), trackball_->GetExposureCompensation(), preview_ui::Text("Exposure[EV]")));
+     offset += 61.f;
+     
+     //Picked entity information
+@@ -847,13 +858,13 @@
+                 
+                 gui_->DoPanel(10.f, offset, 160.f, 66.f);
+                 offset += 5.f;
+-                gui_->DoLabel(15.f, offset, "SELECTION INFO");
++                gui_->DoLabel(15.f, offset, preview_ui::Text("SELECTION INFO"));
+                 offset += 16.f;
+-                gui_->DoLabel(18.f, offset, std::string("Name: ") + ent->GetName());
++                gui_->DoLabel(18.f, offset, std::string(preview_ui::Text("Name: ")) + ent->GetName());
+                 offset += 14.f;
+-                gui_->DoLabel(18.f, offset, std::string("Type: Static"));
++                gui_->DoLabel(18.f, offset, std::string(preview_ui::Text("Type: Static")));
+                 offset += 14.f;
+-                gui_->DoLabel(18.f, offset, std::string("Material: ") + ent->GetMaterial().name);
++                gui_->DoLabel(18.f, offset, std::string(preview_ui::Text("Material: ")) + ent->GetMaterial().name);
+             }
+                 break;
+                 
+@@ -864,28 +875,28 @@
+                 GLfloat infoOffset = offset;
+                 gui_->DoPanel(10.f, offset, 160.f, ent->GetSolidType() == SolidType::COMPOUND ? 130.f : 122.f);
+                 offset += 5.f;
+-                gui_->DoLabel(15.f, offset, "SELECTION INFO");
++                gui_->DoLabel(15.f, offset, preview_ui::Text("SELECTION INFO"));
+                 offset += 16.f;
+-                gui_->DoLabel(18.f, offset, std::string("Name: ") + ent->GetName());
++                gui_->DoLabel(18.f, offset, std::string(preview_ui::Text("Name: ")) + ent->GetName());
+                 offset += 14.f;
+-                gui_->DoLabel(18.f, offset, std::string("Type: Dynamic"));
++                gui_->DoLabel(18.f, offset, std::string(preview_ui::Text("Type: Dynamic")));
+                 offset += 14.f;
+                 if(ent->GetSolidType() != SolidType::COMPOUND)
+                 {
+-                    gui_->DoLabel(18.f, offset, std::string("Material: ") + ent->GetMaterial().name);
++                    gui_->DoLabel(18.f, offset, std::string(preview_ui::Text("Material: ")) + ent->GetMaterial().name);
+                     offset += 14.f;
+                 }
+                 std::sprintf(buf, "%1.3lf", ent->GetMass());
+-                gui_->DoLabel(18.f, offset, std::string("Mass[kg]: ") + std::string(buf));
++                gui_->DoLabel(18.f, offset, std::string(preview_ui::Text("Mass[kg]: ")) + std::string(buf));
+                 offset += 14.f;
+-                gui_->DoLabel(18.f, offset, std::string("Inertia[kgm2]: "));
++                gui_->DoLabel(18.f, offset, std::string(preview_ui::Text("Inertia[kgm2]: ")));
+                 offset += 14.f;
+                 Vector3 I = ent->GetInertia();
+                 std::sprintf(buf, "%1.3lf, %1.3lf, %1.3lf", I.x(), I.y(), I.z());
+                 gui_->DoLabel(23.f, offset, std::string(buf));
+                 offset += 14.f;
+                 std::sprintf(buf, "%1.3lf", ent->GetVolume()*1e3);
+-                gui_->DoLabel(18.f, offset, std::string("Volume[dm3]: ") + std::string(buf));
++                gui_->DoLabel(18.f, offset, std::string(preview_ui::Text("Volume[dm3]: ")) + std::string(buf));
+                 offset += 11.f;
+                 
+                 if(ent->GetSolidType() == SolidType::COMPOUND)
+@@ -893,7 +904,7 @@
+                     Compound* cmp = (Compound*)ent;
+                     id.owner = 4;
+                     id.item = 0;
+-                    cmp->SetDisplayInternalParts(gui_->DoCheckBox(id, 15.f, offset, 110.f, cmp->IsDisplayingInternalParts(), "Show internals"));
++                    cmp->SetDisplayInternalParts(gui_->DoCheckBox(id, 15.f, offset, 110.f, cmp->IsDisplayingInternalParts(), preview_ui::Text("Show internals")));
+                     offset += 22.f;
+ 
+                     const CompoundPart& part = cmp->GetPart(cmp->GetPartId(selectedEntity_.second));
+@@ -903,25 +914,25 @@
+                         GLfloat hOffset = 165.f;
+                         gui_->DoPanel(hOffset + 10.f, offset, 130.f, 110.f);
+                         offset += 5.f;
+-                        gui_->DoLabel(hOffset + 15.f, offset, "PART INFO");
++                        gui_->DoLabel(hOffset + 15.f, offset, preview_ui::Text("PART INFO"));
+                         offset += 16.f;
+                         std::string partName = part.solid->GetName();
+                         int beginIdx = partName.rfind('/');
+-                        gui_->DoLabel(hOffset + 18.f, offset, std::string("Name: ") + partName.substr(beginIdx + 1));
++                        gui_->DoLabel(hOffset + 18.f, offset, std::string(preview_ui::Text("Name: ")) + partName.substr(beginIdx + 1));
+                         offset += 14.f;
+-                        gui_->DoLabel(hOffset + 18.f, offset, std::string("Material: ") + part.solid->GetMaterial().name);
++                        gui_->DoLabel(hOffset + 18.f, offset, std::string(preview_ui::Text("Material: ")) + part.solid->GetMaterial().name);
+                         offset += 14.f;
+                         std::sprintf(buf, "%1.3lf", part.solid->GetMass());
+-                        gui_->DoLabel(hOffset + 18.f, offset, std::string("Mass[kg]: ") + std::string(buf));
++                        gui_->DoLabel(hOffset + 18.f, offset, std::string(preview_ui::Text("Mass[kg]: ")) + std::string(buf));
+                         offset += 14.f;
+-                        gui_->DoLabel(hOffset + 18.f, offset, std::string("Inertia[kgm2]: "));
++                        gui_->DoLabel(hOffset + 18.f, offset, std::string(preview_ui::Text("Inertia[kgm2]: ")));
+                         offset += 14.f;
+                         Vector3 I = part.solid->GetInertia();
+                         std::sprintf(buf, "%1.3lf, %1.3lf, %1.3lf", I.x(), I.y(), I.z());
+                         gui_->DoLabel(hOffset + 23.f, offset, std::string(buf));
+                         offset += 14.f;
+                         std::sprintf(buf, "%1.3lf", part.solid->GetVolume()*1e3);
+-                        gui_->DoLabel(hOffset + 18.f, offset, std::string("Volume[dm3]: ") + std::string(buf));
++                        gui_->DoLabel(hOffset + 18.f, offset, std::string(preview_ui::Text("Volume[dm3]: ")) + std::string(buf));
+                     }
+                 }
+             }
+@@ -935,35 +946,40 @@
+     //Bottom panel
+     gui_->DoPanel(-10, GetWindowHeight()-30.f, GetWindowWidth()+20, 30.f);
+     
+-    std::sprintf(buf, "Drawing time: %1.2lf ms (FPS %1.0lf)", GetDrawingTime(), fps_);
++    std::sprintf(buf, preview_ui::Text("Drawing time: %1.2lf ms (FPS %1.0lf)"), GetDrawingTime(), fps_);
+     gui_->DoLabel(10, GetWindowHeight() - 20.f, buf);
+     
+-    std::sprintf(buf, "CPU usage: %1.0lf%%", GetSimulationManager()->GetCpuUsage());
++    std::sprintf(buf, preview_ui::Text("CPU usage: %1.0lf%%"), GetSimulationManager()->GetCpuUsage());
+     gui_->DoLabel(220, GetWindowHeight() - 20.f, buf);
+     
+-    std::sprintf(buf, "Simulation time: %1.2lf s", GetSimulationManager()->GetSimulationTime());
++    std::sprintf(buf, preview_ui::Text("Simulation time: %1.2lf s"), GetSimulationManager()->GetSimulationTime());
+     gui_->DoLabel(350, GetWindowHeight() - 20.f, buf);
+ 
+-    gui_->DoLabel(GetWindowWidth() - 100.f, GetWindowHeight() - 20.f, "Hit [K] for keymap");
++    gui_->DoLabel(GetWindowWidth() - 100.f, GetWindowHeight() - 20.f, preview_ui::Text("Hit [K] for keymap"));
+ 
+     //Keymap
+     if(displayKeymap_)
+     {
+-        offset = GetWindowHeight()-246.f;
+-        GLfloat left = GetWindowWidth()-130.f; 
+-        gui_->DoPanel(left - 10.f, offset, 130.f, 206.f); offset += 10.f;
+-        gui_->DoLabel(left, offset, "[H] show/hide GUI"); offset += 16.f;
+-        gui_->DoLabel(left, offset, "[C] show/hide console"); offset += 16.f;
+-        gui_->DoLabel(left, offset, "[W] move forward"); offset += 16.f;
+-        gui_->DoLabel(left, offset, "[S] move backward"); offset += 16.f;
+-        gui_->DoLabel(left, offset, "[A] move left"); offset += 16.f;
+-        gui_->DoLabel(left, offset, "[D] move right"); offset += 16.f;
+-        gui_->DoLabel(left, offset, "[Q] move up"); offset += 16.f;
+-        gui_->DoLabel(left, offset, "[Z] move down"); offset += 16.f;
+-        gui_->DoLabel(left, offset, "[Shift] move fast"); offset += 16.f;
+-        gui_->DoLabel(left, offset, "[Mouse right] rotate"); offset += 16.f;
+-        gui_->DoLabel(left, offset, "[Mouse middle] move"); offset += 16.f;
+-        gui_->DoLabel(left, offset, "[Mouse scroll] zoom"); offset += 16.f;
++        const bool explainSeabedView = preview_ui::Chinese();
++        const GLfloat helpWidth = explainSeabedView ? 154.f : 130.f;
++        const GLfloat helpHeight = explainSeabedView ? 222.f : 206.f;
++        offset = GetWindowHeight() - helpHeight - 40.f;
++        GLfloat left = GetWindowWidth() - helpWidth;
++        gui_->DoPanel(left - 10.f, offset, helpWidth, helpHeight); offset += 10.f;
++        gui_->DoLabel(left, offset, preview_ui::Text("[H] show/hide GUI")); offset += 16.f;
++        gui_->DoLabel(left, offset, preview_ui::Text("[C] show/hide console")); offset += 16.f;
++        gui_->DoLabel(left, offset, preview_ui::Text("[W] move forward")); offset += 16.f;
++        gui_->DoLabel(left, offset, preview_ui::Text("[S] move backward")); offset += 16.f;
++        gui_->DoLabel(left, offset, preview_ui::Text("[A] move left")); offset += 16.f;
++        gui_->DoLabel(left, offset, preview_ui::Text("[D] move right")); offset += 16.f;
++        gui_->DoLabel(left, offset, preview_ui::Text("[Q] move up")); offset += 16.f;
++        gui_->DoLabel(left, offset, preview_ui::Text("[Z] move down")); offset += 16.f;
++        gui_->DoLabel(left, offset, preview_ui::Text("[Shift] move fast")); offset += 16.f;
++        gui_->DoLabel(left, offset, preview_ui::Text("[Mouse right] rotate")); offset += 16.f;
++        gui_->DoLabel(left, offset, preview_ui::Text("[Mouse middle] move")); offset += 16.f;
++        gui_->DoLabel(left, offset, preview_ui::Text("[Mouse scroll] zoom")); offset += 16.f;
++        if(explainSeabedView)
++            gui_->DoLabel(left, offset, preview_ui::Text("Hide suspended particles to inspect the seabed"));
+     }
+ 
+     //Performance
+@@ -975,7 +991,7 @@
+ 
+         id.owner = 4;
+         id.item = 0;
+-        gui_->DoTimePlot(id, GetWindowWidth()-300, GetWindowHeight()-200, 290, 160, perfData, "Performance Monitor", new Scalar[2]{-1, 10000});
++        gui_->DoTimePlot(id, GetWindowWidth()-300, GetWindowHeight()-200, 290, 160, perfData, preview_ui::Text("Performance Monitor"), new Scalar[2]{-1, 10000});
+     }
+ }
+ 
+diff --git a/Library/src/graphics/OpenGLPrinter.cpp b/Library/src/graphics/OpenGLPrinter.cpp
+--- a/Library/src/graphics/OpenGLPrinter.cpp
++++ b/Library/src/graphics/OpenGLPrinter.cpp
+@@ -24,6 +24,8 @@
+ //
+ 
+ #include "graphics/OpenGLPrinter.h"
++#include "graphics/PreviewChineseUI.h"
++#include <set>
+ 
+ #include "graphics/OpenGLState.h"
+ #include "graphics/GLSLShader.h"
+@@ -45,10 +47,11 @@
+     windowH = height;
+ }
+ 
+-OpenGLPrinter::OpenGLPrinter(std::string_view fontPath, GLuint size)
++OpenGLPrinter::OpenGLPrinter(std::string_view fontPath, GLuint size, bool localized)
+ {
+     initialized_ = false;
+     fontVBO_ = 0;
++    fontTexture_ = 0;
+     nativeFontSize_ = size;
+     
+     FT_Error error = 0;
+@@ -75,24 +78,53 @@
+     
+     if(!error)
+     {
+-        //Calculate texture atlas dimensions
++        std::vector<std::pair<FT_Face, char32_t>> glyphs;
+         FT_Set_Pixel_Sizes(face, 0, nativeFontSize_);
+-        
++        for(char32_t code = 32; code < 128; ++code)
++            glyphs.emplace_back(face, code);
++
++        FT_Face chineseFace = nullptr;
++        if(localized && preview_ui::Chinese())
++        {
++            const char* overridePath = std::getenv("STONEFISH_ZH_FONT");
++            // Noto's collection stores the Simplified Chinese face at index 2.
++            const FT_Long index = overridePath && *overridePath ? 0 : 2;
++            if(FT_New_Face(ft, preview_ui::FontPath(), index, &chineseFace) == 0)
++            {
++                FT_Set_Pixel_Sizes(chineseFace, 0, nativeFontSize_ + 1);
++                std::set<char32_t> translated;
++                for(const auto& label : preview_ui::labels)
++                {
++                    std::string_view title(label.second);
++                    while(!title.empty())
++                    {
++                        const char32_t code = preview_ui::NextUtf8(title);
++                        if(code >= 128)
++                            translated.insert(code);
++                    }
++                }
++                for(char32_t code : translated)
++                    if(FT_Get_Char_Index(chineseFace, code) != 0)
++                        glyphs.emplace_back(chineseFace, code);
++            }
++            else
++            {
++                std::fprintf(stderr, "Stonefish Chinese HUD: cannot load font face from %s.\n",
++                             preview_ui::FontPath());
++            }
++        }
++
++        // Pack only the Latin characters and glyphs needed by the localized labels.
+         unsigned int w = 0;
+         unsigned int h = 0;
+-        
+-        for(int i = 32; i < 128; ++i)
++        for(const auto& [glyphFace, code] : glyphs)
+         {
+-            if(FT_Load_Char(face, i, FT_LOAD_RENDER))
+-            {
+-                fprintf(stderr, "Loading character %c failed!\n", i);
++            if(FT_Load_Char(glyphFace, code, FT_LOAD_RENDER))
+                 continue;
+-            }
+-            
+-            w += face->glyph->bitmap.width;
+-            h = face->glyph->bitmap.rows > h ? face->glyph->bitmap.rows : h;
++            w += glyphFace->glyph->bitmap.width;
++            h = std::max(h, glyphFace->glyph->bitmap.rows);
+         }
+-        
++
+         texWidth_ = (GLfloat)w;
+         texHeight_ = (GLfloat)h;
+         
+@@ -108,25 +140,37 @@
+         
+         //Load all characters
+         GLuint x = 0;
+-        
+-        for(int i = 32; i < 128; ++i)
++        for(const auto& [glyphFace, code] : glyphs)
+         {
+-            if(FT_Load_Char(face, i, FT_LOAD_RENDER))
++            if(FT_Load_Char(glyphFace, code, FT_LOAD_RENDER))
+                 continue;
+-            
+-            glTexSubImage2D(GL_TEXTURE_2D, 0, x, 0, face->glyph->bitmap.width, face->glyph->bitmap.rows, GL_RED, GL_UNSIGNED_BYTE, face->glyph->bitmap.buffer);
+-            
+-            chars_[i-32] = {glm::vec2((GLfloat)(face->glyph->advance.x >> 6), (GLfloat)(face->glyph->advance.y >> 6)),
+-                        glm::vec2((GLfloat)face->glyph->bitmap.width, (GLfloat)face->glyph->bitmap.rows),
+-                        glm::vec2((GLfloat)face->glyph->bitmap_left, (GLfloat)face->glyph->bitmap_top),
+-                        (GLfloat)x/texWidth_};
+-            
+-            x += face->glyph->bitmap.width;
++            const auto& glyph = *glyphFace->glyph;
++            if(glyph.bitmap.width != 0 && glyph.bitmap.rows != 0)
++            {
++                glPixelStorei(GL_UNPACK_ROW_LENGTH, glyph.bitmap.pitch);
++                glTexSubImage2D(GL_TEXTURE_2D, 0, x, 0, glyph.bitmap.width, glyph.bitmap.rows,
++                                GL_RED, GL_UNSIGNED_BYTE, glyph.bitmap.buffer);
++            }
++
++            const Character character{
++                glm::vec2((GLfloat)(glyph.advance.x >> 6), (GLfloat)(glyph.advance.y >> 6)),
++                glm::vec2((GLfloat)glyph.bitmap.width, (GLfloat)glyph.bitmap.rows),
++                glm::vec2((GLfloat)glyph.bitmap_left, (GLfloat)glyph.bitmap_top),
++                (GLfloat)x/texWidth_};
++            if(code < 128)
++                chars_[code - 32] = character;
++            else
++                translatedChars_.emplace(code, character);
++
++            x += glyph.bitmap.width;
+         }
+-        
++        glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
++
+         OpenGLState::UnbindTexture(TEX_GUI1);
+         
+         //Freetype not needed any more
++        if(chineseFace != nullptr)
++            FT_Done_Face(chineseFace);
+         FT_Done_Face(face);
+         FT_Done_FreeType(ft);
+ 
+@@ -186,12 +230,13 @@
+     printShader->SetUniform("color", color);
+     printShader->SetUniform("tex", TEX_GUI1);
+ 
+-    for(char ch_char : text)
++    while(!text.empty())
+     {
+-        unsigned char uc = static_cast<unsigned char>(ch_char);
+-        if (uc < 32) continue;
++        const char32_t code = preview_ui::NextUtf8(text);
++        if(code < 32)
++            continue;
+ 
+-        Character ch = chars_[uc - 32];
++        const Character& ch = FindCharacter(code);
+         GLfloat x2 = xf + ch.bearing.x * scale * sx;
+         GLfloat y2 = -yf - ch.bearing.y * scale * sy;
+         GLfloat w = ch.size.x * scale * sx;
+@@ -233,14 +278,25 @@
+     }
+ }
+ 
++const Character& OpenGLPrinter::FindCharacter(char32_t code) const
++{
++    if(code >= 32 && code < 128)
++        return chars_[code - 32];
++    const auto translated = translatedChars_.find(code);
++    return translated != translatedChars_.end() ? translated->second : chars_[U'?' - 32];
++}
++
+ GLuint OpenGLPrinter::TextLength(std::string_view text)
+ {
+     GLuint length = 0;
+-    for(char ch_char : text)
+-    {    
+-        unsigned char uc = static_cast<unsigned char>(ch_char);
+-        if (uc >= 32)
+-            length += chars_[uc - 32].advance.x + chars_[uc - 32].bearing.x;
++    while(!text.empty())
++    {
++        const char32_t code = preview_ui::NextUtf8(text);
++        if(code >= 32)
++        {
++            const Character& ch = FindCharacter(code);
++            length += ch.advance.x + ch.bearing.x;
++        }
+     }
+     return length;
+ }
+diff --git a/Library/include/graphics/OpenGLPrinter.h b/Library/include/graphics/OpenGLPrinter.h
+--- a/Library/include/graphics/OpenGLPrinter.h
++++ b/Library/include/graphics/OpenGLPrinter.h
+@@ -56,7 +56,7 @@
+          \param fontPath a path to the font file
+          \param size the native size of the font
+          */
+-        OpenGLPrinter(std::string_view fontPath, GLuint size);
++        OpenGLPrinter(std::string_view fontPath, GLuint size, bool localized = false);
+         
+         //! A destructor.
+         ~OpenGLPrinter();
+@@ -106,7 +106,10 @@
+         GLuint fontTexture_;
+         GLfloat texWidth_;
+         GLfloat texHeight_;
+-        Character chars_[128-32];
++        Character chars_[128-32]{};
++        std::map<char32_t, Character> translatedChars_;
++
++        const Character& FindCharacter(char32_t code) const;
+         
+         static std::unique_ptr<GLSLShader> printShader;
+         static GLuint windowW, windowH;
+diff --git a/Library/src/graphics/IMGUI.cpp b/Library/src/graphics/IMGUI.cpp
+--- a/Library/src/graphics/IMGUI.cpp
++++ b/Library/src/graphics/IMGUI.cpp
+@@ -70,7 +70,7 @@
+     Resize(windowWidth, windowHeight);
+     
+     //Create printers
+-    plainPrinter_ = std::make_unique<OpenGLPrinter>(GetShaderPath() + std::string(STANDARD_FONT_NAME), STANDARD_FONT_SIZE);
++    plainPrinter_ = std::make_unique<OpenGLPrinter>(GetShaderPath() + std::string(STANDARD_FONT_NAME), STANDARD_FONT_SIZE, true);
+     backgroundMargin_ = 5.f;
+     
+     //Load logo texture
+diff --git a/Library/include/graphics/PreviewChineseUI.h b/Library/include/graphics/PreviewChineseUI.h
+new file mode 100644
+--- /dev/null
++++ b/Library/include/graphics/PreviewChineseUI.h
+@@ -0,0 +1,140 @@
++// Stage 1 exhibition-only Chinese HUD; leave the upstream default unchanged.
++#pragma once
++
++#include <cmath>
++#include <cstdio>
++#include <cstdlib>
++#include <fstream>
++#include <string_view>
++#include <utility>
++
++namespace sf::preview_ui
++{
++inline bool EnvFlag(const char* name)
++{
++    const char* value = std::getenv(name);
++    return value != nullptr && std::string_view(value) == "1";
++}
++
++inline float OverviewCenterDepth()
++{
++    const char* value = std::getenv("STONEFISH_PREVIEW_CENTER_DEPTH");
++    if(value != nullptr)
++    {
++        char* end = nullptr;
++        const float depth = std::strtof(value, &end);
++        if(end != value && *end == '\0' && std::isfinite(depth) && depth >= 0.5f && depth <= 100.f)
++            return depth;
++    }
++    return 5.f;
++}
++
++inline const char* FontPath()
++{
++    const char* overridePath = std::getenv("STONEFISH_ZH_FONT");
++    return overridePath && *overridePath ? overridePath :
++        "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc";
++}
++
++inline bool Chinese()
++{
++    static const bool enabled = [] {
++        if(!EnvFlag("STONEFISH_UI_ZH"))
++            return false;
++        if(std::ifstream(FontPath()).good())
++            return true;
++        std::fprintf(stderr, "Stonefish Chinese HUD: cannot read %s; using English.\n", FontPath());
++        return false;
++    }();
++    return enabled;
++}
++
++inline constexpr std::pair<std::string_view, const char*> labels[] = {
++    {"Stonefish Simulator", "Stonefish 水下机器人仿真"},
++    {"DEBUG", "调试显示"},
++    {"Physical objects", "物理模型"},
++    {"Frames", "坐标系"},
++    {"Sensors", "传感器"},
++    {"Actuators", "执行器"},
++    {"Joints", "关节"},
++    {"Collision", "碰撞检测"},
++    {"Fluid Forces", "流体力"},
++    {"Hydrodynamics", "水动力"},
++    {"Water velocity", "水流速度"},
++    {"SUN POSITION", "太阳位置"},
++    {"Azimuth[deg]", "方位角[度]"},
++    {"Elevation[deg]", "高度角[度]"},
++    {"OCEAN", "显示海水"},
++    {"Jerlov water type", "Jerlov 水型系数"},
++    {"Water type is not a turbidity reading", "水型系数不是浊度值"},
++    {"Suspended particles", "悬浮颗粒"},
++    {"VIEW", "观察视角"},
++    {"Free", "自由视角"},
++    {"Trackball center", "视角跟随"},
++    {"Exposure[EV]", "曝光[EV]"},
++    {"SELECTION INFO", "物体信息"},
++    {"Name: ", "名称: "},
++    {"Type: Static", "类型: 静态"},
++    {"Type: Dynamic", "类型: 动态"},
++    {"Material: ", "材质: "},
++    {"Mass[kg]: ", "质量[kg]: "},
++    {"Inertia[kgm2]: ", "惯量[kgm2]: "},
++    {"Volume[dm3]: ", "体积[dm3]: "},
++    {"Show internals", "显示内部部件"},
++    {"PART INFO", "部件信息"},
++    {"Drawing time: %1.2lf ms (FPS %1.0lf)", "绘制耗时: %1.2lf ms (FPS %1.0lf)"},
++    {"CPU usage: %1.0lf%%", "CPU 占用: %1.0lf%%"},
++    {"Simulation time: %1.2lf s", "仿真时间: %1.2lf s"},
++    {"Hit [K] for keymap", "按 [K] 查看操作"},
++    {"[H] show/hide GUI", "[H] 显隐面板"},
++    {"[C] show/hide console", "[C] 显隐日志"},
++    {"[W] move forward", "[W] 向前移动"},
++    {"[S] move backward", "[S] 向后移动"},
++    {"[A] move left", "[A] 向左移动"},
++    {"[D] move right", "[D] 向右移动"},
++    {"[Q] move up", "[Q] 向上移动"},
++    {"[Z] move down", "[Z] 向下移动"},
++    {"[Shift] move fast", "[Shift] 加快移动"},
++    {"[Mouse right] rotate", "[右键拖动] 旋转"},
++    {"[Mouse middle] move", "[中键拖动] 平移"},
++    {"[Mouse scroll] zoom", "[滚轮] 拉近或拉远"},
++    {"Hide suspended particles to inspect the seabed", "看地形可关闭悬浮颗粒"},
++    {"Performance Monitor", "性能监视器"},
++};
++
++inline const char* Text(const char* english)
++{
++    if(Chinese())
++        for(const auto& [key, value] : labels)
++            if(key == english)
++                return value;
++    return english;
++}
++
++inline char32_t NextUtf8(std::string_view& text)
++{
++    const auto lead = static_cast<unsigned char>(text.front());
++    text.remove_prefix(1);
++    if(lead < 0x80)
++        return lead;
++
++    const unsigned count = lead < 0xC2 || lead > 0xF4 ? 0 :
++        lead < 0xE0 ? 1 : lead < 0xF0 ? 2 : 3;
++    if(count == 0 || text.size() < count)
++        return U'?';
++
++    char32_t code = lead & (0x7F >> (count + 1));
++    for(unsigned i = 0; i < count; ++i)
++    {
++        const auto next = static_cast<unsigned char>(text[i]);
++        if((next & 0xC0) != 0x80)
++            return U'?';
++        code = (code << 6) | (next & 0x3F);
++    }
++    text.remove_prefix(count);
++    constexpr char32_t minimum[] = {0, 0x80, 0x800, 0x10000};
++    if(code < minimum[count] || code > 0x10FFFF || (code >= 0xD800 && code <= 0xDFFF))
++        return U'?';
++    return code;
++}
++}

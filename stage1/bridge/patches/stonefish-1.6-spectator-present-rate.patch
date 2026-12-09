@@ -1,0 +1,267 @@
+diff --git a/Library/include/graphics/OpenGLTrackball.h b/Library/include/graphics/OpenGLTrackball.h
+index 8d64153..79b37bd 100644
+--- a/Library/include/graphics/OpenGLTrackball.h
++++ b/Library/include/graphics/OpenGLTrackball.h
+@@ -27,6 +27,7 @@
+ 
+ #include "graphics/OpenGLCamera.h"
+ #include <array>
++#include <chrono>
+ 
+ namespace sf
+ {
+@@ -52,6 +53,9 @@ namespace sf
+                         GLint originX, GLint originY, GLint width, GLint height,
+                         GLfloat horizontalFovDeg, glm::vec2 range);
+         
++        ~OpenGLTrackball() override;
++        void DrawLDR(GLuint destinationFBO, bool updated) override;
++
+         //! A method to apply a rotation to the trackball.
+         /*!
+          \param rot a quaternion designating rotation
+@@ -126,6 +130,12 @@ namespace sf
+         
+     private:
+         GLfloat CalculateZ(GLfloat x, GLfloat y);
++
++        std::chrono::steady_clock::duration previewPeriod_{};
++        std::chrono::steady_clock::time_point nextPreview_{};
++        GLuint previewFBO_ = 0;
++        GLuint previewColor_ = 0;
++        bool previewReady_ = false;
+         
+         MovingEntity* holdingEntity_;
+         
+diff --git a/Library/src/core/GraphicalSimulationApp.cpp b/Library/src/core/GraphicalSimulationApp.cpp
+index d4f8d7e..f2c241a 100644
+--- a/Library/src/core/GraphicalSimulationApp.cpp
++++ b/Library/src/core/GraphicalSimulationApp.cpp
+@@ -26,6 +26,7 @@
+ #include "core/GraphicalSimulationApp.h"
+ 
+ #include <chrono>
++#include <cmath>
+ #include <cstdio>
+ #include <cstdlib>
+ #include <thread>
+@@ -621,7 +622,26 @@ void GraphicalSimulationApp::RenderLoop()
+     };
+     static const bool timing = enabled("STAGE1_GRAPHICS_TIMING");
+     static const bool blockingQuery = enabled("STAGE1_GRAPHICS_BLOCKING_QUERY");
++    static const auto displayPeriod = [] {
++        const char* rate = std::getenv("STAGE1_SPECTATOR_HZ");
++        if(!rate)
++            return Clock::duration::zero();
++        char* end = nullptr;
++        const double hz = std::strtod(rate, &end);
++        if(end == rate || *end != '\0' || !std::isfinite(hz) || hz < 1.0 || hz > 60.0)
++            return Clock::duration::zero();
++        return std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(1.0 / hz));
++    }();
+     const auto frameStart = timing ? Clock::now() : Clock::time_point{};
++    bool present = true;
++    if(displayPeriod != Clock::duration::zero())
++    {
++        static Clock::time_point nextDisplay{};
++        const auto now = timing ? frameStart : Clock::now();
++        present = now >= nextDisplay;
++        if(present)
++            nextDisplay = now + displayPeriod;
++    }
+     //Do some updates
+     if(state_ != SimulationState::RUNNING)
+     {
+@@ -639,27 +659,30 @@ void GraphicalSimulationApp::RenderLoop()
+     const auto pipelineStart = timing ? Clock::now() : frameStart;
+     glPipeline_->Render(GetSimulationManager());
+     const auto pipelineEnd = timing ? Clock::now() : frameStart;
+-    glPipeline_->DrawDisplay();
+-
+-    //GUI & Console
+-    if(displayConsole_)
++    if(present)
+     {
+-        gui_->GenerateBackground();
+-        static_cast<OpenGLConsole*>(console_.get())->Render(true);
+-    }
+-    else
+-    {
+-        if(displayHUD_) //Draw immediate mode GUI
++        glPipeline_->DrawDisplay();
++
++        //GUI & Console
++        if(displayConsole_)
+         {
+             gui_->GenerateBackground();
+-            gui_->Begin();
+-            DoHUD();
+-            gui_->End();
++            static_cast<OpenGLConsole*>(console_.get())->Render(true);
+         }
+-        else //Just draw logo in the corner
++        else
+         {
+-            gui_->Begin();
+-            gui_->End();
++            if(displayHUD_) //Draw immediate mode GUI
++            {
++                gui_->GenerateBackground();
++                gui_->Begin();
++                DoHUD();
++                gui_->End();
++            }
++            else //Just draw logo in the corner
++            {
++                gui_->Begin();
++                gui_->End();
++            }
+         }
+     }
+     if(measure)
+@@ -702,7 +725,10 @@ void GraphicalSimulationApp::RenderLoop()
+     }
+ 
+     const auto swapStart = timing ? Clock::now() : frameStart;
+-    SDL_GL_SwapWindow(window_);
++    if(present)
++        SDL_GL_SwapWindow(window_);
++    else
++        glFlush(); // Deliver sensor GPU work without presenting an unchanged window.
+ 
+     if(timing)
+     {
+diff --git a/Library/src/graphics/OpenGLPipeline.cpp b/Library/src/graphics/OpenGLPipeline.cpp
+index 66ab17a..1fc130c 100644
+--- a/Library/src/graphics/OpenGLPipeline.cpp
++++ b/Library/src/graphics/OpenGLPipeline.cpp
+@@ -537,6 +537,15 @@ void OpenGLPipeline::Render(SimulationManager* sim)
+         }
+     }
+ 
++    // A rate-limited spectator's previous image is a background, never
++    // an overlay on top of updated sensor views.
++    for(unsigned int index : viewsNoUpdate)
++    {
++        OpenGLView* cached = content_->GetView(index);
++        if(cached->GetType() == ViewType::TRACKBALL)
++            cached->DrawLDR(screenFBO_, false);
++    }
++
+     //Loop through all views -> trackballs, cameras, depth cameras...
+     for(unsigned int i=0; i<updateCount; ++i)
+     {  
+@@ -868,7 +877,8 @@ void OpenGLPipeline::Render(SimulationManager* sim)
+     for(size_t i=0; i<viewsNoUpdate.size(); ++i)
+     {
+         OpenGLView* view = content_->GetView(viewsNoUpdate[i]);
+-        view->DrawLDR(screenFBO_, false);
++        if(view->GetType() != ViewType::TRACKBALL)
++            view->DrawLDR(screenFBO_, false);
+     }
+     //Remove views drawn in this frame
+     viewsQueue_.erase(viewsQueue_.begin(), viewsQueue_.begin() + updateCount);
+diff --git a/Library/src/graphics/OpenGLTrackball.cpp b/Library/src/graphics/OpenGLTrackball.cpp
+index be186bd..41397d7 100644
+--- a/Library/src/graphics/OpenGLTrackball.cpp
++++ b/Library/src/graphics/OpenGLTrackball.cpp
+@@ -25,6 +25,9 @@
+ 
+ #include "graphics/OpenGLTrackball.h"
+ 
++#include <cmath>
++#include <cstdlib>
++
+ #include "core/GraphicalSimulationApp.h"
+ #include "core/SimulationManager.h"
+ #include "entities/SolidEntity.h"
+@@ -50,8 +53,33 @@ OpenGLTrackball::OpenGLTrackball(glm::vec3 centerPosition, GLfloat orbitRadius,
+     dragging_ = false;
+     transMode_ = false;
+     continuous_ = true;
++    if(const char* requested = std::getenv("STAGE1_SPECTATOR_HZ"))
++    {
++        char* end = nullptr;
++        const double hz = std::strtod(requested, &end);
++        if(end != requested && *end == '\0' && std::isfinite(hz) && hz >= 1.0 && hz <= 60.0)
++        {
++            previewPeriod_ = std::chrono::duration_cast<std::chrono::steady_clock::duration>(
++                std::chrono::duration<double>(1.0 / hz));
++            cInfo("STAGE1_SPECTATOR preview limited to %.2f Hz", hz);
++        }
++    }
+     holdingEntity_ = nullptr;
+ 
++    if(previewPeriod_.count() > 0)
++    {
++        glGenRenderbuffers(1, &previewColor_);
++        glBindRenderbuffer(GL_RENDERBUFFER, previewColor_);
++        glRenderbufferStorage(GL_RENDERBUFFER, GL_RGBA8, viewportWidth_, viewportHeight_);
++        glBindRenderbuffer(GL_RENDERBUFFER, 0);
++        glGenFramebuffers(1, &previewFBO_);
++        OpenGLState::BindFramebuffer(previewFBO_);
++        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, previewColor_);
++        if(glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
++            cCritical("Spectator color cache framebuffer initialization failed");
++        OpenGLState::BindFramebuffer(0);
++    }
++
+     outlineShader_[0] = std::make_unique<GLSLShader>("outline.frag");
+     outlineShader_[0]->AddUniform("color", ParameterType::VEC4);
+     outlineShader_[0]->AddUniform("texStencil", ParameterType::INT);
+@@ -64,6 +92,40 @@ OpenGLTrackball::OpenGLTrackball(glm::vec3 centerPosition, GLfloat orbitRadius,
+     UpdateTransform();
+ }
+ 
++OpenGLTrackball::~OpenGLTrackball()
++{
++    if(previewFBO_)
++        glDeleteFramebuffers(1, &previewFBO_);
++    if(previewColor_)
++        glDeleteRenderbuffers(1, &previewColor_);
++}
++
++void OpenGLTrackball::DrawLDR(GLuint destinationFBO, bool updated)
++{
++    if(!previewFBO_)
++    {
++        OpenGLCamera::DrawLDR(destinationFBO, updated);
++        return;
++    }
++
++    // Base DrawLDR tone-maps even with updated=false. Cache that LDR
++    // result to avoid rerunning auto-exposure / FXAA on reused frames.
++    if(updated || !previewReady_)
++    {
++        OpenGLCamera::DrawLDR(previewFBO_, updated);
++        previewReady_ = true;
++    }
++
++    // Keep OpenGLState's combined framebuffer cache consistent when
++    // binding the two blit targets directly.
++    OpenGLState::BindFramebuffer(0);
++    glBindFramebuffer(GL_READ_FRAMEBUFFER, previewFBO_);
++    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, destinationFBO);
++    glBlitFramebuffer(0, 0, viewportWidth_, viewportHeight_, 0, 0,
++                      viewportWidth_, viewportHeight_, GL_COLOR_BUFFER_BIT, GL_NEAREST);
++    glBindFramebuffer(GL_FRAMEBUFFER, 0);
++}
++
+ ViewType OpenGLTrackball::GetType() const
+ {
+     return ViewType::TRACKBALL;
+@@ -71,7 +133,13 @@ ViewType OpenGLTrackball::GetType() const
+ 
+ bool OpenGLTrackball::NeedsUpdate()
+ {
+-    return enabled_;
++    if(!enabled_ || previewPeriod_.count() == 0)
++        return enabled_;
++    const auto now = std::chrono::steady_clock::now();
++    if(now < nextPreview_)
++        return false; // Present the previously rendered scene between updates.
++    nextPreview_ = now + previewPeriod_;
++    return true;
+ }
+ 
+ glm::vec3 OpenGLTrackball::GetEyePosition() const

@@ -1,0 +1,72 @@
+diff --git a/okvis_ros/okvis/CMakeLists.txt b/okvis_ros/okvis/CMakeLists.txt
+index 1946311..6c6e2b2 100644
+--- a/okvis_ros/okvis/CMakeLists.txt
++++ b/okvis_ros/okvis/CMakeLists.txt
+@@ -85,6 +85,9 @@ include_directories(BEFORE ${GLOG_INCLUDE_DIRS})
+ # brisk
+ if (${USE_SYSTEM_BRISK})
+     find_package(brisk 2 REQUIRED)
++    if (NOT BRISK_INCLUDE_DIRS AND TARGET brisk::brisk)
++        get_target_property(BRISK_INCLUDE_DIRS brisk::brisk INTERFACE_INCLUDE_DIRECTORIES)
++    endif ()
+     include_directories(BEFORE ${BRISK_INCLUDE_DIRS})
+     message(STATUS "Using system brisk. Found at ${BRISK_INCLUDE_DIRS}.")
+ else ()
+@@ -138,6 +141,7 @@ else ()
+             -DCMAKE_CXX_FLAGS=${CMAKE_CXX_FLAGS}
+             -DBUILD_EXAMPLES:BOOL=OFF
+             -DBUILD_TESTING:BOOL=OFF
++            -DBUILD_BENCHMARKS:BOOL=OFF
+             -DUSE_CUDA:BOOL=OFF
+             PREFIX ${CMAKE_CURRENT_BINARY_DIR}/ceres
+             BUILD_IN_SOURCE 0
+@@ -196,6 +200,7 @@ ExternalProject_Add(opengv_external
+         -DCMAKE_INSTALL_PREFIX:PATH=<INSTALL_DIR>
+         -DCMAKE_BUILD_TYPE:STRING=${CMAKE_BUILD_TYPE}
+         -DCMAKE_CXX_FLAGS=${CMAKE_CXX_FLAGS_WSUPPRESS} # suppress warnings...
++        -DCMAKE_EXPORT_NO_PACKAGE_REGISTRY:BOOL=ON
+         PREFIX ${CMAKE_CURRENT_BINARY_DIR}/opengv
+         SOURCE_DIR ${CMAKE_CURRENT_BINARY_DIR}/opengv/src/opengv
+         INSTALL_DIR ${CMAKE_BINARY_DIR}
+@@ -234,7 +239,10 @@ add_dependencies(okvis_time okvis_util)
+ 
+ include_directories(okvis_cv/include)
+ add_subdirectory(okvis_cv)
+-add_dependencies(okvis_cv brisk okvis_util)
++add_dependencies(okvis_cv okvis_util)
++if (NOT USE_SYSTEM_BRISK)
++    add_dependencies(okvis_cv brisk)
++endif ()
+ 
+ include_directories(okvis_common/include)
+ add_subdirectory(okvis_common)
+diff --git a/okvis_ros/okvis/okvis_ceres/CMakeLists.txt b/okvis_ros/okvis/okvis_ceres/CMakeLists.txt
+index aadac0e..19bcbc4 100644
+--- a/okvis_ros/okvis/okvis_ceres/CMakeLists.txt
++++ b/okvis_ros/okvis/okvis_ceres/CMakeLists.txt
+@@ -31,6 +31,12 @@ add_library(${PROJECT_NAME}
+ )
+ 
+ # and link it
++if (NOT USE_SYSTEM_CERES)
++  # Public OKVIS headers use the same Ceres API as the vendored static library.
++  target_include_directories(${PROJECT_NAME} BEFORE PUBLIC
++    $<BUILD_INTERFACE:${CMAKE_BINARY_DIR}/include>)
++endif ()
++
+ target_link_libraries(${PROJECT_NAME} 
+   PUBLIC okvis_util
+   PUBLIC okvis_cv 
+diff --git a/okvis_ros/okvis/okvis_cv/CMakeLists.txt b/okvis_ros/okvis/okvis_cv/CMakeLists.txt
+index 2e5f709..d876755 100644
+--- a/okvis_ros/okvis/okvis_cv/CMakeLists.txt
++++ b/okvis_ros/okvis/okvis_cv/CMakeLists.txt
+@@ -23,7 +23,7 @@ target_link_libraries(${PROJECT_NAME}
+   PUBLIC okvis_time
+   PUBLIC okvis_frontend  #Sharmin
+   PRIVATE ${OpenCV_LIBRARIES}
+-  PRIVATE ${BRISK_LIBRARIES}
++  PUBLIC ${BRISK_LIBRARIES}
+ )
+ 
+ # installation if required

@@ -1,0 +1,54 @@
+--- a/okvis/okvis_frontend/src/Frontend.cpp
++++ b/okvis/okvis_frontend/src/Frontend.cpp
+@@ -51,6 +51,7 @@
+ 
+ // cameras and distortions
+ #include <algorithm>
++#include <cstdlib>
+ #include <memory>
+ #include <okvis/cameras/EquidistantDistortion.hpp>
+ #include <okvis/cameras/PinholeCamera.hpp>
+@@ -854,6 +855,13 @@
+   size_t totalInlierNumber = 0;
+   bool rotation_only_success = false;
+   bool rel_pose_success = false;
++  const auto enabled = [](const char* name) {
++    const char* value = std::getenv(name);
++    return value && value[0]=='1' && value[1]=='\0';
++  };
++  static const bool preserveRotationOnlyTranslation = enabled("STAGE2_VIO_PRESERVE_ROTATION_ONLY_TRANSLATION");
++  static const bool traceRotationOnlyTranslation = enabled("STAGE2_VIO_STATE_TRACE");
++  unsigned rotationOnlyUpdateCount = 0;
+ 
+   // run relative RANSAC
+   for (size_t im = 0; im < numCameras; ++im) {
+@@ -976,8 +984,27 @@
+         T_C1C2_mat.topLeftCorner<3, 3>() = rotation_only_ransac.model_coefficients_;
+       }
+ 
+-      // set.
+-      estimator.set_T_WS(id0, T_WSA * T_SCA * okvis::kinematics::Transformation(T_C1C2_mat) * T_SC0.inverse());
++      auto candidate = T_WSA * T_SCA * okvis::kinematics::Transformation(T_C1C2_mat) * T_SC0.inverse();
++      const Eigen::Vector3d legacy_delta = candidate.r() - T_WS0.r();
++      if (!rel_pose_success && preserveRotationOnlyTranslation) {
++        // Rotation-only correspondences carry no translation measurement.
++        // Preserve the position of the body (not the camera centre, which
++        // differs by the stereo lever arm). Don't alter the full relative case.
++        const Eigen::Quaterniond orientation = candidate.q();
++        candidate.set(T_WS0.r(), orientation);
++      }
++      estimator.set_T_WS(id0, candidate);
++      if (!rel_pose_success && traceRotationOnlyTranslation) {
++        const auto applied_delta = candidate.r() - T_WS0.r();
++        LOG(INFO) << "[STAGE2_VIO_ROTATION_ONLY_POSE] frame_ns=" << multiFrame->timestamp().toNSec()
++                  << " reference_frame_id=" << olderFrameId << " camera_index=" << im
++                  << " update_count_for_reference=" << ++rotationOnlyUpdateCount
++                  << " preserve=" << preserveRotationOnlyTranslation
++                  << " legacy_dx=" << legacy_delta.x() << " legacy_dy=" << legacy_delta.y()
++                  << " legacy_dz=" << legacy_delta.z() << " legacy_delta_m=" << legacy_delta.norm()
++                  << " applied_dx=" << applied_delta.x() << " applied_dy=" << applied_delta.y()
++                  << " applied_dz=" << applied_delta.z() << " applied_delta_m=" << applied_delta.norm();
++      }
+     }
+   }
+ 

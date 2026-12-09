@@ -1,0 +1,1 @@
+<ros_publisher topic="/bluerov2/dvl" altitude_topic="/bluerov2/altitude" />

@@ -1,0 +1,18 @@
+case: T1
+label: 参考浑水无流
+jerlov: 0.20
+current:
+  ned_mps:
+  - 0.0
+  - 0.0
+  - 0.0
+  profile: uniform
+features:
+  dvl: false
+  usbl: false
+  moving_obstacle: false
+  wake: false
+spawn_ned_m:
+- -5.0
+- 0.0
+- 2.5

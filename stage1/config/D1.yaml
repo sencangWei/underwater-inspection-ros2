@@ -1,0 +1,17 @@
+case: D1
+label: 流向单因素，复用 T5 流向序列，固定流速
+jerlov: 0.20
+current:
+  ned_mps: [0.0, 0.30, 0.0]
+  profile: varying_horizontal
+  variation: bearing
+  seed: 20261207
+  bearing_half_span_deg: 110.0
+  bearing_knot_s: 7.5
+  update_hz: 10.0
+features:
+  dvl: false
+  usbl: false
+  moving_obstacle: false
+  wake: false
+spawn_ned_m: [-5.0, 0.0, 2.5]

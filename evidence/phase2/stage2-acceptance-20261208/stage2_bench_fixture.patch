@@ -1,0 +1,217 @@
+--- /dev/null
++++ b/okvis/okvis_ceres/include/okvis/ceres/BenchFixtureConstraint.hpp
+@@ -0,0 +1,63 @@
++#pragma once
++
++#include <okvis/ceres/ErrorInterface.hpp>
++#include <ceres/sized_cost_function.h>
++#include <Eigen/Core>
++
++#include <cstdint>
++#include <limits>
++#include <stdexcept>
++#include <string_view>
++
++namespace okvis::bench_fixture {
++constexpr std::uint64_t durationNs = 3000000000ULL;
++constexpr double poseInformation = 1.e8; // fixed fixture: 0.1 mm / 0.1 mrad solver residual scale
++constexpr double velocitySigma = 1.e-3;  // fixed fixture: 1 mm/s numerical tolerance
++
++inline bool optIn(std::string_view value, bool supportedStartup) {
++  if (value.empty()) return false;
++  if (value != "verified_fixture_prefix_3s" || !supportedStartup)
++    throw std::invalid_argument("bench pin requires verified_fixture_prefix_3s and supported_stationary");
++  return true;
++}
++
++inline std::uint64_t cutoff(std::uint64_t firstImu) {
++  if (firstImu == 0 || firstImu > std::numeric_limits<std::uint64_t>::max() - durationNs)
++    throw std::invalid_argument("invalid first fixture source stamp");
++  return firstImu + durationNs;
++}
++
++inline bool applies(std::uint64_t firstImu, std::uint64_t end, std::uint64_t source) {
++  return firstImu != 0 && firstImu <= source && source < end;
++}
++
++// Body fixed in a world-frame fixture. SpeedAndBias begins with WORLD velocity.
++// Bias coordinates have exactly zero Jacobian, not a hidden bias prior.
++class VelocityError final : public ::ceres::SizedCostFunction<3, 9>,
++                            public okvis::ceres::ErrorInterface {
++ public:
++  size_t residualDim() const override { return 3; }
++  size_t parameterBlocks() const override { return 1; }
++  size_t parameterBlockDim(size_t) const override { return 9; }
++  std::string typeInfo() const override { return "BenchFixtureVelocityError"; }
++
++  bool Evaluate(double const* const* parameters, double* residuals, double** jacobians) const override {
++    return EvaluateWithMinimalJacobians(parameters, residuals, jacobians, nullptr);
++  }
++
++  bool EvaluateWithMinimalJacobians(double const* const* parameters, double* residuals,
++                                    double** jacobians, double** minimal) const override {
++    Eigen::Map<Eigen::Vector3d> mappedResidual(residuals);
++    mappedResidual = Eigen::Map<const Eigen::Vector3d>(parameters[0]) / velocitySigma;
++    auto setJacobian = [](double** buffers) {
++      if (!buffers || !buffers[0]) return;
++      Eigen::Map<Eigen::Matrix<double, 3, 9, Eigen::RowMajor>> jacobian(buffers[0]);
++      jacobian.setZero();
++      jacobian.leftCols<3>().diagonal().setConstant(1.0 / velocitySigma);
++    };
++    setJacobian(jacobians);
++    setJacobian(minimal);
++    return true;
++  }
++};
++} // namespace okvis::bench_fixture
+--- a/okvis/okvis_ceres/include/okvis/Estimator.hpp
++++ b/okvis/okvis_ceres/include/okvis/Estimator.hpp
+@@ -126,6 +126,8 @@
+ 
+   /// @}
+ 
++  void configureBenchFixture(std::uint64_t firstImu);
++
+   /**
+    * @brief Add a pose to the state.
+    * @param multiFrame Matched multiFrame.
+@@ -599,6 +601,10 @@
+   // the following keeps track of all the states at different time instances (key=poseId)
+   std::map<uint64_t, States> statesMap_;                       ///< Buffer for currently considered states.
+   std::map<uint64_t, okvis::MultiFramePtr> multiFramePtrMap_;  ///< remember all needed okvis::MultiFrame.
++  std::uint64_t benchFixtureFirstImuNs_ = 0;
++  std::uint64_t benchFixtureCutoffNs_ = 0;
++  okvis::kinematics::Transformation benchFixtureAnchor_;
++
+   std::shared_ptr<okvis::ceres::Map> mapPtr_;                  ///< The underlying okvis::Map.
+ 
+   // this is the reference pose
+--- a/okvis/okvis_ceres/src/Estimator.cpp
++++ b/okvis/okvis_ceres/src/Estimator.cpp
+@@ -51,6 +51,7 @@
+ #include <okvis/MultiFrame.hpp>
+ #include <okvis/assert_macros.hpp>
+ #include <okvis/ceres/DepthError.hpp>
++#include <okvis/ceres/BenchFixtureConstraint.hpp>
+ #include <okvis/ceres/ImuError.hpp>
+ #include <okvis/ceres/PoseError.hpp>
+ #include <okvis/ceres/PoseParameterBlock.hpp>
+@@ -137,6 +138,15 @@
+ 
+ // Remove all IMUs from the configuration.
+ void Estimator::clearImus() { imuParametersVec_.clear(); }
++
++void Estimator::configureBenchFixture(std::uint64_t firstImu) {
++  if (!statesMap_.empty())
++    throw std::logic_error("bench fixture must be configured before the first state");
++  if (benchFixtureFirstImuNs_ != 0 && benchFixtureFirstImuNs_ != firstImu)
++    throw std::logic_error("refusing to shift initial bench fixture window");
++  benchFixtureCutoffNs_ = bench_fixture::cutoff(firstImu);
++  benchFixtureFirstImuNs_ = firstImu;
++}
+ 
+ // Add a pose to the state.
+ bool Estimator::addStates(okvis::MultiFramePtr multiFrame,
+@@ -218,6 +228,14 @@
+     setImuPreIntegral(multiFrame->id(), acc_doubleinteg, acc_integ, Del_t);
+   }
+ 
++  const auto stampNs = multiFrame->timestamp().toNSec();
++  const bool fixturePinned = bench_fixture::applies(benchFixtureFirstImuNs_, benchFixtureCutoffNs_, stampNs);
++  if (fixturePinned) {
++    if (!havePreviousState) benchFixtureAnchor_ = T_WS;
++    T_WS = benchFixtureAnchor_;
++    speedAndBias.head<3>().setZero();
++  }
++
+   // create a states object:
+   States states(asKeyframe, multiFrame->id(), multiFrame->timestamp());
+ 
+@@ -243,6 +261,13 @@
+     if (!mapPtr_->addParameterBlock(poseParameterBlock, ceres::Map::Pose6d)) {
+       return false;
+     }
++  }
++
++  if (fixturePinned && havePreviousState) {
++    const Eigen::Matrix<double, 6, 6> information =
++        Eigen::Matrix<double, 6, 6>::Identity() * bench_fixture::poseInformation;
++    const auto lock = std::make_shared<ceres::PoseError>(benchFixtureAnchor_, information);
++    if (!mapPtr_->addResidualBlock(lock, nullptr, poseParameterBlock)) return false;
+   }
+ 
+   // add to buffer
+@@ -291,6 +316,10 @@
+     if (!mapPtr_->addParameterBlock(speedAndBiasParameterBlock)) {
+       return false;
+     }
++    if (fixturePinned && havePreviousState) {
++      const auto zeroVelocity = std::make_shared<bench_fixture::VelocityError>();
++      if (!mapPtr_->addResidualBlock(zeroVelocity, nullptr, speedAndBiasParameterBlock)) return false;
++    }
+     imuInfo.at(ImuSensorStates::SpeedAndBias).id = id;
+     statesMap_.rbegin()->second.sensors.at(SensorStates::Imu).push_back(imuInfo);
+     states.sensors.at(SensorStates::Imu).push_back(imuInfo);
+@@ -426,6 +455,7 @@
+     information(0, 0) = 1.0e8;
+     information(1, 1) = 1.0e8;
+     information(2, 2) = 1.0e8;
++    if (fixturePinned) information.diagonal().setConstant(bench_fixture::poseInformation);
+     std::shared_ptr<ceres::PoseError> poseError(new ceres::PoseError(T_WS, information));
+     /*auto id2= */ mapPtr_->addResidualBlock(poseError, NULL, poseParameterBlock);
+     // mapPtr_->isJacobianCorrect(id2,1.0e-6);
+@@ -456,8 +486,10 @@
+       // get these from parameter file
+       const double sigma_bg = imuParametersVec_.at(0).sigma_bg;
+       const double sigma_ba = imuParametersVec_.at(0).sigma_ba;
++      const double speedVariance =
++          fixturePinned ? bench_fixture::velocitySigma * bench_fixture::velocitySigma : 1.0;
+       std::shared_ptr<ceres::SpeedAndBiasError> speedAndBiasError(
+-          new ceres::SpeedAndBiasError(speedAndBias, 1.0, sigma_bg * sigma_bg, sigma_ba * sigma_ba));
++          new ceres::SpeedAndBiasError(speedAndBias, speedVariance, sigma_bg * sigma_bg, sigma_ba * sigma_ba));
+       // add to map
+       mapPtr_->addResidualBlock(
+           speedAndBiasError,
+--- a/okvis/okvis_multisensor_processing/src/ThreadedKFVio.cpp
++++ b/okvis/okvis_multisensor_processing/src/ThreadedKFVio.cpp
+@@ -49,6 +49,7 @@
+ #include <map>
+ #include <memory>
+ #include <okvis/StationaryStartup.hpp>
++#include <okvis/ceres/BenchFixtureConstraint.hpp>
+ #include <okvis/ThreadedKFVio.hpp>
+ #include <okvis/assert_macros.hpp>
+ #include <okvis/cameras/PinholeCamera.hpp>               // Sharmin
+@@ -773,6 +774,10 @@
+       const okvis::Time frameTimestamp = frame->timestamp();
+       const okvis::Time sonarWindowStart = lastAddedStateTimestamp_;
+       const bool firstSupportedState = mode == startup::Mode::supported && estimator_.numFrames() == 0;
++      static const bool benchFixtureOptIn = [] {
++        const char* value = std::getenv("STAGE2_VIO_BENCH_PINNED");
++        return bench_fixture::optIn(value ? value : "", startupMode() == startup::Mode::supported);
++      }();
+       if (firstSupportedState) {
+         const char* reason = startup::selectStationaryPrefix(
+             mode, firstStartupImuStampNs_.load(), frameTimestamp.toNSec(),
+@@ -786,6 +791,10 @@
+           continue;
+         }
+       }
++      const auto firstImu = firstStartupImuStampNs_.load();
++      const auto fixtureCutoff = benchFixtureOptIn ? bench_fixture::cutoff(firstImu) : 0;
++      if (firstSupportedState && bench_fixture::applies(firstImu, fixtureCutoff, frameTimestamp.toNSec()))
++        estimator_.configureBenchFixture(firstImu);
+       okvis::SonarMeasurementDeque sonarData;
+       if (parameters_.sensorList.isSonarUsed && estimator_.numFrames() > 0) {
+         // Select once, after the preceding state optimization. An empty window
+@@ -794,6 +803,10 @@
+       }
+       if (estimator_.addStates(frame, imuData, asKeyframe, sonarData, depthData,
+                                depthData.empty() ? 0.0 : firstDepth_)) {
++        if (bench_fixture::applies(firstImu, fixtureCutoff, frameTimestamp.toNSec())) {
++          LOG(INFO) << "[STAGE2_BENCH_FIXTURE] source_ns=" << frameTimestamp.toNSec()
++                    << " first_imu_ns=" << firstImu << " cutoff_ns=" << fixtureCutoff;
++        }
+         if (firstSupportedState) {
+           LOG(INFO) << "[STAGE2_STARTUP] initialized_from_supported_stationary"
+                     << " frame_ns=" << frameTimestamp.toNSec()

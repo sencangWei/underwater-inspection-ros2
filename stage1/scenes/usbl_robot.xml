@@ -1,0 +1,10 @@
+<comm name="usbl" device_id="5" type="simple_usbl">
+  <specs min_vertical_fov="0.0" max_vertical_fov="220.0" range="50.0"/>
+  <connect device_id="9" occlusion_test="true"/>
+  <autoping rate="1.0"/>
+  <noise range="0.05" horizontal_angle="0.2" vertical_angle="0.5"/>
+  <resolution range="0.1" angle="0.1"/>
+  <origin xyz="0.15 0.0 -0.20" rpy="0.0 0.0 0.0"/>
+  <link name="base_link"/>
+  <ros_publisher topic="/bluerov2/usbl"/>
+</comm>

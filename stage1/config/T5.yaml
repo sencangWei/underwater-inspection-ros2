@@ -1,0 +1,19 @@
+case: T5
+label: 参考浑水下的流速与流向联合变化
+jerlov: 0.20
+current:
+  ned_mps: [0.0, 0.30, 0.0]
+  profile: varying_horizontal
+  variation: both
+  seed: 20261207
+  speed_bounds_mps: [0.15, 0.45]
+  speed_knot_s: 5.5
+  bearing_half_span_deg: 110.0
+  bearing_knot_s: 7.5
+  update_hz: 10.0
+features:
+  dvl: false
+  usbl: false
+  moving_obstacle: false
+  wake: false
+spawn_ned_m: [-5.0, 0.0, 2.5]

@@ -1,0 +1,21 @@
+case: T3
+label: 中度浑浊时变侧流
+jerlov: 0.5
+current:
+  ned_mps:
+  - 0.0
+  - 0.3
+  - 0.0
+  profile: sine_y
+  y_amplitude_mps: 0.15
+  period_s: 8.0
+  update_hz: 10.0
+features:
+  dvl: false
+  usbl: false
+  moving_obstacle: false
+  wake: false
+spawn_ned_m:
+- -5.0
+- 0.0
+- 2.5

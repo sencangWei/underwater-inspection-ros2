@@ -1,0 +1,29 @@
+diff --git a/src/stonefish_simulator.cpp b/src/stonefish_simulator.cpp
+index e79dc15..433c28e 100644
+--- a/src/stonefish_simulator.cpp
++++ b/src/stonefish_simulator.cpp
+@@ -23,6 +23,9 @@
+ //  Copyright (c) 2023-2026 Patryk Cieslak. All rights reserved.
+ //
+ 
++#include <cstdlib>
++#include <string_view>
++#include <Stonefish/graphics/OpenGLTrackball.h>
+ #include "rclcpp/rclcpp.hpp"
+ #include <Stonefish/utils/SystemUtil.hpp>
+ #include "stonefish_ros2/ROS2SimulationManager.h"
+@@ -45,6 +48,14 @@ public:
+             std::make_unique<sf::ROS2SimulationManager>(rate, scenarioPath,
+                 std::shared_ptr<rclcpp::Node>(this, [](rclcpp::Node*) {})));
+         app_->Startup();
++        // A bag-only run can skip the separate operator view without changing
++        // sensor rendering, optics, sonar or physics.
++        if (const auto* capture = std::getenv("STAGE1_CAPTURE_ONLY");
++            capture && std::string_view(capture) == "1" && app_->GetTrackball())
++        {
++            app_->GetTrackball()->SetEnabled(false);
++            RCLCPP_INFO(get_logger(), "STAGE1_CAPTURE_ONLY: spectator rendering disabled; sensors unchanged");
++        }
+         tickTimer_ = this->create_wall_timer(16667us, std::bind(&sf::ROS2GraphicalSimulationApp::Tick, app_.get()));
+     };
+ 

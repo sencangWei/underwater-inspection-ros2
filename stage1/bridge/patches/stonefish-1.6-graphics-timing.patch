@@ -1,0 +1,177 @@
+diff --git a/Library/include/core/GraphicalSimulationApp.h b/Library/include/core/GraphicalSimulationApp.h
+index bc65bb8..4daa781 100644
+--- a/Library/include/core/GraphicalSimulationApp.h
++++ b/Library/include/core/GraphicalSimulationApp.h
+@@ -232,6 +232,7 @@ namespace sf
+         RenderSettings rSettings_;
+         HelperSettings hSettings_;
+         std::array<GLuint, 2> timeQuery_;
++        std::array<bool, 2> timeQueryPending_ = {};
+         GLint timeQueryPingpong_;
+         
+         static int RenderLoadingScreen(void* data);
+diff --git a/Library/src/core/GraphicalSimulationApp.cpp b/Library/src/core/GraphicalSimulationApp.cpp
+index f2dedcb..d4f8d7e 100644
+--- a/Library/src/core/GraphicalSimulationApp.cpp
++++ b/Library/src/core/GraphicalSimulationApp.cpp
+@@ -26,6 +26,8 @@
+ #include "core/GraphicalSimulationApp.h"
+ 
+ #include <chrono>
++#include <cstdio>
++#include <cstdlib>
+ #include <thread>
+ #include "core/SimulationManager.h"
+ #include "core/Robot.h"
+@@ -199,7 +201,9 @@ void GraphicalSimulationApp::Init()
+     SDL_GL_MakeCurrent(window_, glMainContext_);
+ 
+     //Create performance counters
+-    glGenQueries(2, timeQuery_.data());
++    glGenQueries(timeQuery_.size(), timeQuery_.data());
++    timeQueryPending_.fill(false);
++    timeQueryPingpong_ = 0;
+ 
+     state_ = SimulationState::STOPPED;
+ }
+@@ -610,17 +614,33 @@ void GraphicalSimulationApp::LoopInternal()
+ 
+ void GraphicalSimulationApp::RenderLoop()
+ {
++    using Clock = std::chrono::steady_clock;
++    auto enabled = [](const char* name) {
++        const auto* value = std::getenv(name);
++        return value != nullptr && std::string_view(value) == "1";
++    };
++    static const bool timing = enabled("STAGE1_GRAPHICS_TIMING");
++    static const bool blockingQuery = enabled("STAGE1_GRAPHICS_BLOCKING_QUERY");
++    const auto frameStart = timing ? Clock::now() : Clock::time_point{};
+     //Do some updates
+     if(state_ != SimulationState::RUNNING)
+     {
+         GetSimulationManager()->UpdateDrawingQueue();
+     }
+-    
+-    //Rendering
+-    glBeginQuery(GL_TIME_ELAPSED, timeQuery_[timeQueryPingpong_]);
++
++    // The HUD timer must not serialize CPU rendering behind older GPU work.
++    // When neither slot is free, skip a timing sample instead of stalling.
++    const GLint writeSlot = timeQueryPingpong_;
++    const GLint readSlot = 1 - writeSlot;
++    const bool measure = !timeQueryPending_[writeSlot];
++    if(measure)
++        glBeginQuery(GL_TIME_ELAPSED, timeQuery_[writeSlot]);
++
++    const auto pipelineStart = timing ? Clock::now() : frameStart;
+     glPipeline_->Render(GetSimulationManager());
++    const auto pipelineEnd = timing ? Clock::now() : frameStart;
+     glPipeline_->DrawDisplay();
+-    
++
+     //GUI & Console
+     if(displayConsole_)
+     {
+@@ -642,30 +662,84 @@ void GraphicalSimulationApp::RenderLoop()
+             gui_->End();
+         }
+     }
+-    glEndQuery(GL_TIME_ELAPSED);
+-    
+-    //Update drawing time
+-    uint64_t drawTime;
+-    glGetQueryObjectui64v(timeQuery_[1-timeQueryPingpong_], GL_QUERY_RESULT, &drawTime);
+-    timeQueryPingpong_ = 1-timeQueryPingpong_;
+-	double dt = std::min(drawTime/1000000.0, 1000.0); //in ms
+-	double f = 1.0/60.0;
+-	drawingTime_ = f*dt + (1.0-f)*drawingTime_;
+-
+-    //Update maximum drawing time
+-    if(maxCounter_ >= 60)
++    if(measure)
+     {
+-        maxDrawingTime_ = drawingTime_;
+-        maxCounter_ = 0;
++        glEndQuery(GL_TIME_ELAPSED);
++        timeQueryPending_[writeSlot] = true;
+     }
+-    else
++
++    const auto queryStart = timing ? Clock::now() : frameStart;
++    GLuint64 drawTime = 0;
++    bool gotGpuSample = false;
++    if(timeQueryPending_[readSlot])
++    {
++        GLint ready = GL_TRUE;
++        if(!blockingQuery)
++            glGetQueryObjectiv(timeQuery_[readSlot], GL_QUERY_RESULT_AVAILABLE, &ready);
++        if(ready)
++        {
++            glGetQueryObjectui64v(timeQuery_[readSlot], GL_QUERY_RESULT, &drawTime);
++            timeQueryPending_[readSlot] = false;
++            gotGpuSample = true;
++        }
++    }
++    timeQueryPingpong_ = readSlot;
++    if(gotGpuSample)
+     {
+-        maxDrawingTime_ = std::max(maxDrawingTime_, dt);
+-        ++maxCounter_;
++        const double dt = std::min(drawTime/1000000.0, 1000.0);
++        constexpr double f = 1.0/60.0;
++        drawingTime_ = f*dt + (1.0-f)*drawingTime_;
++        if(maxCounter_ >= 60)
++        {
++            maxDrawingTime_ = drawingTime_;
++            maxCounter_ = 0;
++        }
++        else
++        {
++            maxDrawingTime_ = std::max(maxDrawingTime_, dt);
++            ++maxCounter_;
++        }
+     }
+ 
+-    //glFinish(); //Ensure that the frame was fully rendered
++    const auto swapStart = timing ? Clock::now() : frameStart;
+     SDL_GL_SwapWindow(window_);
++
++    if(timing)
++    {
++        struct Window
++        {
++            Clock::time_point start;
++            unsigned int frames = 0, gpuSamples = 0, skippedQueries = 0;
++            double pipelineMs = 0, displayHudMs = 0, queryMs = 0, swapMs = 0, gpuMs = 0;
++        };
++        static Window sample{frameStart};
++        const auto now = Clock::now();
++        auto ms = [](Clock::duration duration) { return std::chrono::duration<double, std::milli>(duration).count(); };
++        ++sample.frames;
++        sample.pipelineMs += ms(pipelineEnd - pipelineStart);
++        sample.displayHudMs += ms(queryStart - pipelineEnd);
++        sample.queryMs += ms(swapStart - queryStart);
++        sample.swapMs += ms(now - swapStart);
++        sample.skippedQueries += !measure;
++        if(gotGpuSample)
++        {
++            ++sample.gpuSamples;
++            sample.gpuMs += drawTime/1000000.0;
++        }
++        const double elapsedMs = ms(now - sample.start);
++        if(elapsedMs >= 2000.)
++        {
++            const double n = sample.frames;
++            std::fprintf(stderr,
++                "STAGE1_GRAPHICS blocking_query=%d frames=%u elapsed_ms=%.1f render_hz=%.2f "
++                "pipeline_mean_ms=%.3f display_hud_mean_ms=%.3f query_mean_ms=%.3f swap_mean_ms=%.3f "
++                "gpu_samples=%u gpu_mean_ms=%.3f skipped_queries=%u\n",
++                blockingQuery, sample.frames, elapsedMs, n*1000./elapsedMs,
++                sample.pipelineMs/n, sample.displayHudMs/n, sample.queryMs/n, sample.swapMs/n,
++                sample.gpuSamples, sample.gpuSamples ? sample.gpuMs/sample.gpuSamples : 0., sample.skippedQueries);
++            sample = Window{now};
++        }
++    }
+ }
+ 
+ void GraphicalSimulationApp::DoHUD()

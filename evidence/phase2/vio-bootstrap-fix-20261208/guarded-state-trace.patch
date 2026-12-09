@@ -1,0 +1,115 @@
+diff --git a/okvis_ros/okvis/okvis_multisensor_processing/src/ThreadedKFVio.cpp b/okvis_ros/okvis/okvis_multisensor_processing/src/ThreadedKFVio.cpp
+index 88b1a25..151a7e3 100644
+--- a/okvis_ros/okvis/okvis_multisensor_processing/src/ThreadedKFVio.cpp
++++ b/okvis_ros/okvis/okvis_multisensor_processing/src/ThreadedKFVio.cpp
+@@ -43,7 +43,9 @@
+ #include <algorithm>
+ #include <cmath>
+ #include <cstdlib>
++#include <iomanip>
+ #include <list>
++#include <limits>
+ #include <map>
+ #include <memory>
+ #include <okvis/StationaryStartup.hpp>
+@@ -99,6 +101,60 @@ static startup::Mode startupMode() {
+   return mode;
+ }
+ 
++#ifndef USE_MOCK
++namespace {
++bool traceVioStateEnabled() {
++  static const bool enabled = [] {
++    const char* value = std::getenv("STAGE2_VIO_STATE_TRACE");
++    return value && std::string_view(value) == "1";
++  }();
++  return enabled;
++}
++
++// Call with estimator_mutex_ held. Count initialized landmark observations per
++// camera, not unique landmarks or a separate geometric inlier calculation.
++void traceVioState(const char* phase, const MultiFrame& frame, const Estimator& estimator,
++                   const kinematics::Transformation& pose, const SpeedAndBias& speedAndBias) {
++  const auto cameraCounts = [&](size_t camera) {
++    size_t keypoints = 0;
++    size_t matched = 0;
++    if (camera < frame.numFrames()) {
++      keypoints = frame.numKeypoints(camera);
++      for (size_t k = 0; k < keypoints; ++k) {
++        const auto id = frame.landmarkId(camera, k);
++        if (id != 0 && estimator.isLandmarkAdded(id) && estimator.isLandmarkInitialized(id)) ++matched;
++      }
++    }
++    return std::make_pair(keypoints, matched);
++  };
++  const auto [leftKeypoints, leftMatched] = cameraCounts(0);
++  const auto [rightKeypoints, rightMatched] = cameraCounts(1);
++  const auto q = pose.q();
++  const auto p = pose.r();
++  LOG(INFO) << std::setprecision(std::numeric_limits<double>::max_digits10)
++            << "[STAGE2_VIO_STATE] phase=" << phase << " frame_ns=" << frame.timestamp().toNSec()
++            << " frame_id=" << frame.id()
++            << " qx=" << q.x() << " qy=" << q.y() << " qz=" << q.z() << " qw=" << q.w()
++            << " px=" << p.x() << " py=" << p.y() << " pz=" << p.z()
++            << " bgx=" << speedAndBias[3] << " bgy=" << speedAndBias[4] << " bgz=" << speedAndBias[5]
++            << " bax=" << speedAndBias[6] << " bay=" << speedAndBias[7] << " baz=" << speedAndBias[8]
++            << " kp_left=" << leftKeypoints << " kp_right=" << rightKeypoints
++            << " matched_left=" << leftMatched << " matched_right=" << rightMatched;
++}
++
++void traceVioState(const char* phase, const MultiFrame& frame, const Estimator& estimator) {
++  kinematics::Transformation pose;
++  SpeedAndBias speedAndBias;
++  if (!estimator.get_T_WS(frame.id(), pose) || !estimator.getSpeedAndBias(frame.id(), 0, speedAndBias)) {
++    LOG(WARNING) << "[STAGE2_VIO_STATE_MISSING] phase=" << phase << " frame_ns=" << frame.timestamp().toNSec()
++                 << " frame_id=" << frame.id();
++    return;
++  }
++  traceVioState(phase, frame, estimator, pose, speedAndBias);
++}
++}  // namespace
++#endif
++
+ #ifdef USE_MOCK
+ // Constructor for gmock.
+ ThreadedKFVio::ThreadedKFVio(okvis::VioParameters& parameters,
+@@ -745,6 +801,13 @@ void ThreadedKFVio::matchingLoop() {
+                     << " last_imu_ns=" << imuData.back().timeStamp.toNSec()
+                     << " imu_samples=" << imuData.size();
+         }
++#ifndef USE_MOCK
++        if (traceVioStateEnabled()) {
++          const auto traceStart = okvis::Time::now();
++          traceVioState("propagated", *frame, estimator_);
++          t0Matching += okvis::Time::now() - traceStart;
++        }
++#endif
+         if (parameters_.sensorList.isSonarUsed) {
+           closeSonarWindow(sonarWindowStart, frameTimestamp, sonarData.size());
+         }
+@@ -762,6 +825,13 @@ void ThreadedKFVio::matchingLoop() {
+       matchingTimer.start();
+       frontend_.dataAssociationAndInitialization(estimator_, T_WS, parameters_, map_, frame, &asKeyframe);
+       matchingTimer.stop();
++#ifndef USE_MOCK
++      if (traceVioStateEnabled()) {
++        const auto traceStart = okvis::Time::now();
++        traceVioState("associated", *frame, estimator_);
++        t0Matching += okvis::Time::now() - traceStart;
++      }
++#endif
+       if (asKeyframe) estimator_.setKeyframe(frame->id(), asKeyframe);
+       if (!blocking_) {
+         double timeLimit =
+@@ -1111,6 +1181,11 @@ void ThreadedKFVio::optimizationLoop() {
+         estimator_.getSpeedAndBias(frame_pairs->id(), 0, lastOptimizedSpeedAndBiases_);
+         lastOptimizedStateTimestamp_ = frame_pairs->timestamp();
+ 
++#ifndef USE_MOCK
++        if (traceVioStateEnabled()) {
++          traceVioState("optimized", *frame_pairs, estimator_, lastOptimized_T_WS_, lastOptimizedSpeedAndBiases_);
++        }
++#endif
+         // if we publish the state after each IMU propagation we do not need to publish it here.
+         if (!parameters_.publishing.publishImuPropagatedState) {
+           result.T_WS = lastOptimized_T_WS_;

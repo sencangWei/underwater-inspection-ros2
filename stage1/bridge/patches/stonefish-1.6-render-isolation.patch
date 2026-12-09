@@ -1,0 +1,24 @@
+diff --git a/Library/src/core/GraphicalSimulationApp.cpp b/Library/src/core/GraphicalSimulationApp.cpp
+index 088d618..f4f1cae 100644
+--- a/Library/src/core/GraphicalSimulationApp.cpp
++++ b/Library/src/core/GraphicalSimulationApp.cpp
+@@ -1021,11 +1021,15 @@ void GraphicalSimulationApp::StepSimulation()
+ {
+     SimulationApp::StepSimulation();
+ 
+-    if(GetGlPipeline()->IsDrawingQueueEmpty())
++    // The renderer holds this lock during GPU readback. Skip a visual snapshot,
++    // rather than blocking physics (and hence the applied propulsion command).
++    auto* pipeline = GetGlPipeline();
++    SDL_mutex* queueMutex = pipeline->GetDrawingQueueMutex();
++    if(SDL_TryLockMutex(queueMutex) == 0)
+     {
+-        SDL_LockMutex(GetGlPipeline()->GetDrawingQueueMutex());
+-        GetSimulationManager()->UpdateDrawingQueue();
+-        SDL_UnlockMutex(GetGlPipeline()->GetDrawingQueueMutex());
++        if(pipeline->IsDrawingQueueEmpty())
++            GetSimulationManager()->UpdateDrawingQueue();
++        SDL_UnlockMutex(queueMutex);
+     }
+ }
+ 
