@@ -101,6 +101,10 @@ def main():
     ap.add_argument('--runtime', type=Path, default=RUNTIME)
     ap.add_argument('--map-update-profile', choices=tuple(MAP_UPDATE_PROFILES), default='default',
                     help='optional B0 motion-gate benchmark; does not change estimation or control')
+    ap.add_argument('--display-hz', type=int, default=20, choices=range(1, 61), metavar='1–60',
+                    help='window presentation cap; does not change sensor or physics rates')
+    ap.add_argument('--trace-graphics', action='store_true',
+                    help='record graphics timings and paired stereo publication times in run.log')
     args = ap.parse_args()
     if args.domain not in range(1,233) or args.domain in (73, 84, 217, 229, 230, 231):
         ap.error('use an unused isolated ROS domain')
@@ -122,6 +126,9 @@ def main():
     runner.__dict__['STAGE3_OUTPUT']=out
     exec(compile(src.replace(old,'    out=STAGE3_OUTPUT'),str(SOURCE),'exec'),runner.__dict__)
     snapshot_original, spawn_original = runner.config_snapshot, runner.spawn
+    graphics_env = {'STAGE1_SPECTATOR_HZ': str(args.display_hz)}
+    if args.trace_graphics:
+        graphics_env.update(STAGE1_GRAPHICS_TIMING='1', STAGE1_STEREO_TRACE='1')
     stop=threading.Event()
     monitor=None
 
@@ -129,6 +136,7 @@ def main():
         scene, assets, directory = snapshot_original(result, opts)
         (directory/'rtabmap.yaml').write_text(yaml.safe_dump(map_config_for(args.map_update_profile)))
         (directory/'map_update_profile.txt').write_text(args.map_update_profile+'\n')
+        (directory/'graphics_env.json').write_text(json.dumps(graphics_env, indent=2)+'\n')
         for name in ('run_b0_live_rtabmap.py','b0_live_runner_observer.py'):
             shutil.copy2(HERE/name,directory/name)
         if (runtime.parent/'versions.tsv').is_file():
@@ -143,6 +151,7 @@ def main():
             for name, command in mapping_jobs(out,out/'config_snapshot').items():
                 spawn_original(log,processes,name,command,runtime_environment(runtime))
             print(f'Live B0 map and observer processes started at {out}; starting Stonefish',flush=True)
+            env = {**(env or {}), **graphics_env}
         # The recorder needs the custom RTAB-Map message types; the original
         # controller and estimator intentionally keep their existing library paths.
         if label=='bag':
