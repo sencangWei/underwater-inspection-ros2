@@ -1,0 +1,32 @@
+[INFO] [1796888974.812853575] [planner_server]:
+	planner_server lifecycle node launched.
+	Waiting on external lifecycle transitions to activate
+	See https://design.ros2.org/articles/node_lifecycle.html for more information.
+[INFO] [1796888974.813446202] [planner_server]: Creating
+[INFO] [1796888974.815236341] [global_costmap.global_costmap]:
+	global_costmap lifecycle node launched.
+	Waiting on external lifecycle transitions to activate
+	See https://design.ros2.org/articles/node_lifecycle.html for more information.
+[INFO] [1796888974.815414954] [global_costmap.global_costmap]: Creating Costmap
+[INFO] [1796888974.815621682] [planner_server]: Configuring
+[INFO] [1796888974.815630228] [global_costmap.global_costmap]: Configuring
+[INFO] [1796888974.816888525] [global_costmap.global_costmap]: Using plugin "octomap_projection"
+[INFO] [1796888974.818581298] [global_costmap.global_costmap]: Subscribing to the map topic (/stage3/map/flat_nav2_grid) with transient local durability
+[INFO] [1796888974.819023441] [global_costmap.global_costmap]: Initialized plugin "octomap_projection"
+[INFO] [1796888974.819034917] [global_costmap.global_costmap]: Using plugin "inflation"
+[INFO] [1796888974.819196098] [global_costmap.global_costmap]: Initialized plugin "inflation"
+[INFO] [1796888974.823947828] [planner_server]: Created global planner plugin GridBased of type nav2_smac_planner/SmacPlanner2D
+[INFO] [1796888974.824023353] [planner_server]: Configuring GridBased of type SmacPlanner2D
+[INFO] [1796888974.824732918] [planner_server]: Configured plugin GridBased of type SmacPlanner2D with tolerance 0.00, maximum iterations 1000000, max on approach iterations 1000, and not allowing unknown traversal.
+[INFO] [1796888974.824761436] [planner_server]: Planner Server has GridBased  planners available.
+[INFO] [1796888974.826796927] [planner_server]: Activating
+[INFO] [1796888974.826818006] [global_costmap.global_costmap]: Activating
+[INFO] [1796888974.826824072] [global_costmap.global_costmap]: Checking transform
+[INFO] [1796888974.826835373] [global_costmap.global_costmap]: Timed out waiting for transform from stage3_base_link to stage3_map to become available, tf error: Invalid frame ID "stage3_map" passed to canTransform argument target_frame - frame does not exist
+[INFO] [1796888974.868425576] [global_costmap.global_costmap]: StaticLayer: Resizing costmap to 65 X 48 at 0.100000 m/pix
+[INFO] [1796888975.326984027] [global_costmap.global_costmap]: start
+[INFO] [1796888975.377175910] [planner_server]: Activating plugin GridBased of type SmacPlanner2D
+[INFO] [1796888975.377530431] [planner_server]: Creating bond (planner_server) to lifecycle manager.
+[WARN] [1796888976.129691011] [planner_server]: GridBased: failed to create plan, no valid path found.
+[WARN] [1796888976.129759484] [planner_server]: Planning algorithm GridBased failed to generate a valid path to (4.00, -0.00)
+[WARN] [1796888976.129775261] [planner_server]: [compute_path_to_pose] [ActionServer] Aborting handle.

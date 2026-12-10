@@ -17,6 +17,10 @@ def test_blocker_types_explains_the_existing_certificate_without_changing_it():
     point = volume.center((15,15,15))
     assert not CertifiedSpace(volume,.55).contains(point)
     assert blocker_types(volume,point) == {'unknown':1,'occupied':1,'border':False}
+    assert blocker_types(volume,point,np.array([0.,1.,0.]))['unknown_along_goal_axis'] == {
+        'front':1,'rear':0,'side':0}
+    assert blocker_types(volume,point,np.array([0.,-1.,0.]))['unknown_along_goal_axis'] == {
+        'front':0,'rear':1,'side':0}
     edge = volume.center((2,15,15))
     assert not CertifiedSpace(volume,.55).contains(edge)
     assert blocker_types(volume,edge) == {'unknown':0,'occupied':0,'border':True}

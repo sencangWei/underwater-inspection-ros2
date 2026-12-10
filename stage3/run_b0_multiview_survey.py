@@ -27,6 +27,8 @@ WALL_TIMEOUT = 96
 STAGE4 = ROOT / 'stage4'
 OFFSCREEN_MARKER = 'STAGE4_OFFSCREEN_LOADING_THREAD=disabled'
 DEMO_PACE = .60
+FLAT_MAP_MAX_AGE_MS = 1500
+FLAT_TRACK_SECONDS = 60
 RAW_STEREO_IMAGES = ('/bluerov2/stereo/left/image_color','/bluerov2/stereo/right/image_color')
 
 
@@ -84,6 +86,20 @@ def bay_live_query_jobs(result, *, actual_start_max_age_ms=None, observe_demo_ta
     return jobs
 
 
+def flat_nav2_jobs(result, snapshot, task_seconds):
+    from flat_nav2 import planner_jobs
+
+    return {
+        **planner_jobs(snapshot/'flat_nav2.yaml'),
+        'flat_nav2_observer': [sys.executable,str(HERE/'probe_live_bay_3d.py'),
+                               '--pilot',str(result/'pilot.jsonl'),
+                               '--output',str(result/'live_3d_actual_start.jsonl'),
+                               '--task-seconds',str(task_seconds), '--start-from-admitted-pose',
+                               '--live-map-max-age-ms',str(FLAT_MAP_MAX_AGE_MS),
+                               '--tracking-guidance','--flat-nav2','--ros-args','-p','use_sim_time:=true'],
+    }
+
+
 def apply_demo_stereo(config, budget):
     """Change both simulated sensors and their matched native calibration."""
     if str(STAGE4) not in sys.path:
@@ -137,6 +153,8 @@ def main():
     mode = ap.add_mutually_exclusive_group()
     mode.add_argument('--side-pillars', action='store_true', help='record a separate B0 overlapping pillar survey')
     mode.add_argument('--cross-pipe', action='store_true', help='record a separate three-dimensional pipe fixture')
+    mode.add_argument('--flat-avoidance', action='store_true',
+                      help='fixed-depth B0 live map, SmacPlanner2D and estimated side detour')
     pipe_route = ap.add_mutually_exclusive_group()
     pipe_route.add_argument('--pipe-early', action='store_true', help='finish cross-pipe coverage inside the normal recovery window')
     pipe_route.add_argument('--pipe-revisit', action='store_true', help='observe upstream and return-facing downstream in one camera session')
@@ -188,6 +206,8 @@ def main():
                     help='compare stereo buffer readback only, with native RGBA retained')
     ap.add_argument('--pipe-full-qr-build', type=Path, help='pin the isolated full-state QR candidate for the early survey')
     args = ap.parse_args()
+    live_map = args.pipe_bay_live_map or args.flat_avoidance
+    tracking = args.pipe_bay_track or args.flat_avoidance
     if not 1 <= args.domain <= 232 or args.domain in (73, 84, 217, 229, 230):
         ap.error('choose an unused isolated ROS domain')
     if not 1 <= args.sequence <= 99:
@@ -200,6 +220,8 @@ def main():
         ap.error('--pipe-bay-floor-look requires --pipe-functional-bay')
     if args.pipe_bay_live_map and not args.pipe_functional_bay:
         ap.error('--pipe-bay-live-map requires --pipe-functional-bay')
+    if args.flat_avoidance and not (args.pipe_camera_height==720 and args.pipe_demo_paced_build):
+        ap.error('--flat-avoidance requires the isolated paced native 720p profile')
     if args.pipe_bay_live_query and not args.pipe_bay_live_map:
         ap.error('--pipe-bay-live-query requires --pipe-bay-live-map')
     if args.pipe_bay_live_actual_start_max_age_ms is not None:
@@ -213,11 +235,11 @@ def main():
         ap.error('--pipe-bay-approach-brake requires --pipe-bay-observed-start')
     if args.pipe_bay_entry_coverage and not (args.pipe_bay_floor_look and args.pipe_bay_approach_brake):
         ap.error('--pipe-bay-entry-coverage requires --pipe-bay-floor-look and --pipe-bay-approach-brake')
-    if (args.pipe_camera_height or args.pipe_demo_estimator_budget or args.pipe_offscreen_core_build) and not args.pipe_bay_live_map:
+    if (args.pipe_camera_height or args.pipe_demo_estimator_budget or args.pipe_offscreen_core_build) and not live_map:
         ap.error('720p, demo budget and offscreen options require --pipe-bay-live-map')
     if args.pipe_demo_estimator_budget and args.pipe_camera_height != 720:
         ap.error('--pipe-demo-estimator-budget requires --pipe-camera-height 720')
-    if args.pipe_demo_paced_build and not (args.pipe_camera_height == 720 and args.pipe_bay_live_map):
+    if args.pipe_demo_paced_build and not (args.pipe_camera_height == 720 and live_map):
         ap.error('the paced rehearsal requires the explicit native 720p live bay')
     if args.pipe_bay_track and (not args.pipe_bay_approach_brake or not args.pipe_demo_paced_build
                                or args.pipe_bay_live_actual_start_max_age_ms>1500):
@@ -226,26 +248,26 @@ def main():
         ap.error('--pipe-bay-track-seconds requires tracking and a duration of 5 to 30 source seconds')
     if args.pipe_bay_replan_on_native_map and not args.pipe_bay_track:
         ap.error('--pipe-bay-replan-on-native-map requires tracking')
-    if args.pipe_track_light_recording and not args.pipe_bay_live_map:
+    if args.pipe_track_light_recording and not live_map:
         ap.error('--pipe-bay-light-recording requires --pipe-bay-live-map')
     if args.pipe_bay_refresh_stationary_map and not args.pipe_bay_track:
         ap.error('--pipe-bay-refresh-stationary-map requires the tracker proof lane')
-    if args.pipe_bay_latest_observation and not args.pipe_bay_live_map:
+    if args.pipe_bay_latest_observation and not live_map:
         ap.error('--pipe-bay-latest-observation requires --pipe-bay-live-map')
     tracking_s=args.pipe_bay_track_seconds or 30
     split_cpus = args.pipe_native_cpus is not None or args.pipe_aux_cpus is not None
     explicit_dispatch = split_cpus or args.pipe_dispatch_on_pair
-    if explicit_dispatch and not (args.pipe_camera_height == 720 and args.pipe_bay_live_map):
+    if explicit_dispatch and not (args.pipe_camera_height == 720 and live_map):
         ap.error('affinity and pair dispatch require the native 720p live functional bay')
     if split_cpus and (not args.pipe_native_cpus or not args.pipe_aux_cpus
                        or args.pipe_native_cpus & args.pipe_aux_cpus):
         ap.error('provide both non-overlapping --pipe-native-cpus and --pipe-aux-cpus masks')
-    if args.pipe_full_qr_build and not pipe_diagnostic:
+    if args.pipe_full_qr_build and not (pipe_diagnostic or args.flat_avoidance):
         ap.error('--pipe-full-qr-build is limited to the experimental cross-pipe routes')
     if (args.pipe_display_hz is not None or args.pipe_stereo_readback is not None) and not args.pipe_timing:
         ap.error('pipe graphics settings are limited to the short timing diagnostic')
     build = json.loads(args.pipe_full_qr_build.read_text()) if args.pipe_full_qr_build else None
-    stem = ('cross_pipe_survey' if args.cross_pipe else
+    stem = ('flat_avoidance' if args.flat_avoidance else 'cross_pipe_survey' if args.cross_pipe else
             'side_pillar_survey' if args.side_pillars else 'multiview_survey')
     evidence_root = args.evidence_root.resolve()
     if not evidence_root.is_dir():
@@ -294,6 +316,12 @@ def main():
         # Count the survey once. The extra margin is for startup and recorder
         # discovery, not for extending the tracker source-time authority.
         timeout_s=max(timeout_s,(task_s+tracking_s)/DEMO_PACE+60.)
+    if args.flat_avoidance:
+        from flat_survey_reference import FLAT_SECONDS
+        reference=HERE/'flat_survey_reference.py'
+        task_s=FLAT_SECONDS
+        timeout_s=(task_s+FLAT_TRACK_SECONDS)/DEMO_PACE+60.
+        route='fixed-depth B0: east-side stereo survey, then native SmacPlanner2D tracking with Bar30 depth hold'
     graphics_env = {}
     if args.pipe_timing:
         task_s = TIMING_SECONDS
@@ -367,7 +395,7 @@ def main():
         runner.__dict__['STAGE3_NATIVE_LIB_BUILD'] = runner.NATIVE.parents[3]/'build'
         runner.NATIVE = candidate
     spawn_original, config_original = runner.spawn, runner.config_snapshot
-    if args.pipe_bay_live_map:
+    if live_map:
         import yaml
         from run_b0_live_rtabmap import DERIVED, RUNTIME, mapping_jobs, runtime_environment
         from run_b0_rtab_rate_replay import OCTOMAP_3D_TOPIC
@@ -384,6 +412,8 @@ def main():
                                            observe_demo_tail=bool(args.pipe_demo_paced_build),task_seconds=task_s,
                                            tracking=args.pipe_bay_track,
                                            replan_on_native_map=args.pipe_bay_replan_on_native_map))
+        if args.flat_avoidance:
+            jobs.update(flat_nav2_jobs(result,conf,task_s))
         return {label: placed_command(label, argv) for label, argv in jobs.items()}
 
     def config_snapshot(result, options):
@@ -396,9 +426,13 @@ def main():
             install_floor_look_rig(conf/'robot.scn',conf/'svin2-application.yaml')
         if args.pipe_functional_bay:
             install_bay(scene)
-        if args.pipe_bay_live_map:
+        if live_map:
             (conf/'rtabmap.yaml').write_text(yaml.safe_dump(bay_map_config(
-                args.pipe_bay_refresh_stationary_map, latest_observation=args.pipe_bay_latest_observation)))
+                args.pipe_bay_refresh_stationary_map,
+                latest_observation=args.pipe_bay_latest_observation or args.flat_avoidance)))
+            if args.flat_avoidance:
+                from flat_nav2 import planner_config
+                (conf/'flat_nav2.yaml').write_text(yaml.safe_dump(planner_config()))
             (result/'stage3_observer').mkdir()
             (conf/'rtabmap_commands.json').write_text(json.dumps(live_jobs(result,conf),indent=2)+'\n')
             (conf/'map_source.txt').write_text('Stonefish live stereo and SVIn2 only; no replay or known-map feed\n')
@@ -422,19 +456,22 @@ def main():
                      'run_b0_multiview_survey.py',reference.name}
         if args.pipe_functional_bay:
             filenames.add('pipe_functional_bay.py')
-        if args.pipe_bay_live_query:
+        if args.pipe_bay_live_query or args.flat_avoidance:
             filenames.update(('probe_live_bay_3d.py','export_octomap_leaves.cpp'))
+        if args.flat_avoidance:
+            filenames.add('flat_nav2.py')
         if args.pipe_bay_approach_brake:
             filenames.add('bay_approach_brake.py')
         for filename in sorted(filenames):
             shutil.copy2(HERE / filename, conf / filename)
-        if args.pipe_bay_track:
-            for filename in ('online_bay_tracking.py','online_plan_handoff.py','import_octomap_leaves.py'):
+        if tracking:
+            for filename in ('online_bay_tracking.py','online_plan_handoff.py','import_octomap_leaves.py',
+                             'volume_planner.py'):
                 shutil.copy2(STAGE4 / filename, conf / filename)
         if args.pipe_track_light_recording:
             (conf/'tracking_recording_scope.json').write_text(json.dumps(dict(
                 scope=('functional tracking proof only; not sensor replay or throughput proof'
-                       if args.pipe_bay_track else
+                       if tracking else
                        'read-only live mapping proof only; not sensor replay or throughput proof'),
                 omitted_ros_topics=RAW_STEREO_IMAGES,
                 live_camera_acquisition_changed=False,
@@ -461,8 +498,8 @@ def main():
             cmd[1] = str(reference)
         if label == 'svin2' and build:
             env = {**env,'STAGE2_SQRT_FULL_TARGET_QR':'1'}
-        if args.pipe_bay_live_map:
-            if label == 'bag' or (label=='pilot' and args.pipe_bay_track):
+        if live_map:
+            if label == 'bag' or (label=='pilot' and tracking):
                 env = {**runtime_environment(RUNTIME), **(env or {})}
             elif label == 'stonefish':
                 for name,command in live_jobs(out,out/'config_snapshot').items():
@@ -484,10 +521,15 @@ def main():
     if args.pipe_functional_bay:
         contacts += (BAY_CONTACT,)
     runner.TOPICS += ['/inspection/contact/'+x for x in contacts]
-    if args.pipe_bay_live_map:
+    if live_map:
         runner.TOPICS.extend((*DERIVED,OCTOMAP_3D_TOPIC))
-    if args.pipe_bay_track:
+    if tracking:
         runner.TOPICS.append('/stage4/live_bay/guidance')
+    if args.flat_avoidance:
+        from flat_nav2 import GRID_TOPIC, PLAN_TOPIC
+        runner.TOPICS.extend((GRID_TOPIC,PLAN_TOPIC,'/global_costmap/costmap_raw'))
+        os.environ.update(STAGE3_FLAT_SURVEY='1',STAGE3_FLAT_MAP_MAX_AGE_MS=str(FLAT_MAP_MAX_AGE_MS),
+                          STAGE3_FLAT_TRACK_SECS=str(FLAT_TRACK_SECONDS))
     runner.TOPICS=tracking_record_topics(runner.TOPICS,args.pipe_track_light_recording)
     os.environ.update(STAGE3_CONTOUR_SURVEY='1', STAGE3_MULTIVIEW_SURVEY='1')
     if args.side_pillars:

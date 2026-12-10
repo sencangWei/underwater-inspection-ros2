@@ -65,7 +65,7 @@ def audit(run, decoder):
                 fresh_no_certified_target=sum(x['fresh_target'] is None for x in rows), rows=rows)
 
 
-def blocker_types(volume, point):
+def blocker_types(volume, point, travel_axis=None):
     # Match CertifiedSpace's center-distance bound and padded-unknown border.
     limit = CLEARANCE_M+math.sqrt(3)*volume.step
     index = np.asarray(volume.index(point))
@@ -78,9 +78,18 @@ def blocker_types(volume, point):
     coordinates = np.indices(block.shape).transpose(1,2,3,0)+lo-index
     ball = ((coordinates**2).sum(axis=-1)*volume.step**2)<=limit**2
     outside = np.minimum(index+1,np.asarray(volume.voxels.shape)-index)
-    return dict(unknown=int(np.count_nonzero(ball & (block==UNKNOWN))),
+    unknown=ball & (block==UNKNOWN)
+    result=dict(unknown=int(np.count_nonzero(unknown)),
                 occupied=int(np.count_nonzero(ball & (block==OCCUPIED))),
                 border=bool(np.any(outside*volume.step<=limit)))
+    if travel_axis is not None and np.linalg.norm(travel_axis)>1e-8:
+        center=np.asarray(volume.center(index))
+        offsets=center+coordinates[unknown]*volume.step-point
+        longitudinal=offsets@(travel_axis/np.linalg.norm(travel_axis))
+        front=int(np.count_nonzero(longitudinal>=.05))
+        rear=int(np.count_nonzero(longitudinal<=-.05))
+        result['unknown_along_goal_axis']=dict(front=front,rear=rear,side=result['unknown']-front-rear)
+    return result
 
 
 def failures(run, decoder):
@@ -106,6 +115,7 @@ def failures(run, decoder):
         cert = CertifiedSpace(volume,CLEARANCE_M)
         job = misses[stamp]
         start, goal = world(job['start_ned_m']),world(ENDPOINTS[1])
+        planar_goal=world((*ENDPOINTS[1][:2],job['start_ned_m'][2]))
         planned = query(volume,start,goal,cert=cert)
         start_ok, goal_ok = planned['start_certified'],planned['goal_certified']
         reason = ('both_endpoints' if not start_ok and not goal_ok else
@@ -113,11 +123,12 @@ def failures(run, decoder):
                   'disconnected' if not planned['path_ned_m'] else 'route_found_offline')
         rows.append(dict(source_stamp_ns=stamp, pose_source_ns=job['pose_source_ns'],
                          start_ned_m=job['start_ned_m'], reason=reason,
-                         start_blocking_voxels=blocker_types(volume,start) if not start_ok else None,
+                         start_blocking_voxels=blocker_types(volume,start,planar_goal-start) if not start_ok else None,
                          goal_blocking_voxels=blocker_types(volume,goal) if not goal_ok else None))
     if not rows:
         raise ValueError('no logged failed jobs have matching native map and TF')
     return dict(scope='no truth; exact recorded native map, admitted start and stable TF',
+                goal_axis_side_band_m=.05,
                 failure_per_native_stamp=dict(Counter(row['reason'] for row in rows)),rows=rows)
 
 

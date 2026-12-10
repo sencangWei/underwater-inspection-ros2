@@ -85,7 +85,7 @@ def permitted_target(lease, now, pose, native, tf_digest, max_map_age):
     return tuple(values)
 
 
-def attach_controller(pilot, max_map_age, timeout_s=30.):
+def attach_controller(pilot, max_map_age, timeout_s=30., *, fixed_depth=False):
     """Reuse the survey node as the sole simulated wrench writer after survey."""
     from octomap_msgs.msg import Octomap
     from rclpy.qos import qos_profile_sensor_data
@@ -97,6 +97,7 @@ def attach_controller(pilot, max_map_age, timeout_s=30.):
     prior_tick,last_log,settled_since = 0,0,None
     last_reason = None
     stop_depth = None
+    flat_depth = None
 
     def read_lease(message):
         nonlocal lease
@@ -140,7 +141,7 @@ def attach_controller(pilot, max_map_age, timeout_s=30.):
     def stop(reason,depth):
         nonlocal settled_since,last_reason,stop_depth
         if stop_depth is None:
-            stop_depth=depth[1]
+            stop_depth=flat_depth if fixed_depth else depth[1]
         # A STOP never follows a path depth target. Holding the measured depth
         # at handoff (or at interruption) prevents uncommanded buoyant ascent.
         pilot.send(0.,0.,depth_wrench(stop_depth,depth),0.)
@@ -152,7 +153,7 @@ def attach_controller(pilot, max_map_age, timeout_s=30.):
         last_reason=reason
 
     def step():
-        nonlocal prior_tick,last_log,settled_since,last_reason,stop_depth
+        nonlocal prior_tick,last_log,settled_since,last_reason,stop_depth,flat_depth
         now=pilot.tick
         if pilot.bad_clock or time.monotonic()-pilot.wall_tick>.5:
             return pilot.abort('live_bay_clock_stale_or_regressed')
@@ -165,6 +166,11 @@ def attach_controller(pilot, max_map_age, timeout_s=30.):
         depth=pilot.pressure
         if depth is None or not 0<=now-depth[0]<=300_000_000 or time.monotonic()-depth[2]>.5:
             return pilot.abort('live_bay_independent_depth_unavailable')
+        if fixed_depth:
+            if flat_depth is None:
+                flat_depth=depth[1]
+            if abs(flat_depth-depth[1])>.10:
+                return stop('fixed_depth_deviation',depth)
         sample=pilot.admitted()
         if sample is None or not pilot.health:
             return stop('pose_unavailable',depth)
@@ -177,14 +183,15 @@ def attach_controller(pilot, max_map_age, timeout_s=30.):
         if abs(depth[1]-pose[2])>.10:
             return stop('independent_depth_inconsistent',depth)
         target,goal=allowed
-        at_goal=math.dist(pose[:3],goal)<=GOAL_TOLERANCE_M and np.linalg.norm(velocity[:3])<=SETTLED_SPEED_MPS
+        goal_error=math.dist(pose[:2],goal[:2]) if fixed_depth else math.dist(pose[:3],goal)
+        at_goal=goal_error<=GOAL_TOLERANCE_M and np.linalg.norm(velocity[:3])<=SETTLED_SPEED_MPS
         if at_goal:
             settled_since=settled_since or now
         else:
             settled_since=None
         if settled_since is not None and now-settled_since>=1_000_000_000:
             pilot.send()
-            pilot.report('live_bay_goal_reached',goal_error_m=math.dist(pose[:3],goal))
+            pilot.report('live_bay_goal_reached',goal_error_m=goal_error,fixed_depth_m=flat_depth)
             pilot.report('run_finished',live_bay_tracking_completed=True,task_reference_completed=not pilot.loss,
                          loss_count=pilot.loss_count,recovery_count=pilot.recovery_count,paused_ns=pilot.paused_ns)
             pilot.exit_code=0
@@ -201,7 +208,7 @@ def attach_controller(pilot, max_map_age, timeout_s=30.):
         tau,_=pilot.position.compute_control(target4,planar_pose,planar_velocity,dt)
         # Limit this experimental lane independently of the larger survey wrench caps.
         xy=tuple(np.clip(tau[:2],-7.,7.))
-        pilot.send(*xy,depth_wrench(target[2],depth),0.)
+        pilot.send(*xy,depth_wrench(flat_depth if fixed_depth else target[2],depth),0.)
         if now-last_log>=200_000_000:
             pilot.report('live_bay_tracking_sample',target_ned_m=target,goal_ned_m=goal,
                          actual_ned_m=tuple(pose[:3]),source_pose_ns=stamp,map_source_ns=lease['map_source_ns'])

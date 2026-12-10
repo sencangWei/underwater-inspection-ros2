@@ -1,0 +1,276 @@
+{
+  "reference_run": "B0_svin2_cross_pipe_survey_81_failed",
+  "scope": "Native map and estimated pose only. Axis points at goal horizontally, not body yaw or future curving trajectory. Counts require the same 3D clearance as the previous audit.",
+  "side_band_m": 0.05,
+  "maps": 43,
+  "unknown_cells_by_axis": {
+    "front": 0,
+    "rear": 74,
+    "side": 37
+  },
+  "maps_with_unknown_by_axis": {
+    "front": 0,
+    "side": 37,
+    "rear": 43
+  },
+  "rows": [
+    {
+      "source_stamp_ns": 19860328246867000,
+      "front": 0,
+      "rear": 1,
+      "side": 1
+    },
+    {
+      "source_stamp_ns": 19860328746867000,
+      "front": 0,
+      "rear": 1,
+      "side": 1
+    },
+    {
+      "source_stamp_ns": 19860329246867000,
+      "front": 0,
+      "rear": 1,
+      "side": 1
+    },
+    {
+      "source_stamp_ns": 19860329836867000,
+      "front": 0,
+      "rear": 1,
+      "side": 1
+    },
+    {
+      "source_stamp_ns": 19860330346867000,
+      "front": 0,
+      "rear": 1,
+      "side": 1
+    },
+    {
+      "source_stamp_ns": 19860330846867000,
+      "front": 0,
+      "rear": 1,
+      "side": 1
+    },
+    {
+      "source_stamp_ns": 19860331346867000,
+      "front": 0,
+      "rear": 1,
+      "side": 1
+    },
+    {
+      "source_stamp_ns": 19860331846867000,
+      "front": 0,
+      "rear": 1,
+      "side": 1
+    },
+    {
+      "source_stamp_ns": 19860332346867000,
+      "front": 0,
+      "rear": 1,
+      "side": 1
+    },
+    {
+      "source_stamp_ns": 19860332846867000,
+      "front": 0,
+      "rear": 1,
+      "side": 1
+    },
+    {
+      "source_stamp_ns": 19860333346867000,
+      "front": 0,
+      "rear": 1,
+      "side": 1
+    },
+    {
+      "source_stamp_ns": 19860333846867000,
+      "front": 0,
+      "rear": 1,
+      "side": 1
+    },
+    {
+      "source_stamp_ns": 19860334446867000,
+      "front": 0,
+      "rear": 4,
+      "side": 1
+    },
+    {
+      "source_stamp_ns": 19860334946867000,
+      "front": 0,
+      "rear": 4,
+      "side": 1
+    },
+    {
+      "source_stamp_ns": 19860335446867000,
+      "front": 0,
+      "rear": 4,
+      "side": 1
+    },
+    {
+      "source_stamp_ns": 19860335946867000,
+      "front": 0,
+      "rear": 4,
+      "side": 1
+    },
+    {
+      "source_stamp_ns": 19860336526867000,
+      "front": 0,
+      "rear": 4,
+      "side": 1
+    },
+    {
+      "source_stamp_ns": 19860337046867000,
+      "front": 0,
+      "rear": 4,
+      "side": 1
+    },
+    {
+      "source_stamp_ns": 19860337546867000,
+      "front": 0,
+      "rear": 4,
+      "side": 1
+    },
+    {
+      "source_stamp_ns": 19860338046867000,
+      "front": 0,
+      "rear": 1,
+      "side": 1
+    },
+    {
+      "source_stamp_ns": 19860338546867000,
+      "front": 0,
+      "rear": 1,
+      "side": 1
+    },
+    {
+      "source_stamp_ns": 19860339046867000,
+      "front": 0,
+      "rear": 1,
+      "side": 1
+    },
+    {
+      "source_stamp_ns": 19860339546867000,
+      "front": 0,
+      "rear": 1,
+      "side": 1
+    },
+    {
+      "source_stamp_ns": 19860340046867000,
+      "front": 0,
+      "rear": 1,
+      "side": 1
+    },
+    {
+      "source_stamp_ns": 19860340546867000,
+      "front": 0,
+      "rear": 1,
+      "side": 1
+    },
+    {
+      "source_stamp_ns": 19860341046867000,
+      "front": 0,
+      "rear": 1,
+      "side": 1
+    },
+    {
+      "source_stamp_ns": 19860341546867000,
+      "front": 0,
+      "rear": 1,
+      "side": 1
+    },
+    {
+      "source_stamp_ns": 19860342046867000,
+      "front": 0,
+      "rear": 1,
+      "side": 1
+    },
+    {
+      "source_stamp_ns": 19860342546867000,
+      "front": 0,
+      "rear": 1,
+      "side": 1
+    },
+    {
+      "source_stamp_ns": 19860343136867000,
+      "front": 0,
+      "rear": 1,
+      "side": 1
+    },
+    {
+      "source_stamp_ns": 19860343646867000,
+      "front": 0,
+      "rear": 1,
+      "side": 1
+    },
+    {
+      "source_stamp_ns": 19860344146867000,
+      "front": 0,
+      "rear": 1,
+      "side": 1
+    },
+    {
+      "source_stamp_ns": 19860344646867000,
+      "front": 0,
+      "rear": 1,
+      "side": 1
+    },
+    {
+      "source_stamp_ns": 19860345236867000,
+      "front": 0,
+      "rear": 1,
+      "side": 1
+    },
+    {
+      "source_stamp_ns": 19860345746867000,
+      "front": 0,
+      "rear": 1,
+      "side": 1
+    },
+    {
+      "source_stamp_ns": 19860346246867000,
+      "front": 0,
+      "rear": 1,
+      "side": 1
+    },
+    {
+      "source_stamp_ns": 19860346746867000,
+      "front": 0,
+      "rear": 1,
+      "side": 1
+    },
+    {
+      "source_stamp_ns": 19860347246867000,
+      "front": 0,
+      "rear": 2,
+      "side": 0
+    },
+    {
+      "source_stamp_ns": 19860347746867000,
+      "front": 0,
+      "rear": 2,
+      "side": 0
+    },
+    {
+      "source_stamp_ns": 19860348246867000,
+      "front": 0,
+      "rear": 2,
+      "side": 0
+    },
+    {
+      "source_stamp_ns": 19860348746867000,
+      "front": 0,
+      "rear": 2,
+      "side": 0
+    },
+    {
+      "source_stamp_ns": 19860349246867000,
+      "front": 0,
+      "rear": 4,
+      "side": 0
+    },
+    {
+      "source_stamp_ns": 19860349746867000,
+      "front": 0,
+      "rear": 4,
+      "side": 0
+    }
+  ]
+}

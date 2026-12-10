@@ -6,7 +6,7 @@ import pytest
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from import_octomap_leaves import load_leaves, load_native_binary_leaves
-from volume_planner import CertifiedSpace, FREE, OCCUPIED, UNKNOWN, Volume
+from volume_planner import CertifiedSpace, FixedDepthSpace, FREE, OCCUPIED, UNKNOWN, Volume
 
 
 def test_unknown_is_not_a_route_or_an_endpoint():
@@ -31,6 +31,18 @@ def test_route_respects_3d_clearance_between_samples():
     assert path[-1]==goal
     assert any(point[2]>.8 for point in path)
     assert all(space.edge_free(a,b) for a,b in zip(path,path[1:]))
+
+
+def test_fixed_depth_certificate_cannot_route_through_an_unknown_corner():
+    volume=Volume(np.full((26,26,8),FREE),(0,0,0),.1,'local_ned')
+    grid=np.full((26,26),FREE)
+    grid[12:14,5:17]=UNKNOWN
+    grid[12:14,10:15]=OCCUPIED
+    space=FixedDepthSpace(volume,grid,.15)
+    a,b=(.55,1.15,.45),(1.95,1.15,.45)
+    assert space.contains(a) and space.contains(b)
+    assert not space.edge_free(a,b)
+    assert space.edge_free((.55,2.05,.45),(1.95,2.05,.45))
 
 
 def test_native_leaf_expansion_preserves_unknown_and_flips_axes(tmp_path):

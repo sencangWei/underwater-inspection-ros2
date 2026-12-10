@@ -1,0 +1,8 @@
+[INFO] [1796888974.810408552] [stage3_flat_nav2_lifecycle]: Creating
+[INFO] [1796888974.811185939] [stage3_flat_nav2_lifecycle]: [34m[1mCreating and initializing lifecycle service clients[0m[0m
+[INFO] [1796888974.812642079] [stage3_flat_nav2_lifecycle]: [34m[1mStarting managed nodes bringup...[0m[0m
+[INFO] [1796888974.812678822] [stage3_flat_nav2_lifecycle]: [34m[1mConfiguring planner_server[0m[0m
+[INFO] [1796888974.826720226] [stage3_flat_nav2_lifecycle]: [34m[1mActivating planner_server[0m[0m
+[INFO] [1796888975.479210146] [stage3_flat_nav2_lifecycle]: Server planner_server connected with bond.
+[INFO] [1796888975.479286366] [stage3_flat_nav2_lifecycle]: [34m[1mManaged nodes are active[0m[0m
+[INFO] [1796888975.479291183] [stage3_flat_nav2_lifecycle]: [34m[1mCreating bond timer...[0m[0m

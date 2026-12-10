@@ -42,6 +42,28 @@ def test_open_pilot_log_can_be_read_without_changing_query(tmp_path):
     assert latest_task(path)==(5,10)
 
 
+def test_fixed_depth_goal_uses_estimated_survey_anchor(tmp_path):
+    path=tmp_path/'pilot.jsonl'
+    event=dict(event='task_started',source_ns=12,anchor=[2.,3.,2.5,np.pi/2],
+               feedback_source='svin2')
+    path.write_text(json.dumps(event)+'\n')
+    assert probe.flat_goal_from_task(path,12,(4.,1.))==pytest.approx((1.,7.))
+    assert probe.flat_goal_from_task(path,13,(4.,1.)) is None
+    path.write_text(json.dumps(dict(event,feedback_source='truth'))+'\n')
+    assert probe.flat_goal_from_task(path,12,(4.,1.)) is None
+
+
+def test_fixed_depth_slab_covers_tilted_map_plane_at_its_far_edge():
+    volume=SimpleNamespace(origin=np.array([0.,-2.,1.]),step=.1,voxels=np.empty((50,40,2)))
+    start=np.array([1.,0.,2.5])
+    normal=np.array([.001,.002,-np.sqrt(1.-.001**2-.002**2)])
+    slope,margin=probe.flat_plane_margin(volume,start,normal)
+    assert margin>probe.FLAT_SLAB_HALF_HEIGHT_M
+    for n in (0.,5.):
+        for e in (-2.,2.):
+            assert abs(slope@(np.array([n,e])-start[:2]))+probe.FLAT_SLAB_HALF_HEIGHT_M/abs(normal[2])<=margin+1e-10
+
+
 @pytest.mark.parametrize('replan',[False,True])
 def test_tracking_guidance_requires_finish_and_current_native_certificate(tmp_path,monkeypatch,replan):
     pilot=tmp_path/'pilot.jsonl'
@@ -53,7 +75,7 @@ def test_tracking_guidance_requires_finish_and_current_native_certificate(tmp_pa
     trace=[]
     observer=SimpleNamespace(pilot=pilot,get_clock=lambda: SimpleNamespace(now=lambda: SimpleNamespace(nanoseconds=now)),
        latest_status=status,track_epoch=epoch,track_cache=None,track_running=None,
-       track_path=((.02,0.,3.),probe.ENDPOINTS[1]),replan_on_native_map=replan,
+       track_path=((.02,0.,3.),probe.ENDPOINTS[1]),replan_on_native_map=replan,flat_planner=None,
        latest_native=(stamp,digest,.1),latest_tracking_message=object(),transform={stamp:tf()},
        routed_poses={pose_ns:(LOCAL_FRAMES,start)},map_epochs={stamp:epoch},max_map_age_ns=1_500_000_000,
        track_job_identity=None,track_attempt=None,decoder=None,track_last_event=None,persist=trace.append,

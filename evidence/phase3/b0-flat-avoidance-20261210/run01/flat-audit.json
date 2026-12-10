@@ -1,0 +1,52 @@
+{
+  "run": "B0_svin2_flat_avoidance_01_failed",
+  "feedback_source": "svin2",
+  "survey_handoff_seen": false,
+  "terminal_event": {
+    "event": "run_failed",
+    "source_ns": 19860992110063002,
+    "feedback_source": "svin2",
+    "reason": "survey_corridor_exceeded",
+    "position_local": [
+      1.7359748004773998,
+      -0.3503285462698641,
+      2.531689830164544
+    ]
+  },
+  "runner_completed": false,
+  "route_goal_reported": false,
+  "planner_jobs": {
+    "dispatched": 0,
+    "completed": 0,
+    "results": {},
+    "nav2_statuses": {},
+    "exceptions": {},
+    "waiting": {},
+    "completed_on_latest_snapshot": 0,
+    "certified_detours_while_direct_segment_blocked": 0
+  },
+  "stamp_linkage": {
+    "native_source_stamps": 156,
+    "projected_grids": 0,
+    "projected_grids_with_one_exact_native_source": 0,
+    "candidate_paths": 0,
+    "candidates_with_one_exact_native_source_and_a_projection": 0,
+    "guidance_messages": 0,
+    "guidance_with_exact_recorded_map_digest": 0,
+    "candidate_links": []
+  },
+  "invalid_stream_records": {},
+  "contact_topics_in_bag": [
+    "/inspection/contact/inspection_panel",
+    "/inspection/contact/panel_frame",
+    "/inspection/contact/pillar_main",
+    "/inspection/contact/pillar_side",
+    "/inspection/contact/seafloor",
+    "/inspection/contact/storage_crate"
+  ],
+  "contact_messages": {},
+  "contact_abort": false,
+  "post_handoff_motion": null,
+  "scope": "sealed source-stamp audit; truth only for offline scoring and candidate paths are not motion",
+  "figure": null
+}

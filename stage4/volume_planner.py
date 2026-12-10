@@ -95,3 +95,22 @@ class CertifiedSpace:
         if not all(self.edge_free(a,b) for a,b in zip(result,result[1:])):
             return []
         return result
+
+
+class FixedDepthSpace:
+    """Conservative 2D clearance over an already projected three-state slab."""
+
+    def __init__(self, volume, cells, clearance):
+        if (cells.shape != volume.voxels.shape[:2] or not math.isfinite(clearance)
+                or clearance<=0 or not np.isin(cells,(UNKNOWN,FREE,OCCUPIED)).all()):
+            raise ValueError('invalid fixed-depth clearance projection')
+        self.volume = volume
+        free = cells == FREE
+        distances = distance_transform_edt(np.pad(free,1),sampling=volume.step)
+        self.safe = free & (distances[1:-1,1:-1]>clearance+math.sqrt(2.)*volume.step)
+
+    def contains(self, point):
+        ix, iy, _ = self.volume.index(point)
+        return bool(0<=ix<self.safe.shape[0] and 0<=iy<self.safe.shape[1] and self.safe[ix,iy])
+
+    edge_free = CertifiedSpace.edge_free

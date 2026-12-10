@@ -1,0 +1,10 @@
+feedback=svin2
+seconds=76.0
+wall_timeout_s=286.6666666666667
+route=fixed-depth B0: east-side stereo survey, then native SmacPlanner2D tracking with Bar30 depth hold
+flags=--square-root --backward-rank --imu-noise-vectors --sim-imu-density --resume-bench-task
+camera_profile=720p-native
+demo_estimator_budget=1
+offscreen_runtime_marker=STAGE4_OFFSCREEN_LOADING_THREAD=disabled
+demo_wall_pace=0.60
+realtime_performance=false

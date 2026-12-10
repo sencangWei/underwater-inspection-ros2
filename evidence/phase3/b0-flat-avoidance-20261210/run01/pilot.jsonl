@@ -1,0 +1,4 @@
+{"event": "run_started", "source_ns": 19860911620063003, "feedback_source": "svin2"}
+{"event": "support_release_requested", "source_ns": 19860917620063003, "feedback_source": "svin2", "anchor": [-0.008227443498634152, -0.000962988916931144, 2.5004352384114967, 0.0010226665839883741], "qualified_since_ns": 19860912800063003}
+{"event": "task_started", "source_ns": 19860917630063001, "feedback_source": "svin2", "anchor": [-0.008227443498634152, -0.000962988916931144, 2.5004352384114967, 0.0010226665839883741]}
+{"event": "run_failed", "source_ns": 19860992110063002, "feedback_source": "svin2", "reason": "survey_corridor_exceeded", "position_local": [1.7359748004773998, -0.3503285462698641, 2.531689830164544]}
