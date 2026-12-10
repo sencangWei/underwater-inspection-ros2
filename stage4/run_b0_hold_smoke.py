@@ -193,7 +193,8 @@ def snapshot_extra(config, source, build_manifest, pace, pace_build, render_conf
         raise ValueError('native 720p control requires resizeFactor=1.0')
     if render_config.get('demo_estimator_budget'):
         from demo_svin2_profile import apply_svin2_demo_budget
-        apply_svin2_demo_budget(config, iteration_limit=render_config.get('demo_optimizer_iterations') or 4)
+        apply_svin2_demo_budget(config, iteration_limit=render_config.get('demo_optimizer_iterations') or 4,
+                                keyframe_limit=render_config.get('demo_keyframe_limit') or 3)
     if build_manifest is not None:
         copy2(build_manifest, config / 'svin2_build_provenance.json')
     if pace_build is not None:
@@ -319,6 +320,8 @@ def main():
                      help='isolated estimator-budget profile for native 720p, without internal resizing')
     cli.add_argument('--demo-optimizer-iterations', type=int, choices=(2,),
                      help='isolate a two-iteration solver A/B within the explicit B0 demo estimator budget')
+    cli.add_argument('--demo-keyframe-limit', type=int, choices=(2,),
+                     help='isolate a smaller retained camera graph within the explicit clear-water B0 budget')
     cli.add_argument('--demo-pair-neutral', action='store_true',
                      help='one zero-horizontal cycle awaiting a valid notified odometry pair, B0 demo only')
     cli.add_argument('--trace-visual-support', action='store_true',
@@ -347,6 +350,8 @@ def main():
         cli.error('demo-estimator-budget requires native 720p SVIn2 without internal resize')
     if args.demo_optimizer_iterations is not None and not args.demo_estimator_budget:
         cli.error('demo optimizer iterations require --demo-estimator-budget')
+    if args.demo_keyframe_limit is not None and not args.demo_estimator_budget:
+        cli.error('demo keyframe limit requires --demo-estimator-budget')
     if args.demo_pair_neutral and not (args.demo_estimator_budget and args.dispatch_on_pair):
         cli.error('demo neutral pair join requires the explicit estimator budget and exact-pair dispatch')
     if (args.estimator_image_height is not None
@@ -465,6 +470,7 @@ def main():
                          estimator_width_height=STEREO_RASTERS[args.estimator_image_height or args.camera_height],
                          demo_estimator_budget=args.demo_estimator_budget,
                          demo_optimizer_iterations=args.demo_optimizer_iterations,
+                         demo_keyframe_limit=args.demo_keyframe_limit,
                          demo_pair_neutral=args.demo_pair_neutral,
                          trace_visual_support=args.trace_visual_support,
                          render_core_probe=bool(args.render_core_probe),

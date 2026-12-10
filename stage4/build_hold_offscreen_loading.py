@@ -11,6 +11,7 @@ from build_hold_stereo_timing_core import BASE, BASELINE, BUILD, TARGET, digest,
 
 SOURCE = BASE / 'core-source/Library/src/core/GraphicalSimulationApp.cpp'
 MARKER = 'STAGE4_OFFSCREEN_LOADING_THREAD=disabled'
+TEARDOWN_MARKER = 'STAGE4_OFFSCREEN_TEARDOWN=gl_resources_released'
 
 
 def patch_source(text):
@@ -67,8 +68,32 @@ def patch_source(text):
     SDL_GL_MakeCurrent(window_, glMainContext_);''')
 
 
-def build(out):
+def patch_offscreen_teardown(text):
+    old = ('    if(glLoadingContext_ != nullptr)\n'
+           '        SDL_GL_DeleteContext(glLoadingContext_);\n    \n'
+           '    SDL_GL_DeleteContext(glMainContext_);')
+    return replace_one(text, old, '''    const char* currentDriver = SDL_GetCurrentVideoDriver();
+    if(currentDriver != nullptr && std::strcmp(currentDriver, "offscreen") == 0
+       && glMainContext_ != nullptr && SDL_GL_MakeCurrent(window_, glMainContext_) == 0)
+    {
+        // The manager destroys sensor graphics and uses the pipeline content.
+        // Destroy it first, then the GUI and pipeline, while EGL is still current.
+        GetSimulationManager()->DestroyScenario();
+        gui_.reset();
+        glPipeline_.reset();
+        std::fprintf(stderr, "STAGE4_OFFSCREEN_TEARDOWN=gl_resources_released\\n");
+        std::fflush(stderr);
+    }
+    if(glLoadingContext_ != nullptr)
+        SDL_GL_DeleteContext(glLoadingContext_);
+
+    SDL_GL_DeleteContext(glMainContext_);''')
+
+
+def build(out, *, orderly_teardown=False):
     source = patch_source(SOURCE.read_text())
+    if orderly_teardown:
+        source = patch_offscreen_teardown(source)
     flags = {}
     for line in (BUILD / TARGET / 'flags.make').read_text().splitlines():
         if line.startswith('CXX_') and ' = ' in line:
@@ -94,10 +119,15 @@ def build(out):
                  only_replaced_sources={SOURCE.name: dict(baseline_sha256=digest(SOURCE),
                                                          probe_sha256=digest(revised))},
                  runtime_marker=MARKER, scope='omit decorative loading surface contention only on SDL offscreen')
+    if orderly_teardown:
+        proof.update(teardown_marker=TEARDOWN_MARKER,
+                     scope=proof['scope']+' and release graphics before deleting the EGL context')
     (out / 'build_provenance.json').write_text(json.dumps(proof, indent=2) + '\n')
 
 
 if __name__ == '__main__':
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument('--out', required=True, type=Path)
-    build(cli.parse_args().out.resolve())
+    cli.add_argument('--orderly-teardown', action='store_true')
+    args = cli.parse_args()
+    build(args.out.resolve(), orderly_teardown=args.orderly_teardown)

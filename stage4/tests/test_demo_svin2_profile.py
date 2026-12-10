@@ -41,6 +41,19 @@ def test_two_iterations_explicitly_freeze_minimum_and_maximum(tmp_path):
     assert 'timeLimit: 0.035' in text
 
 
+def test_two_keyframes_only_changes_the_demo_keyframe_budget(tmp_path):
+    cfg = tmp_path / 'svin2-application.yaml'
+    original = scale_intrinsics((PHASE2/'sim-intended-imu-density.yaml').read_text(),720)
+    cfg.write_text(original)
+    apply_svin2_demo_budget(tmp_path, keyframe_limit=2)
+    actual = yaml.safe_load(cfg.read_text().removeprefix('%YAML:1.0\n'))
+    expected = yaml.safe_load(original.removeprefix('%YAML:1.0\n'))
+    expected['numKeyframes'] = 2
+    expected['ceres_options']['maxIterations'] = 4
+    expected['detection_options']['maxNoKeypoints'] = 160
+    assert actual == expected
+
+
 def test_neutral_join_is_new_inside_age_same_epoch_and_exact_status_only():
     status = dict(source_ns=90, clock_map_id='same', feedback_source='svin2', truth_comparison=False,
                   horizontal_valid=True, time_status='valid', reason='selected_source_admitted')

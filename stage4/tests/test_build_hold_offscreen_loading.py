@@ -4,7 +4,7 @@ import sys
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from build_hold_offscreen_loading import MARKER, patch_source
+from build_hold_offscreen_loading import MARKER, TEARDOWN_MARKER, patch_offscreen_teardown, patch_source
 
 
 SOURCE = '''#include <cstdlib>
@@ -46,3 +46,14 @@ def test_patch_skips_only_second_offscreen_context_and_thread():
 def test_patch_rejects_unexpected_native_boundary(source):
     with pytest.raises(ValueError, match='source boundary changed'):
         patch_source(source)
+
+
+def test_teardown_releases_manager_before_pipeline_and_context():
+    original = (SOURCE + '    \n    SDL_GL_DeleteContext(glMainContext_);')
+    revised = patch_offscreen_teardown(patch_source(original))
+    release = [revised.index(token) for token in
+               ('SDL_GL_MakeCurrent(window_, glMainContext_) == 0', 'GetSimulationManager()->DestroyScenario()',
+                'gui_.reset()', 'glPipeline_.reset()', TEARDOWN_MARKER,
+                'SDL_GL_DeleteContext(glMainContext_)')]
+    assert release == sorted(release)
+    assert 'std::strcmp(currentDriver, "offscreen") == 0' in revised
