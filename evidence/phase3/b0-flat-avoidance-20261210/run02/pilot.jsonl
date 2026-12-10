@@ -1,0 +1,6 @@
+{"event": "run_started", "source_ns": 19861112302277002, "feedback_source": "svin2"}
+{"event": "support_release_requested", "source_ns": 19861118312277000, "feedback_source": "svin2", "anchor": [-0.018842177047069263, 0.004019649598932095, 2.5015574535321257, 0.001875173526674999], "qualified_since_ns": 19861113482277002}
+{"event": "task_started", "source_ns": 19861118322277002, "feedback_source": "svin2", "anchor": [-0.018842177047069263, 0.004019649598932095, 2.5015574535321257, 0.001875173526674999]}
+{"event": "task_finished", "source_ns": 19861209322277002, "feedback_source": "svin2", "loss_count": 0, "recovery_count": 0, "task_reference_completed": true, "paused_ns": 0, "target_local": [1.6810048203251957, 0.08720730207509655, 2.5015574535321257, 0.15187517352667498]}
+{"event": "live_bay_tracking_stop", "source_ns": 19861209332277000, "feedback_source": "svin2", "reason": "no_current_certified_target", "depth_hold_m": 2.503789330969784}
+{"event": "run_failed", "source_ns": 19861269322277002, "feedback_source": "svin2", "reason": "live_bay_tracking_timeout"}
