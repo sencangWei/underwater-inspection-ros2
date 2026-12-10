@@ -63,3 +63,14 @@ python3 stage4/audit_hold_visual_support.py "$run" --window whole --out "$run/vi
 #50 的任务段控制反馈年龄 P95 为 200 ms（仿真源钟），最后路由判定的旧值年龄为 400 ms。任务内成对图像到原生里程计的墙钟延迟中位数 57 ms、最大 435 ms。双目均值接近 10 Hz 后仍发生延迟尖峰，因此上独显后还要分开检查渲染和 SVIn2 后端，不能仅凭平均帧率判定完成。
 
 本机证据目录为 `evidence/phase4/B0_svin2_hold_smoke_49_failed/` 和 `evidence/phase4/B0_svin2_hold_smoke_50_failed/`。主要文件为 `stereo_audit.json`、`visual_audit.json`、`pilot.jsonl`、`run.log`，#50 另有 `latency_audit.json`。
+
+
+## 4090D 原速复验 · 2026-12-10
+
+#103–#108 使用原生 1280×720、1× 墙钟、全目标 QR 和现有 250 ms 准入门。实测 #103 的 93 对双目为 10.00 Hz，无左右落单。时效不足发生在有效估计／控制链路，不应认作相机降频。#107 对 127 组双目按 GPU 快照精确计时，从首次绘制到两目回读完成中位 26.72 ms，双目录包齐备到原生估计中位 86.13 ms。其余相机约 54 ms 的采样到录包耗时包含这个 GPU 段，不能叠加。关闭额外视觉跟踪打印没有让原速通过。
+
+完整 QR 提取雅可比 1/4 线程 A/B 的提取中位约 1.98/2.03 ms，未改善端到端，保留单线程；下面的 QR 投影与边缘化路径属于 CPU。显式将清水诊断关键帧 3→2、无浪光学波谱门均未清除时效超时，不作为新默认。独立实际起点规划也仍需观测真实艇位周围空间。
+
+云端退出时的 SIGSEGV 崩溃由 GDB 定位在 EGL 被释放后的 `OpenGLConsole` 析构。隔离构建 `build_hold_offscreen_loading.py --orderly-teardown` 在 offscreen EGL 仍有效时释放场景、GUI、渲染管线与 GL 控制台，保留普通日志控制台。默认构建和非 offscreen 后端不改。不将过去录包收尾异常改写为通过。
+
+[4090D 原速与逐次故障证据](../evidence/phase4/4090d_original_rate_20261210/README.md) · [实际起点查询](../stage3/live_bay_actual_start.md)

@@ -81,6 +81,9 @@ def patch_offscreen_teardown(text):
         GetSimulationManager()->DestroyScenario();
         gui_.reset();
         glPipeline_.reset();
+        // Shutdown diagnostics can still log, but must not own GL resources.
+        console_ = std::make_unique<Console>();
+        OpenGLPrinter::Destroy();
         std::fprintf(stderr, "STAGE4_OFFSCREEN_TEARDOWN=gl_resources_released\\n");
         std::fflush(stderr);
     }

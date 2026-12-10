@@ -53,7 +53,8 @@ def test_teardown_releases_manager_before_pipeline_and_context():
     revised = patch_offscreen_teardown(patch_source(original))
     release = [revised.index(token) for token in
                ('SDL_GL_MakeCurrent(window_, glMainContext_) == 0', 'GetSimulationManager()->DestroyScenario()',
-                'gui_.reset()', 'glPipeline_.reset()', TEARDOWN_MARKER,
+                'gui_.reset()', 'glPipeline_.reset()', 'console_ = std::make_unique<Console>()',
+                'OpenGLPrinter::Destroy()', TEARDOWN_MARKER,
                 'SDL_GL_DeleteContext(glMainContext_)')]
     assert release == sorted(release)
     assert 'std::strcmp(currentDriver, "offscreen") == 0' in revised
