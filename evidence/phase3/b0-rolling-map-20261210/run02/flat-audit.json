@@ -1,0 +1,121 @@
+{
+  "run": "B0_svin2_flat_rolling_02_failed",
+  "feedback_source": "svin2",
+  "survey_handoff_seen": true,
+  "terminal_event": {
+    "event": "run_failed",
+    "source_ns": 19861704756167997,
+    "feedback_source": "svin2",
+    "reason": "live_bay_tracking_timeout"
+  },
+  "runner_completed": false,
+  "route_goal_reported": false,
+  "planner_jobs": {
+    "dispatched": 60,
+    "completed": 60,
+    "results": {
+      "swept_map_ready": 60
+    },
+    "nav2_statuses": {},
+    "exceptions": {},
+    "waiting": {
+      "unknown_new": 60,
+      "job_running": 49
+    },
+    "completed_on_latest_snapshot": 60,
+    "certified_detours_while_direct_segment_blocked": 0
+  },
+  "stamp_linkage": {
+    "native_source_stamps": 71,
+    "projected_grids": 60,
+    "projected_grids_with_one_exact_native_source": 60,
+    "candidate_paths": 0,
+    "candidates_with_one_exact_native_source_and_a_projection": 0,
+    "guidance_messages": 0,
+    "guidance_with_exact_recorded_map_digest": 0,
+    "candidate_links": [],
+    "swept_guidance_sources": {}
+  },
+  "invalid_stream_records": {},
+  "contact_topics_in_bag": [
+    "/inspection/contact/inspection_panel",
+    "/inspection/contact/panel_frame",
+    "/inspection/contact/pillar_main",
+    "/inspection/contact/pillar_side",
+    "/inspection/contact/seafloor",
+    "/inspection/contact/storage_crate"
+  ],
+  "contact_messages": {},
+  "contact_abort": false,
+  "post_handoff_motion": {
+    "run": "B0_svin2_flat_rolling_02_failed",
+    "scope": "paced simulation; proximity by source stamp is not a causality or timing calibration",
+    "light_recording": true,
+    "raw_stereo_recorded": [],
+    "handoff_task_s": 1.209999997,
+    "post_survey_s": 30.0,
+    "terminal_event": {
+      "event": "run_failed",
+      "source_ns": 19861704756167997,
+      "feedback_source": "svin2",
+      "reason": "live_bay_tracking_timeout"
+    },
+    "route_goal_observed": false,
+    "runner_completed": false,
+    "stops": {
+      "swept_lease_missing_or_motion_outside_envelope": 1
+    },
+    "guidance_messages": 0,
+    "tracking_started": 0,
+    "tracking_samples": 0,
+    "tracking_sample_map_pose_pairs_with_no_lease": 0,
+    "post_handoff_wrenches": 2496,
+    "nonzero_horizontal_wrenches": 2495,
+    "nonzero_horizontal_wrenches_with_eligible_source_time_lease": 0,
+    "post_handoff_measured_thrust_samples": 3000,
+    "measurable_force_with_recent_nonzero_wrench_direction_matches": 2958,
+    "measurable_force_with_recent_nonzero_wrench_samples": 2978,
+    "peak_commanded_xy_n": 0.9287826878643209,
+    "peak_measured_xy_n": 0.8252664790315808,
+    "independent_bar30_depth": {
+      "samples": 300,
+      "first_m": 2.491067420904057,
+      "final_m": 2.4547117552765867,
+      "min_m": 2.4395195415654114,
+      "max_m": 2.491067420904057,
+      "latched_m": 2.489121361932436,
+      "max_abs_from_latch_m": 0.04960182036702454
+    },
+    "estimated_pose": {
+      "first_ned_m": [
+        0.007713325741610183,
+        0.002794918011414872,
+        2.494578482988039
+      ],
+      "last_ned_m": [
+        0.011847927254875424,
+        0.011795103577886759,
+        2.4548588314952973
+      ],
+      "displacement_m": 0.040935913140044786,
+      "displacement_xy_m": 0.009904457072673095,
+      "samples": 300
+    },
+    "truth_only_for_offline_comparison": {
+      "first_ned_m": [
+        -5.151399139185323,
+        -4.7353067261508096e-05,
+        2.4887784222337097
+      ],
+      "last_ned_m": [
+        -5.156776982590208,
+        -0.03772421408573779,
+        2.451777309650025
+      ],
+      "displacement_m": 0.053080593330553,
+      "displacement_xy_m": 0.03805873166427174,
+      "samples": 3001
+    }
+  },
+  "scope": "sealed source-stamp audit; truth only for offline scoring and candidate paths are not motion"
+}

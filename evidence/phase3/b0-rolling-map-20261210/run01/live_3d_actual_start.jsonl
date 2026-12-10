@@ -1,0 +1,2 @@
+{"kind": "tracking_job_dispatched", "source_ns": 19861622859798003, "source_stamp_ns": 19861622299798000, "pose_source_ns": 19861622709798000, "start_ned_m": [0.0023286425282648157, -0.001737663150971793, 2.4964609033375584], "reused_path_candidate": false}
+{"kind": "tracking_waiting", "source_ns": 19861622879798003, "source_stamp_ns": 19861622299798000, "reason": "job_running", "new_unknown_cells": null}

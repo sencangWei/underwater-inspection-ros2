@@ -1,0 +1,136 @@
+{
+  "run": "B0_svin2_flat_rolling_01_failed",
+  "feedback_source": "svin2",
+  "survey_handoff_seen": true,
+  "terminal_event": {
+    "event": "run_failed",
+    "source_ns": 19861623069798000,
+    "feedback_source": "svin2",
+    "reason": "live_bay_clock_stale_or_regressed"
+  },
+  "runner_completed": false,
+  "route_goal_reported": false,
+  "planner_jobs": {
+    "dispatched": 1,
+    "completed": 0,
+    "results": {},
+    "nav2_statuses": {},
+    "exceptions": {},
+    "waiting": {
+      "job_running": 1
+    },
+    "completed_on_latest_snapshot": 0,
+    "certified_detours_while_direct_segment_blocked": 0
+  },
+  "stamp_linkage": {
+    "native_source_stamps": 13,
+    "projected_grids": 1,
+    "projected_grids_with_one_exact_native_source": 1,
+    "candidate_paths": 0,
+    "candidates_with_one_exact_native_source_and_a_projection": 0,
+    "guidance_messages": 0,
+    "guidance_with_exact_recorded_map_digest": 0,
+    "candidate_links": []
+  },
+  "invalid_stream_records": {},
+  "contact_topics_in_bag": [
+    "/inspection/contact/inspection_panel",
+    "/inspection/contact/panel_frame",
+    "/inspection/contact/pillar_main",
+    "/inspection/contact/pillar_side",
+    "/inspection/contact/seafloor",
+    "/inspection/contact/storage_crate"
+  ],
+  "contact_messages": {},
+  "contact_abort": false,
+  "post_handoff_motion": {
+    "run": "B0_svin2_flat_rolling_01_failed",
+    "scope": "paced simulation; proximity by source stamp is not a causality or timing calibration",
+    "light_recording": true,
+    "raw_stereo_recorded": [],
+    "handoff_task_s": 1.209999997,
+    "post_survey_s": 0.23,
+    "terminal_event": {
+      "event": "run_failed",
+      "source_ns": 19861623069798000,
+      "feedback_source": "svin2",
+      "reason": "live_bay_clock_stale_or_regressed"
+    },
+    "route_goal_observed": false,
+    "runner_completed": false,
+    "stops": {
+      "swept_lease_missing_or_motion_outside_envelope": 1
+    },
+    "guidance_messages": 0,
+    "tracking_started": 0,
+    "tracking_samples": 0,
+    "tracking_sample_map_pose_pairs_with_no_lease": 0,
+    "post_handoff_wrenches": 20,
+    "nonzero_horizontal_wrenches": 19,
+    "nonzero_horizontal_wrenches_with_eligible_source_time_lease": 0,
+    "post_handoff_measured_thrust_samples": 23,
+    "measurable_force_with_recent_nonzero_wrench_direction_matches": 22,
+    "measurable_force_with_recent_nonzero_wrench_samples": 22,
+    "peak_commanded_xy_n": 0.1419538788500731,
+    "peak_measured_xy_n": 0.5217402833083027,
+    "independent_bar30_depth": {
+      "samples": 2,
+      "first_m": 2.4836013080553276,
+      "final_m": 2.4829917389585634,
+      "min_m": 2.4829917389585634,
+      "max_m": 2.4836013080553276,
+      "latched_m": 2.485515039195157,
+      "max_abs_from_latch_m": 0.0025233002365934176
+    },
+    "estimated_pose": {
+      "first_ned_m": [
+        0.002094938309632087,
+        -0.0015547005009341852,
+        2.4946045588906687
+      ],
+      "last_ned_m": [
+        0.002016753040498185,
+        -0.0014677816375793208,
+        2.4936349235322126
+      ],
+      "displacement_m": 0.0009766578487293632,
+      "displacement_xy_m": 0.00011690947402346089,
+      "samples": 2
+    },
+    "truth_only_for_offline_comparison": {
+      "first_ned_m": [
+        -5.151964250763613,
+        -0.00012536139804072405,
+        2.4881244669863616
+      ],
+      "last_ned_m": [
+        -5.15061711608467,
+        -0.00019478772409405759,
+        2.4853922269121544
+      ],
+      "displacement_m": 0.003047085112211769,
+      "displacement_xy_m": 0.0013489224803372453,
+      "samples": 23
+    }
+  },
+  "scope": "sealed source-stamp audit; truth only for offline scoring and candidate paths are not motion",
+  "figure": {
+    "source_ns": 19861622299798000,
+    "projected_grid": {
+      "stamp_ns": 19861622299798000,
+      "origin_xy_m": [
+        0.20000000298023224,
+        -3.0000000447034836
+      ],
+      "shape": [
+        56,
+        50
+      ],
+      "resolution_m": 0.10000000149011612,
+      "unknown": 2379,
+      "free": 333,
+      "occupied": 88
+    },
+    "includes_candidate": false
+  }
+}

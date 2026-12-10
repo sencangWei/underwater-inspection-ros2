@@ -67,6 +67,27 @@ def test_runner_enables_only_the_fixed_depth_controller_and_preserves_contacts(m
     assert calls == [((node, 1_200_000_000), dict(timeout_s=50, fixed_depth=True))]
 
 
+def test_rolling_uses_stationary_start_only(monkeypatch):
+    monkeypatch.setenv('STAGE3_FLAT_SURVEY','1')
+    monkeypatch.setenv('STAGE3_FLAT_SWEPT','1')
+    monkeypatch.setenv('STAGE3_FLAT_TRACK_SECS','30')
+    for name in ('reference','within_corridor','TASK_SECONDS'):
+        monkeypatch.setattr(survey.pilot,name,getattr(survey.pilot,name))
+    monkeypatch.setattr(sys,'path',list(sys.path))
+    calls=[]
+    monkeypatch.setitem(sys.modules,'online_bay_tracking',
+                       SimpleNamespace(attach_controller=lambda *args,**kw: calls.append(kw)))
+    def run(*,setup_position):
+        anchor=np.array([.2,.1,2.5,.02])
+        assert survey.pilot.TASK_SECONDS==survey.ROLLING_START_SETTLE_S
+        np.testing.assert_array_equal(survey.pilot.reference(anchor,1.2),anchor)
+        setup_position(object())
+        return 0
+    monkeypatch.setattr(survey.pilot,'main',run)
+    assert survey.main()==0
+    assert calls==[dict(timeout_s=30,fixed_depth=True,swept=True)]
+
+
 @pytest.mark.parametrize('name,value', [
     ('STAGE3_FLAT_SURVEY', '0'),
     ('STAGE3_FLAT_MAP_MAX_AGE_MS', '1501'),

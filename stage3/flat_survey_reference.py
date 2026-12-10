@@ -12,6 +12,7 @@ from side_pillar_survey_reference import KNOTS as SIDE_PILLAR_KNOTS
 
 
 FLAT_SECONDS = 91.
+ROLLING_START_SETTLE_S = 1.2
 FLAT_GOAL_NE = (4.90, 1.02)
 FLAT_HANDOFF_NE = (1.70, .08)
 FLAT_KNOTS = np.vstack((SIDE_PILLAR_KNOTS[:3], (
@@ -53,18 +54,22 @@ def main():
         tracking_s = int(os.environ.get('STAGE3_FLAT_TRACK_SECS', '50'))
     except ValueError:
         raise SystemExit('flat map age and tracking window must be integers') from None
-    if not (1 <= map_age_ms <= 1500 and 5 <= tracking_s <= 90):
-        raise SystemExit('flat tracking requires a map age of 1–1500 ms and a 5–90 s tracking window')
+    rolling=os.environ.get('STAGE3_FLAT_SWEPT')=='1'
+    if not (1 <= map_age_ms <= 1500 and 5 <= tracking_s <= (135 if rolling else 90)):
+        raise SystemExit('invalid isolated B0 map-age or tracking window')
 
     def configure(node):
         sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'stage4'))
         from online_bay_tracking import attach_controller
 
-        attach_controller(node, map_age_ms*1_000_000, timeout_s=tracking_s, fixed_depth=True)
+        if rolling:
+            attach_controller(node,map_age_ms*1_000_000,timeout_s=tracking_s,fixed_depth=True,swept=True)
+        else:
+            attach_controller(node,map_age_ms*1_000_000,timeout_s=tracking_s,fixed_depth=True)
 
-    pilot.reference = reference
+    pilot.reference = (lambda anchor,_elapsed: anchor.copy()) if rolling else reference
     pilot.within_corridor = within_corridor
-    pilot.TASK_SECONDS = FLAT_SECONDS
+    pilot.TASK_SECONDS = ROLLING_START_SETTLE_S if rolling else FLAT_SECONDS
     return pilot.main(setup_position=configure)
 
 

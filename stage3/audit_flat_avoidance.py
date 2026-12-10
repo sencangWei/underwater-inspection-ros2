@@ -126,7 +126,8 @@ def load_streams(parts):
 
 
 def audit_links(native,grids,plans,leases,tracking):
-    completed = [r for r in tracking if r.get('kind')=='tracking_job_completed' and r.get('planner')=='SmacPlanner2D']
+    flat_planners=('SmacPlanner2D','SmacPlanner2D_and_rolling_local')
+    completed = [r for r in tracking if r.get('kind')=='tracking_job_completed' and r.get('planner') in flat_planners]
     trace_certified = {r['source_stamp_ns'] for r in completed if r.get('result')=='certified_nav2_path'}
     linked = []
     for tick, paths in sorted(plans.items()):
@@ -159,6 +160,9 @@ def audit_links(native,grids,plans,leases,tracking):
                       guidance_messages=len(leases), guidance_with_exact_recorded_map_digest=sum(
                           r.get('native_payload_sha256') in native.get(r.get('map_source_ns'),()) for r in leases),
                       candidate_links=linked)
+    if any(r.get('planner')==flat_planners[1] for r in completed):
+        provenance['swept_guidance_sources']=dict(Counter(
+            r['motion_source'] for r in leases if r.get('motion_source')))
     return jobs,provenance,trace_certified
 
 

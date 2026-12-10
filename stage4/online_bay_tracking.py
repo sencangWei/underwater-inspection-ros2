@@ -85,13 +85,17 @@ def permitted_target(lease, now, pose, native, tf_digest, max_map_age):
     return tuple(values)
 
 
-def attach_controller(pilot, max_map_age, timeout_s=30., *, fixed_depth=False):
+def attach_controller(pilot, max_map_age, timeout_s=30., *, fixed_depth=False, swept=False):
     """Reuse the survey node as the sole simulated wrench writer after survey."""
     from octomap_msgs.msg import Octomap
     from rclpy.qos import qos_profile_sensor_data
     from scipy.spatial.transform import Rotation
     from std_msgs.msg import String
     from tf2_msgs.msg import TFMessage
+    from rolling_motion import MODE, admissible_motion, velocity_wrench
+
+    if swept and not fixed_depth:
+        raise ValueError('swept guidance is restricted to the fixed-depth B0 lane')
 
     lease,native,latest_map_ns,tf_digest,latest_tf_ns = None,None,0,None,0
     prior_tick,last_log,settled_since = 0,0,None
@@ -138,13 +142,14 @@ def attach_controller(pilot, max_map_age, timeout_s=30., *, fixed_depth=False):
         return float(np.clip(pilot.z_ff+pilot.z_p*error-pilot.z_d*pilot.pressure_velocity,
                              -pilot.z_max,pilot.z_max))
 
-    def stop(reason,depth):
+    def stop(reason,depth,braking=None):
         nonlocal settled_since,last_reason,stop_depth
         if stop_depth is None:
             stop_depth=flat_depth if fixed_depth else depth[1]
         # A STOP never follows a path depth target. Holding the measured depth
         # at handoff (or at interruption) prevents uncommanded buoyant ascent.
-        pilot.send(0.,0.,depth_wrench(stop_depth,depth),0.)
+        xy = velocity_wrench(braking[0],braking[1],(0.,0.),brake=True) if swept and braking else (0.,0.)
+        pilot.send(*xy,depth_wrench(stop_depth,depth),0.)
         if reason!=last_reason:
             pilot.report('live_bay_tracking_stop',reason=reason,depth_hold_m=stop_depth)
             pilot.position.reset()
@@ -178,10 +183,16 @@ def attach_controller(pilot, max_map_age, timeout_s=30., *, fixed_depth=False):
         newest=pilot.health[next(reversed(pilot.health))]
         state=LivePose(stamp,('local_ned','bluerov2/base_link'),tuple(pose[:3]),newest)
         allowed=permitted_target(lease,now,state,native,tf_digest,max_map_age)
+        braking=(pose[5],velocity[:2])
+        if swept and (not admissible_motion(pose[3:6],velocity) or allowed is None
+                      or lease.get('motion_model')!=MODE
+                      or lease.get('pose_attitude_rpy')!=list(pose[3:6])
+                      or lease.get('pose_twist_frd')!=list(velocity)):
+            return stop('swept_lease_missing_or_motion_outside_envelope',depth,braking)
         if allowed is None:
             return stop('no_current_certified_target',depth)
         if abs(depth[1]-pose[2])>.10:
-            return stop('independent_depth_inconsistent',depth)
+            return stop('independent_depth_inconsistent',depth,braking)
         target,goal=allowed
         goal_error=math.dist(pose[:2],goal[:2]) if fixed_depth else math.dist(pose[:3],goal)
         at_goal=goal_error<=GOAL_TOLERANCE_M and np.linalg.norm(velocity[:3])<=SETTLED_SPEED_MPS
@@ -205,9 +216,12 @@ def attach_controller(pilot, max_map_age, timeout_s=30., *, fixed_depth=False):
         target4=np.array((*target,pose[5]))
         planar_pose=pose.copy(); planar_pose[2]=target[2]
         planar_velocity=velocity.copy(); planar_velocity[2]=0.
-        tau,_=pilot.position.compute_control(target4,planar_pose,planar_velocity,dt)
-        # Limit this experimental lane independently of the larger survey wrench caps.
-        xy=tuple(np.clip(tau[:2],-7.,7.))
+        if swept:
+            xy=velocity_wrench(pose[5],velocity[:2],np.asarray(target[:2])-pose[:2])
+        else:
+            tau,_=pilot.position.compute_control(target4,planar_pose,planar_velocity,dt)
+            # Limit this experimental lane independently of the larger survey wrench caps.
+            xy=tuple(np.clip(tau[:2],-7.,7.))
         pilot.send(*xy,depth_wrench(flat_depth if fixed_depth else target[2],depth),0.)
         if now-last_log>=200_000_000:
             pilot.report('live_bay_tracking_sample',target_ned_m=target,goal_ned_m=goal,

@@ -29,6 +29,7 @@ OFFSCREEN_MARKER = 'STAGE4_OFFSCREEN_LOADING_THREAD=disabled'
 DEMO_PACE = .60
 FLAT_MAP_MAX_AGE_MS = 1500
 FLAT_TRACK_SECONDS = 60
+FLAT_ROLLING_SECONDS = 120
 RAW_STEREO_IMAGES = ('/bluerov2/stereo/left/image_color','/bluerov2/stereo/right/image_color')
 
 
@@ -86,7 +87,7 @@ def bay_live_query_jobs(result, *, actual_start_max_age_ms=None, observe_demo_ta
     return jobs
 
 
-def flat_nav2_jobs(result, snapshot, task_seconds):
+def flat_nav2_jobs(result, snapshot, task_seconds, *, rolling=False):
     from flat_nav2 import planner_jobs
 
     return {
@@ -96,7 +97,9 @@ def flat_nav2_jobs(result, snapshot, task_seconds):
                                '--output',str(result/'live_3d_actual_start.jsonl'),
                                '--task-seconds',str(task_seconds), '--start-from-admitted-pose',
                                '--live-map-max-age-ms',str(FLAT_MAP_MAX_AGE_MS),
-                               '--tracking-guidance','--flat-nav2','--ros-args','-p','use_sim_time:=true'],
+                               '--tracking-guidance','--flat-nav2',
+                               *(['--flat-swept-clearance'] if rolling else []),
+                               '--ros-args','-p','use_sim_time:=true'],
     }
 
 
@@ -155,6 +158,10 @@ def main():
     mode.add_argument('--cross-pipe', action='store_true', help='record a separate three-dimensional pipe fixture')
     mode.add_argument('--flat-avoidance', action='store_true',
                       help='fixed-depth B0 live map, SmacPlanner2D and estimated side detour')
+    ap.add_argument('--flat-swept-clearance',action='store_true',
+                    help='map during navigation after startup; validate only the next swept segment')
+    ap.add_argument('--flat-rolling-seconds',type=int,default=FLAT_ROLLING_SECONDS,
+                    help='swept test tracking budget in source seconds (8 to 135)')
     pipe_route = ap.add_mutually_exclusive_group()
     pipe_route.add_argument('--pipe-early', action='store_true', help='finish cross-pipe coverage inside the normal recovery window')
     pipe_route.add_argument('--pipe-revisit', action='store_true', help='observe upstream and return-facing downstream in one camera session')
@@ -222,6 +229,11 @@ def main():
         ap.error('--pipe-bay-live-map requires --pipe-functional-bay')
     if args.flat_avoidance and not (args.pipe_camera_height==720 and args.pipe_demo_paced_build):
         ap.error('--flat-avoidance requires the isolated paced native 720p profile')
+    if args.flat_swept_clearance and not args.flat_avoidance:
+        ap.error('--flat-swept-clearance requires --flat-avoidance')
+    if (not 8<=args.flat_rolling_seconds<=135 or
+            args.flat_rolling_seconds!=FLAT_ROLLING_SECONDS and not args.flat_swept_clearance):
+        ap.error('rolling tracking budget is only valid in swept mode, from 8 to 135 seconds')
     if args.pipe_bay_live_query and not args.pipe_bay_live_map:
         ap.error('--pipe-bay-live-query requires --pipe-bay-live-map')
     if args.pipe_bay_live_actual_start_max_age_ms is not None:
@@ -267,7 +279,8 @@ def main():
     if (args.pipe_display_hz is not None or args.pipe_stereo_readback is not None) and not args.pipe_timing:
         ap.error('pipe graphics settings are limited to the short timing diagnostic')
     build = json.loads(args.pipe_full_qr_build.read_text()) if args.pipe_full_qr_build else None
-    stem = ('flat_avoidance' if args.flat_avoidance else 'cross_pipe_survey' if args.cross_pipe else
+    stem = ('flat_rolling' if args.flat_swept_clearance else 'flat_avoidance' if args.flat_avoidance else
+            'cross_pipe_survey' if args.cross_pipe else
             'side_pillar_survey' if args.side_pillars else 'multiview_survey')
     evidence_root = args.evidence_root.resolve()
     if not evidence_root.is_dir():
@@ -317,11 +330,15 @@ def main():
         # discovery, not for extending the tracker source-time authority.
         timeout_s=max(timeout_s,(task_s+tracking_s)/DEMO_PACE+60.)
     if args.flat_avoidance:
-        from flat_survey_reference import FLAT_SECONDS
+        from flat_survey_reference import FLAT_SECONDS, ROLLING_START_SETTLE_S
         reference=HERE/'flat_survey_reference.py'
         task_s=FLAT_SECONDS
-        timeout_s=(task_s+FLAT_TRACK_SECONDS)/DEMO_PACE+60.
+        flat_tracking_s=FLAT_TRACK_SECONDS
         route='fixed-depth B0: east-side stereo survey, then native SmacPlanner2D tracking with Bar30 depth hold'
+        if args.flat_swept_clearance:
+            task_s,flat_tracking_s=ROLLING_START_SETTLE_S,args.flat_rolling_seconds
+            route='fixed-depth B0: stationary startup only, native live mapping while checking bounded swept steps'
+        timeout_s=(task_s+flat_tracking_s)/DEMO_PACE+60.
     graphics_env = {}
     if args.pipe_timing:
         task_s = TIMING_SECONDS
@@ -413,7 +430,7 @@ def main():
                                            tracking=args.pipe_bay_track,
                                            replan_on_native_map=args.pipe_bay_replan_on_native_map))
         if args.flat_avoidance:
-            jobs.update(flat_nav2_jobs(result,conf,task_s))
+            jobs.update(flat_nav2_jobs(result,conf,task_s,rolling=args.flat_swept_clearance))
         return {label: placed_command(label, argv) for label, argv in jobs.items()}
 
     def config_snapshot(result, options):
@@ -460,6 +477,8 @@ def main():
             filenames.update(('probe_live_bay_3d.py','export_octomap_leaves.cpp'))
         if args.flat_avoidance:
             filenames.add('flat_nav2.py')
+        if args.flat_swept_clearance:
+            filenames.add('rolling_flat.py')
         if args.pipe_bay_approach_brake:
             filenames.add('bay_approach_brake.py')
         for filename in sorted(filenames):
@@ -467,6 +486,9 @@ def main():
         if tracking:
             for filename in ('online_bay_tracking.py','online_plan_handoff.py','import_octomap_leaves.py',
                              'volume_planner.py'):
+                shutil.copy2(STAGE4 / filename, conf / filename)
+        if args.flat_swept_clearance:
+            for filename in ('swept_clearance.py','rolling_motion.py'):
                 shutil.copy2(STAGE4 / filename, conf / filename)
         if args.pipe_track_light_recording:
             (conf/'tracking_recording_scope.json').write_text(json.dumps(dict(
@@ -529,7 +551,8 @@ def main():
         from flat_nav2 import GRID_TOPIC, PLAN_TOPIC
         runner.TOPICS.extend((GRID_TOPIC,PLAN_TOPIC,'/global_costmap/costmap_raw'))
         os.environ.update(STAGE3_FLAT_SURVEY='1',STAGE3_FLAT_MAP_MAX_AGE_MS=str(FLAT_MAP_MAX_AGE_MS),
-                          STAGE3_FLAT_TRACK_SECS=str(FLAT_TRACK_SECONDS))
+                          STAGE3_FLAT_TRACK_SECS=str(flat_tracking_s),
+                          STAGE3_FLAT_SWEPT='1' if args.flat_swept_clearance else '0')
     runner.TOPICS=tracking_record_topics(runner.TOPICS,args.pipe_track_light_recording)
     os.environ.update(STAGE3_CONTOUR_SURVEY='1', STAGE3_MULTIVIEW_SURVEY='1')
     if args.side_pillars:

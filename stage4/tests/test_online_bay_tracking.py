@@ -59,7 +59,8 @@ def test_lease_rejects_changed_identity_time_or_bad_target(overrides):
     assert permitted_target(make_lease(),NOW,truth,NATIVE,TF,MAX_MAP) is None
 
 
-def test_controller_holds_measured_depth_on_revocation_and_zeros_on_depth_failure():
+@pytest.mark.parametrize('swept',[False,True])
+def test_controller_holds_measured_depth_on_revocation_and_zeros_on_depth_failure(swept):
     octomap=pytest.importorskip('octomap_msgs.msg')
     tf2=pytest.importorskip('tf2_msgs.msg')
     geometry=pytest.importorskip('geometry_msgs.msg')
@@ -72,12 +73,13 @@ def test_controller_holds_measured_depth_on_revocation_and_zeros_on_depth_failur
         health={STAMP:current.status},position=SimpleNamespace(reset=lambda: None,
             compute_control=lambda *_: (np.array([9.,-8.,0.,0.,0.,2.]),{})),
         z_integral=0.,z_p=50.,z_d=20.,z_ff=1.,z_max=55.,pressure_velocity=0.,
-        pressure=(STAMP,3.,time.monotonic()),admitted=lambda: (np.array([*START,0.,0.,0.]),np.zeros(6),STAMP),
+        pressure=(STAMP,3.,time.monotonic()),admitted=lambda: (
+            np.array([*START,0.,0.,0.]),np.array([.01 if swept else 0.,0.,0.,0.,0.,0.]),STAMP),
         create_subscription=lambda _,name,callback,qos: subscriptions.update({name:callback}),
         send=lambda *args: commands.append(args if args else (0.,0.,0.,0.)),
         report=lambda name,**kwargs: events.append((name,kwargs)),
         abort=lambda reason: (commands.append((0.,0.,0.,0.)),events.append(('abort',{'reason':reason}))))
-    attach_controller(pilot,MAX_MAP)
+    attach_controller(pilot,MAX_MAP,fixed_depth=swept,swept=swept)
     assert set(subscriptions)=={LEASE_TOPIC,MAP_TOPIC,TF_TOPIC}
     transform=geometry.TransformStamped()
     transform.header.stamp.sec=NATIVE[0]//1_000_000_000
@@ -90,19 +92,29 @@ def test_controller_holds_measured_depth_on_revocation_and_zeros_on_depth_failur
     native.header.frame_id='stage3_map'
     digest=native_identity(native)[1]
     subscriptions[MAP_TOPIC](native)
-    subscriptions[LEASE_TOPIC](standard.String(data=json.dumps(make_lease(native_payload_sha256=digest))))
+    if swept:
+        from rolling_motion import MODE
+        msg=make_lease(native_payload_sha256=digest,motion_model=MODE,pose_attitude_rpy=[0.,0.,0.],
+                       pose_twist_frd=[.01,0.,0.,0.,0.,0.])
+        subscriptions[LEASE_TOPIC](standard.String(data=json.dumps(dict(msg,pose_twist_frd=[0.]*6))))
+        pilot.after_survey()
+        assert commands[-1]==pytest.approx((-.8,0.,1.,0.))
+        pilot.tick+=10_000_000
+    else:
+        msg=make_lease(native_payload_sha256=digest)
+    subscriptions[LEASE_TOPIC](standard.String(data=json.dumps(msg)))
     pilot.after_survey()
-    assert commands[-1]==pytest.approx((7.,-7.,1.5,0.))
+    assert commands[-1]==pytest.approx((2.5,0.,1.,0.) if swept else (7.,-7.,1.5,0.))
     native.data=array('b',[2,3,4])
     subscriptions[MAP_TOPIC](native)
     pilot.tick+=10_000_000
     pilot.after_survey()
-    assert commands[-1]==(0.,0.,1.,0.)
+    assert commands[-1]==pytest.approx((-.8 if swept else 0.,0.,1.,0.))
     assert events[-1][1]['depth_hold_m']==3.
     pilot.pressure=(pilot.tick,2.98,time.monotonic())
     pilot.tick+=10_000_000
     pilot.after_survey()
-    assert commands[-1]==pytest.approx((0.,0.,2.,0.))
+    assert commands[-1]==pytest.approx((-.8 if swept else 0.,0.,2.,0.))
     subscriptions[LEASE_TOPIC](standard.String(data=json.dumps(make_lease(native_payload_sha256=native_identity(native)[1]))))
     pilot.pressure=(NOW-300_000_001,3.,time.monotonic())
     pilot.tick+=10_000_000

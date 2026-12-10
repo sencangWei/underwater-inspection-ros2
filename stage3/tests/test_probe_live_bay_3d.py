@@ -64,6 +64,22 @@ def test_fixed_depth_slab_covers_tilted_map_plane_at_its_far_edge():
             assert abs(slope@(np.array([n,e])-start[:2]))+probe.FLAT_SLAB_HALF_HEIGHT_M/abs(normal[2])<=margin+1e-10
 
 
+def test_rolling_map_with_unobserved_goal_has_serializable_ready_result(monkeypatch):
+    from volume_planner import FREE, UNKNOWN, Volume
+    data=np.full((31,31,21),FREE)
+    data[24:,:,:]=UNKNOWN
+    volume=Volume(data,(-.5,-1.5,1.5),.10,'local_ned')
+    monkeypatch.setattr(probe,'decode_volume',lambda *args,**kwargs:volume)
+    published=[]
+    planner=SimpleNamespace(publish_grid=lambda *args: published.append(args))
+    request=SimpleNamespace(start_ned_m=(.5,0.,2.5),map_key=SimpleNamespace(source_ns=17))
+    route,validator,note=probe.certify_flat_tracking_map(None,None,(*tf(),(17,17)),request,(2.,0.,2.5),
+                                                        planner,rolling=True)
+    assert route==() and validator and published[0][1]==17
+    assert note['start_center_known'] is True and note['goal_center_known'] is False
+    assert json.loads(json.dumps(note,allow_nan=False))['result']=='swept_map_ready'
+
+
 @pytest.mark.parametrize('replan',[False,True])
 def test_tracking_guidance_requires_finish_and_current_native_certificate(tmp_path,monkeypatch,replan):
     pilot=tmp_path/'pilot.jsonl'

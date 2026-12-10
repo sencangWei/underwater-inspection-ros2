@@ -1,0 +1,6 @@
+{"event": "run_started", "source_ns": 19861615609798003, "feedback_source": "svin2"}
+{"event": "support_release_requested", "source_ns": 19861621619798001, "feedback_source": "svin2", "anchor": [0.013253713236168746, -0.004515740782465529, 2.500724627762992, 0.001670728428175641], "qualified_since_ns": 19861616789798003}
+{"event": "task_started", "source_ns": 19861621629798003, "feedback_source": "svin2", "anchor": [0.013253713236168746, -0.004515740782465529, 2.500724627762992, 0.001670728428175641]}
+{"event": "task_finished", "source_ns": 19861622839798000, "feedback_source": "svin2", "loss_count": 0, "recovery_count": 0, "task_reference_completed": true, "paused_ns": 0, "target_local": [0.013253713236168746, -0.004515740782465529, 2.500724627762992, 0.001670728428175641]}
+{"event": "live_bay_tracking_stop", "source_ns": 19861622859798003, "feedback_source": "svin2", "reason": "swept_lease_missing_or_motion_outside_envelope", "depth_hold_m": 2.485515039195157}
+{"event": "run_failed", "source_ns": 19861623069798000, "feedback_source": "svin2", "reason": "live_bay_clock_stale_or_regressed"}

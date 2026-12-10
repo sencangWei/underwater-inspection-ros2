@@ -1,0 +1,4541 @@
+{
+  "run": "B0_svin2_flat_rolling_02_failed",
+  "blocker_map_source_ns": 19861674326167996,
+  "blocker_pose_source_ns": 19861674626167996,
+  "blocker_map_sha256": "e80e9f5581c95f914dbbd2b10454b9e1de2add2f6784b642430eb3e6e96ee3b4",
+  "voxel_edge_m": 0.10000000149011612,
+  "new_unknown_columns": 71,
+  "columns_outside_native_xy": 23,
+  "outside_native_voxel_addresses": 230,
+  "depth_only_outside_native_voxel_addresses": 0,
+  "eligible_frames": [
+    {
+      "source_ns": 19861669126167996,
+      "tf_bracket_ns": [
+        19861669096167999,
+        19861669126168000
+      ],
+      "possibly_in_both": 4,
+      "wholly_in_both": 0,
+      "outside_at_least_one_eye": 335
+    },
+    {
+      "source_ns": 19861669726168000,
+      "tf_bracket_ns": [
+        19861669726167998,
+        19861669766167997
+      ],
+      "possibly_in_both": 4,
+      "wholly_in_both": 0,
+      "outside_at_least_one_eye": 335
+    },
+    {
+      "source_ns": 19861670226168000,
+      "tf_bracket_ns": [
+        19861670206167998,
+        19861670236167999
+      ],
+      "possibly_in_both": 4,
+      "wholly_in_both": 0,
+      "outside_at_least_one_eye": 335
+    },
+    {
+      "source_ns": 19861670726168000,
+      "tf_bracket_ns": [
+        19861670716168000,
+        19861670746167997
+      ],
+      "possibly_in_both": 4,
+      "wholly_in_both": 0,
+      "outside_at_least_one_eye": 335
+    },
+    {
+      "source_ns": 19861671226168000,
+      "tf_bracket_ns": [
+        19861671226167998,
+        19861671256167999
+      ],
+      "possibly_in_both": 4,
+      "wholly_in_both": 0,
+      "outside_at_least_one_eye": 335
+    },
+    {
+      "source_ns": 19861671726168000,
+      "tf_bracket_ns": [
+        19861671706167998,
+        19861671736167999
+      ],
+      "possibly_in_both": 4,
+      "wholly_in_both": 0,
+      "outside_at_least_one_eye": 335
+    },
+    {
+      "source_ns": 19861672226168000,
+      "tf_bracket_ns": [
+        19861672216168000,
+        19861672246167997
+      ],
+      "possibly_in_both": 4,
+      "wholly_in_both": 0,
+      "outside_at_least_one_eye": 335
+    },
+    {
+      "source_ns": 19861672726168000,
+      "tf_bracket_ns": [
+        19861672726167998,
+        19861672756167999
+      ],
+      "possibly_in_both": 4,
+      "wholly_in_both": 0,
+      "outside_at_least_one_eye": 335
+    },
+    {
+      "source_ns": 19861673226168000,
+      "tf_bracket_ns": [
+        19861673206167998,
+        19861673236167999
+      ],
+      "possibly_in_both": 4,
+      "wholly_in_both": 0,
+      "outside_at_least_one_eye": 335
+    },
+    {
+      "source_ns": 19861673816168000,
+      "tf_bracket_ns": [
+        19861673806168000,
+        19861673836167997
+      ],
+      "possibly_in_both": 4,
+      "wholly_in_both": 0,
+      "outside_at_least_one_eye": 335
+    },
+    {
+      "source_ns": 19861674326167996,
+      "tf_bracket_ns": [
+        19861674316167998,
+        19861674356167997
+      ],
+      "possibly_in_both": 4,
+      "wholly_in_both": 0,
+      "outside_at_least_one_eye": 335
+    }
+  ],
+  "skipped_native_frames": {
+    "unbracketed_or_different_map_gauge": 1
+  },
+  "raw_voxels": 339,
+  "counts": {
+    "outside_stereo_in_all_eligible_frames": 335,
+    "boundary_possibly_in_both_eyes": 4
+  },
+  "voxels": [
+    {
+      "native_index_ned": [
+        0,
+        29,
+        10
+      ],
+      "native_map_ned_m": [
+        0.2500000037252903,
+        0.45000000670552254,
+        2.0500000305473804
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        0,
+        29,
+        11
+      ],
+      "native_map_ned_m": [
+        0.2500000037252903,
+        0.45000000670552254,
+        2.1500000320374966
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        0,
+        29,
+        12
+      ],
+      "native_map_ned_m": [
+        0.2500000037252903,
+        0.45000000670552254,
+        2.2500000335276127
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        0,
+        29,
+        13
+      ],
+      "native_map_ned_m": [
+        0.2500000037252903,
+        0.45000000670552254,
+        2.350000035017729
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        0,
+        29,
+        14
+      ],
+      "native_map_ned_m": [
+        0.2500000037252903,
+        0.45000000670552254,
+        2.450000036507845
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        0,
+        29,
+        15
+      ],
+      "native_map_ned_m": [
+        0.2500000037252903,
+        0.45000000670552254,
+        2.550000037997961
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        0,
+        29,
+        16
+      ],
+      "native_map_ned_m": [
+        0.2500000037252903,
+        0.45000000670552254,
+        2.650000039488077
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        0,
+        29,
+        17
+      ],
+      "native_map_ned_m": [
+        0.2500000037252903,
+        0.45000000670552254,
+        2.7500000409781933
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        0,
+        29,
+        18
+      ],
+      "native_map_ned_m": [
+        0.2500000037252903,
+        0.45000000670552254,
+        2.8500000424683094
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        0,
+        29,
+        19
+      ],
+      "native_map_ned_m": [
+        0.2500000037252903,
+        0.45000000670552254,
+        2.9500000439584255
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        0,
+        30,
+        10
+      ],
+      "native_map_ned_m": [
+        0.2500000037252903,
+        0.5500000081956387,
+        2.0500000305473804
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        0,
+        30,
+        11
+      ],
+      "native_map_ned_m": [
+        0.2500000037252903,
+        0.5500000081956387,
+        2.1500000320374966
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        0,
+        30,
+        12
+      ],
+      "native_map_ned_m": [
+        0.2500000037252903,
+        0.5500000081956387,
+        2.2500000335276127
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        0,
+        30,
+        13
+      ],
+      "native_map_ned_m": [
+        0.2500000037252903,
+        0.5500000081956387,
+        2.350000035017729
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        0,
+        30,
+        14
+      ],
+      "native_map_ned_m": [
+        0.2500000037252903,
+        0.5500000081956387,
+        2.450000036507845
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        0,
+        30,
+        15
+      ],
+      "native_map_ned_m": [
+        0.2500000037252903,
+        0.5500000081956387,
+        2.550000037997961
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        0,
+        30,
+        16
+      ],
+      "native_map_ned_m": [
+        0.2500000037252903,
+        0.5500000081956387,
+        2.650000039488077
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        0,
+        30,
+        17
+      ],
+      "native_map_ned_m": [
+        0.2500000037252903,
+        0.5500000081956387,
+        2.7500000409781933
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        0,
+        30,
+        18
+      ],
+      "native_map_ned_m": [
+        0.2500000037252903,
+        0.5500000081956387,
+        2.8500000424683094
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        0,
+        30,
+        19
+      ],
+      "native_map_ned_m": [
+        0.2500000037252903,
+        0.5500000081956387,
+        2.9500000439584255
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        1,
+        29,
+        10
+      ],
+      "native_map_ned_m": [
+        0.3500000052154064,
+        0.45000000670552254,
+        2.0500000305473804
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        1,
+        29,
+        11
+      ],
+      "native_map_ned_m": [
+        0.3500000052154064,
+        0.45000000670552254,
+        2.1500000320374966
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        1,
+        29,
+        12
+      ],
+      "native_map_ned_m": [
+        0.3500000052154064,
+        0.45000000670552254,
+        2.2500000335276127
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        1,
+        29,
+        13
+      ],
+      "native_map_ned_m": [
+        0.3500000052154064,
+        0.45000000670552254,
+        2.350000035017729
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        1,
+        29,
+        14
+      ],
+      "native_map_ned_m": [
+        0.3500000052154064,
+        0.45000000670552254,
+        2.450000036507845
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        1,
+        29,
+        15
+      ],
+      "native_map_ned_m": [
+        0.3500000052154064,
+        0.45000000670552254,
+        2.550000037997961
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        1,
+        29,
+        16
+      ],
+      "native_map_ned_m": [
+        0.3500000052154064,
+        0.45000000670552254,
+        2.650000039488077
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        1,
+        29,
+        17
+      ],
+      "native_map_ned_m": [
+        0.3500000052154064,
+        0.45000000670552254,
+        2.7500000409781933
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        1,
+        29,
+        18
+      ],
+      "native_map_ned_m": [
+        0.3500000052154064,
+        0.45000000670552254,
+        2.8500000424683094
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        1,
+        29,
+        19
+      ],
+      "native_map_ned_m": [
+        0.3500000052154064,
+        0.45000000670552254,
+        2.9500000439584255
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        1,
+        30,
+        10
+      ],
+      "native_map_ned_m": [
+        0.3500000052154064,
+        0.5500000081956387,
+        2.0500000305473804
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        1,
+        30,
+        11
+      ],
+      "native_map_ned_m": [
+        0.3500000052154064,
+        0.5500000081956387,
+        2.1500000320374966
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        1,
+        30,
+        12
+      ],
+      "native_map_ned_m": [
+        0.3500000052154064,
+        0.5500000081956387,
+        2.2500000335276127
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        1,
+        30,
+        13
+      ],
+      "native_map_ned_m": [
+        0.3500000052154064,
+        0.5500000081956387,
+        2.350000035017729
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        1,
+        30,
+        14
+      ],
+      "native_map_ned_m": [
+        0.3500000052154064,
+        0.5500000081956387,
+        2.450000036507845
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        1,
+        30,
+        15
+      ],
+      "native_map_ned_m": [
+        0.3500000052154064,
+        0.5500000081956387,
+        2.550000037997961
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        1,
+        30,
+        16
+      ],
+      "native_map_ned_m": [
+        0.3500000052154064,
+        0.5500000081956387,
+        2.650000039488077
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        1,
+        30,
+        17
+      ],
+      "native_map_ned_m": [
+        0.3500000052154064,
+        0.5500000081956387,
+        2.7500000409781933
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        1,
+        30,
+        18
+      ],
+      "native_map_ned_m": [
+        0.3500000052154064,
+        0.5500000081956387,
+        2.8500000424683094
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        1,
+        30,
+        19
+      ],
+      "native_map_ned_m": [
+        0.3500000052154064,
+        0.5500000081956387,
+        2.9500000439584255
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        20,
+        10
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        -0.45000000670552254,
+        2.0500000305473804
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        20,
+        11
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        -0.45000000670552254,
+        2.1500000320374966
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        20,
+        12
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        -0.45000000670552254,
+        2.2500000335276127
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        20,
+        13
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        -0.45000000670552254,
+        2.350000035017729
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        20,
+        14
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        -0.45000000670552254,
+        2.450000036507845
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        20,
+        15
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        -0.45000000670552254,
+        2.550000037997961
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        20,
+        16
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        -0.45000000670552254,
+        2.650000039488077
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        20,
+        17
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        -0.45000000670552254,
+        2.7500000409781933
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        20,
+        18
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        -0.45000000670552254,
+        2.8500000424683094
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        20,
+        19
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        -0.45000000670552254,
+        2.9500000439584255
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        21,
+        10
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        -0.3500000052154064,
+        2.0500000305473804
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        21,
+        11
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        -0.3500000052154064,
+        2.1500000320374966
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        21,
+        12
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        -0.3500000052154064,
+        2.2500000335276127
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        21,
+        13
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        -0.3500000052154064,
+        2.350000035017729
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        21,
+        14
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        -0.3500000052154064,
+        2.450000036507845
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        21,
+        15
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        -0.3500000052154064,
+        2.550000037997961
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        21,
+        16
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        -0.3500000052154064,
+        2.650000039488077
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        21,
+        17
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        -0.3500000052154064,
+        2.7500000409781933
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        21,
+        18
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        -0.3500000052154064,
+        2.8500000424683094
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        21,
+        19
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        -0.3500000052154064,
+        2.9500000439584255
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        22,
+        10
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        -0.2500000037252903,
+        2.0500000305473804
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        22,
+        11
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        -0.2500000037252903,
+        2.1500000320374966
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        22,
+        12
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        -0.2500000037252903,
+        2.2500000335276127
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        22,
+        13
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        -0.2500000037252903,
+        2.350000035017729
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        22,
+        17
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        -0.2500000037252903,
+        2.7500000409781933
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        22,
+        18
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        -0.2500000037252903,
+        2.8500000424683094
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        22,
+        19
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        -0.2500000037252903,
+        2.9500000439584255
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        23,
+        10
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        -0.15000000223517418,
+        2.0500000305473804
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        23,
+        11
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        -0.15000000223517418,
+        2.1500000320374966
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        23,
+        12
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        -0.15000000223517418,
+        2.2500000335276127
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        23,
+        17
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        -0.15000000223517418,
+        2.7500000409781933
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        23,
+        18
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        -0.15000000223517418,
+        2.8500000424683094
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        23,
+        19
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        -0.15000000223517418,
+        2.9500000439584255
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        24,
+        10
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        -0.05000000074505806,
+        2.0500000305473804
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        24,
+        11
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        -0.05000000074505806,
+        2.1500000320374966
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        24,
+        12
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        -0.05000000074505806,
+        2.2500000335276127
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        24,
+        17
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        -0.05000000074505806,
+        2.7500000409781933
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        24,
+        18
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        -0.05000000074505806,
+        2.8500000424683094
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        24,
+        19
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        -0.05000000074505806,
+        2.9500000439584255
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        25,
+        10
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        0.05000000074505806,
+        2.0500000305473804
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        25,
+        11
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        0.05000000074505806,
+        2.1500000320374966
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        25,
+        12
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        0.05000000074505806,
+        2.2500000335276127
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        25,
+        17
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        0.05000000074505806,
+        2.7500000409781933
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        25,
+        18
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        0.05000000074505806,
+        2.8500000424683094
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        25,
+        19
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        0.05000000074505806,
+        2.9500000439584255
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        26,
+        10
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        0.15000000223517418,
+        2.0500000305473804
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        26,
+        11
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        0.15000000223517418,
+        2.1500000320374966
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        26,
+        12
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        0.15000000223517418,
+        2.2500000335276127
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        26,
+        17
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        0.15000000223517418,
+        2.7500000409781933
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        26,
+        18
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        0.15000000223517418,
+        2.8500000424683094
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        26,
+        19
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        0.15000000223517418,
+        2.9500000439584255
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        27,
+        10
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        0.2500000037252903,
+        2.0500000305473804
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        27,
+        11
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        0.2500000037252903,
+        2.1500000320374966
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        27,
+        12
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        0.2500000037252903,
+        2.2500000335276127
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        27,
+        17
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        0.2500000037252903,
+        2.7500000409781933
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        27,
+        18
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        0.2500000037252903,
+        2.8500000424683094
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        27,
+        19
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        0.2500000037252903,
+        2.9500000439584255
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        28,
+        10
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        0.3500000052154064,
+        2.0500000305473804
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        28,
+        11
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        0.3500000052154064,
+        2.1500000320374966
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        28,
+        12
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        0.3500000052154064,
+        2.2500000335276127
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        28,
+        13
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        0.3500000052154064,
+        2.350000035017729
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        28,
+        14
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        0.3500000052154064,
+        2.450000036507845
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        28,
+        15
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        0.3500000052154064,
+        2.550000037997961
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        28,
+        16
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        0.3500000052154064,
+        2.650000039488077
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        28,
+        17
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        0.3500000052154064,
+        2.7500000409781933
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        28,
+        18
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        0.3500000052154064,
+        2.8500000424683094
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        28,
+        19
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        0.3500000052154064,
+        2.9500000439584255
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        29,
+        10
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        0.45000000670552254,
+        2.0500000305473804
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        29,
+        11
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        0.45000000670552254,
+        2.1500000320374966
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        29,
+        12
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        0.45000000670552254,
+        2.2500000335276127
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        29,
+        13
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        0.45000000670552254,
+        2.350000035017729
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        29,
+        14
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        0.45000000670552254,
+        2.450000036507845
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        29,
+        15
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        0.45000000670552254,
+        2.550000037997961
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        29,
+        16
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        0.45000000670552254,
+        2.650000039488077
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        29,
+        17
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        0.45000000670552254,
+        2.7500000409781933
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        29,
+        18
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        0.45000000670552254,
+        2.8500000424683094
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        29,
+        19
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        0.45000000670552254,
+        2.9500000439584255
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        30,
+        10
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        0.5500000081956387,
+        2.0500000305473804
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        30,
+        11
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        0.5500000081956387,
+        2.1500000320374966
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        30,
+        12
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        0.5500000081956387,
+        2.2500000335276127
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        30,
+        13
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        0.5500000081956387,
+        2.350000035017729
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        30,
+        14
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        0.5500000081956387,
+        2.450000036507845
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        30,
+        15
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        0.5500000081956387,
+        2.550000037997961
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        30,
+        16
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        0.5500000081956387,
+        2.650000039488077
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        30,
+        17
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        0.5500000081956387,
+        2.7500000409781933
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        30,
+        18
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        0.5500000081956387,
+        2.8500000424683094
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        2,
+        30,
+        19
+      ],
+      "native_map_ned_m": [
+        0.45000000670552254,
+        0.5500000081956387,
+        2.9500000439584255
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        3,
+        20,
+        10
+      ],
+      "native_map_ned_m": [
+        0.5500000081956387,
+        -0.45000000670552254,
+        2.0500000305473804
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        3,
+        20,
+        11
+      ],
+      "native_map_ned_m": [
+        0.5500000081956387,
+        -0.45000000670552254,
+        2.1500000320374966
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        3,
+        20,
+        12
+      ],
+      "native_map_ned_m": [
+        0.5500000081956387,
+        -0.45000000670552254,
+        2.2500000335276127
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        3,
+        20,
+        13
+      ],
+      "native_map_ned_m": [
+        0.5500000081956387,
+        -0.45000000670552254,
+        2.350000035017729
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        3,
+        20,
+        14
+      ],
+      "native_map_ned_m": [
+        0.5500000081956387,
+        -0.45000000670552254,
+        2.450000036507845
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        3,
+        20,
+        15
+      ],
+      "native_map_ned_m": [
+        0.5500000081956387,
+        -0.45000000670552254,
+        2.550000037997961
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        3,
+        20,
+        16
+      ],
+      "native_map_ned_m": [
+        0.5500000081956387,
+        -0.45000000670552254,
+        2.650000039488077
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        3,
+        20,
+        17
+      ],
+      "native_map_ned_m": [
+        0.5500000081956387,
+        -0.45000000670552254,
+        2.7500000409781933
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        3,
+        20,
+        18
+      ],
+      "native_map_ned_m": [
+        0.5500000081956387,
+        -0.45000000670552254,
+        2.8500000424683094
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        3,
+        20,
+        19
+      ],
+      "native_map_ned_m": [
+        0.5500000081956387,
+        -0.45000000670552254,
+        2.9500000439584255
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        3,
+        21,
+        10
+      ],
+      "native_map_ned_m": [
+        0.5500000081956387,
+        -0.3500000052154064,
+        2.0500000305473804
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        3,
+        21,
+        11
+      ],
+      "native_map_ned_m": [
+        0.5500000081956387,
+        -0.3500000052154064,
+        2.1500000320374966
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        3,
+        21,
+        12
+      ],
+      "native_map_ned_m": [
+        0.5500000081956387,
+        -0.3500000052154064,
+        2.2500000335276127
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        3,
+        21,
+        13
+      ],
+      "native_map_ned_m": [
+        0.5500000081956387,
+        -0.3500000052154064,
+        2.350000035017729
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        3,
+        21,
+        14
+      ],
+      "native_map_ned_m": [
+        0.5500000081956387,
+        -0.3500000052154064,
+        2.450000036507845
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        3,
+        21,
+        15
+      ],
+      "native_map_ned_m": [
+        0.5500000081956387,
+        -0.3500000052154064,
+        2.550000037997961
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        3,
+        21,
+        17
+      ],
+      "native_map_ned_m": [
+        0.5500000081956387,
+        -0.3500000052154064,
+        2.7500000409781933
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        3,
+        21,
+        18
+      ],
+      "native_map_ned_m": [
+        0.5500000081956387,
+        -0.3500000052154064,
+        2.8500000424683094
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        3,
+        21,
+        19
+      ],
+      "native_map_ned_m": [
+        0.5500000081956387,
+        -0.3500000052154064,
+        2.9500000439584255
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        3,
+        22,
+        10
+      ],
+      "native_map_ned_m": [
+        0.5500000081956387,
+        -0.2500000037252903,
+        2.0500000305473804
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        3,
+        22,
+        11
+      ],
+      "native_map_ned_m": [
+        0.5500000081956387,
+        -0.2500000037252903,
+        2.1500000320374966
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        3,
+        22,
+        12
+      ],
+      "native_map_ned_m": [
+        0.5500000081956387,
+        -0.2500000037252903,
+        2.2500000335276127
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        3,
+        22,
+        17
+      ],
+      "native_map_ned_m": [
+        0.5500000081956387,
+        -0.2500000037252903,
+        2.7500000409781933
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        3,
+        22,
+        18
+      ],
+      "native_map_ned_m": [
+        0.5500000081956387,
+        -0.2500000037252903,
+        2.8500000424683094
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        3,
+        22,
+        19
+      ],
+      "native_map_ned_m": [
+        0.5500000081956387,
+        -0.2500000037252903,
+        2.9500000439584255
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        3,
+        23,
+        10
+      ],
+      "native_map_ned_m": [
+        0.5500000081956387,
+        -0.15000000223517418,
+        2.0500000305473804
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        3,
+        23,
+        11
+      ],
+      "native_map_ned_m": [
+        0.5500000081956387,
+        -0.15000000223517418,
+        2.1500000320374966
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        3,
+        23,
+        12
+      ],
+      "native_map_ned_m": [
+        0.5500000081956387,
+        -0.15000000223517418,
+        2.2500000335276127
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        3,
+        23,
+        17
+      ],
+      "native_map_ned_m": [
+        0.5500000081956387,
+        -0.15000000223517418,
+        2.7500000409781933
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        3,
+        23,
+        18
+      ],
+      "native_map_ned_m": [
+        0.5500000081956387,
+        -0.15000000223517418,
+        2.8500000424683094
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        3,
+        23,
+        19
+      ],
+      "native_map_ned_m": [
+        0.5500000081956387,
+        -0.15000000223517418,
+        2.9500000439584255
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        3,
+        24,
+        10
+      ],
+      "native_map_ned_m": [
+        0.5500000081956387,
+        -0.05000000074505806,
+        2.0500000305473804
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        3,
+        24,
+        11
+      ],
+      "native_map_ned_m": [
+        0.5500000081956387,
+        -0.05000000074505806,
+        2.1500000320374966
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        3,
+        24,
+        12
+      ],
+      "native_map_ned_m": [
+        0.5500000081956387,
+        -0.05000000074505806,
+        2.2500000335276127
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        3,
+        24,
+        17
+      ],
+      "native_map_ned_m": [
+        0.5500000081956387,
+        -0.05000000074505806,
+        2.7500000409781933
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        3,
+        24,
+        18
+      ],
+      "native_map_ned_m": [
+        0.5500000081956387,
+        -0.05000000074505806,
+        2.8500000424683094
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        3,
+        24,
+        19
+      ],
+      "native_map_ned_m": [
+        0.5500000081956387,
+        -0.05000000074505806,
+        2.9500000439584255
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        3,
+        25,
+        10
+      ],
+      "native_map_ned_m": [
+        0.5500000081956387,
+        0.05000000074505806,
+        2.0500000305473804
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        3,
+        25,
+        11
+      ],
+      "native_map_ned_m": [
+        0.5500000081956387,
+        0.05000000074505806,
+        2.1500000320374966
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        3,
+        25,
+        12
+      ],
+      "native_map_ned_m": [
+        0.5500000081956387,
+        0.05000000074505806,
+        2.2500000335276127
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        3,
+        25,
+        17
+      ],
+      "native_map_ned_m": [
+        0.5500000081956387,
+        0.05000000074505806,
+        2.7500000409781933
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        3,
+        25,
+        18
+      ],
+      "native_map_ned_m": [
+        0.5500000081956387,
+        0.05000000074505806,
+        2.8500000424683094
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        3,
+        25,
+        19
+      ],
+      "native_map_ned_m": [
+        0.5500000081956387,
+        0.05000000074505806,
+        2.9500000439584255
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        3,
+        26,
+        10
+      ],
+      "native_map_ned_m": [
+        0.5500000081956387,
+        0.15000000223517418,
+        2.0500000305473804
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        3,
+        26,
+        11
+      ],
+      "native_map_ned_m": [
+        0.5500000081956387,
+        0.15000000223517418,
+        2.1500000320374966
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        3,
+        26,
+        12
+      ],
+      "native_map_ned_m": [
+        0.5500000081956387,
+        0.15000000223517418,
+        2.2500000335276127
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        3,
+        26,
+        17
+      ],
+      "native_map_ned_m": [
+        0.5500000081956387,
+        0.15000000223517418,
+        2.7500000409781933
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        3,
+        26,
+        18
+      ],
+      "native_map_ned_m": [
+        0.5500000081956387,
+        0.15000000223517418,
+        2.8500000424683094
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        3,
+        26,
+        19
+      ],
+      "native_map_ned_m": [
+        0.5500000081956387,
+        0.15000000223517418,
+        2.9500000439584255
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        3,
+        27,
+        10
+      ],
+      "native_map_ned_m": [
+        0.5500000081956387,
+        0.2500000037252903,
+        2.0500000305473804
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        3,
+        27,
+        11
+      ],
+      "native_map_ned_m": [
+        0.5500000081956387,
+        0.2500000037252903,
+        2.1500000320374966
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        3,
+        27,
+        12
+      ],
+      "native_map_ned_m": [
+        0.5500000081956387,
+        0.2500000037252903,
+        2.2500000335276127
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        3,
+        27,
+        17
+      ],
+      "native_map_ned_m": [
+        0.5500000081956387,
+        0.2500000037252903,
+        2.7500000409781933
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        3,
+        27,
+        18
+      ],
+      "native_map_ned_m": [
+        0.5500000081956387,
+        0.2500000037252903,
+        2.8500000424683094
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        3,
+        27,
+        19
+      ],
+      "native_map_ned_m": [
+        0.5500000081956387,
+        0.2500000037252903,
+        2.9500000439584255
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        3,
+        28,
+        10
+      ],
+      "native_map_ned_m": [
+        0.5500000081956387,
+        0.3500000052154064,
+        2.0500000305473804
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        3,
+        28,
+        11
+      ],
+      "native_map_ned_m": [
+        0.5500000081956387,
+        0.3500000052154064,
+        2.1500000320374966
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        3,
+        28,
+        12
+      ],
+      "native_map_ned_m": [
+        0.5500000081956387,
+        0.3500000052154064,
+        2.2500000335276127
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        3,
+        28,
+        13
+      ],
+      "native_map_ned_m": [
+        0.5500000081956387,
+        0.3500000052154064,
+        2.350000035017729
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        3,
+        28,
+        14
+      ],
+      "native_map_ned_m": [
+        0.5500000081956387,
+        0.3500000052154064,
+        2.450000036507845
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        3,
+        28,
+        15
+      ],
+      "native_map_ned_m": [
+        0.5500000081956387,
+        0.3500000052154064,
+        2.550000037997961
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        3,
+        28,
+        17
+      ],
+      "native_map_ned_m": [
+        0.5500000081956387,
+        0.3500000052154064,
+        2.7500000409781933
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        3,
+        28,
+        18
+      ],
+      "native_map_ned_m": [
+        0.5500000081956387,
+        0.3500000052154064,
+        2.8500000424683094
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        3,
+        28,
+        19
+      ],
+      "native_map_ned_m": [
+        0.5500000081956387,
+        0.3500000052154064,
+        2.9500000439584255
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        3,
+        29,
+        10
+      ],
+      "native_map_ned_m": [
+        0.5500000081956387,
+        0.45000000670552254,
+        2.0500000305473804
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        3,
+        29,
+        11
+      ],
+      "native_map_ned_m": [
+        0.5500000081956387,
+        0.45000000670552254,
+        2.1500000320374966
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        3,
+        29,
+        12
+      ],
+      "native_map_ned_m": [
+        0.5500000081956387,
+        0.45000000670552254,
+        2.2500000335276127
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        3,
+        29,
+        13
+      ],
+      "native_map_ned_m": [
+        0.5500000081956387,
+        0.45000000670552254,
+        2.350000035017729
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        3,
+        29,
+        14
+      ],
+      "native_map_ned_m": [
+        0.5500000081956387,
+        0.45000000670552254,
+        2.450000036507845
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        3,
+        29,
+        15
+      ],
+      "native_map_ned_m": [
+        0.5500000081956387,
+        0.45000000670552254,
+        2.550000037997961
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        3,
+        29,
+        16
+      ],
+      "native_map_ned_m": [
+        0.5500000081956387,
+        0.45000000670552254,
+        2.650000039488077
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        3,
+        29,
+        17
+      ],
+      "native_map_ned_m": [
+        0.5500000081956387,
+        0.45000000670552254,
+        2.7500000409781933
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        3,
+        29,
+        18
+      ],
+      "native_map_ned_m": [
+        0.5500000081956387,
+        0.45000000670552254,
+        2.8500000424683094
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        3,
+        29,
+        19
+      ],
+      "native_map_ned_m": [
+        0.5500000081956387,
+        0.45000000670552254,
+        2.9500000439584255
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        3,
+        30,
+        10
+      ],
+      "native_map_ned_m": [
+        0.5500000081956387,
+        0.5500000081956387,
+        2.0500000305473804
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        3,
+        30,
+        11
+      ],
+      "native_map_ned_m": [
+        0.5500000081956387,
+        0.5500000081956387,
+        2.1500000320374966
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        3,
+        30,
+        12
+      ],
+      "native_map_ned_m": [
+        0.5500000081956387,
+        0.5500000081956387,
+        2.2500000335276127
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        3,
+        30,
+        13
+      ],
+      "native_map_ned_m": [
+        0.5500000081956387,
+        0.5500000081956387,
+        2.350000035017729
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        3,
+        30,
+        14
+      ],
+      "native_map_ned_m": [
+        0.5500000081956387,
+        0.5500000081956387,
+        2.450000036507845
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        3,
+        30,
+        15
+      ],
+      "native_map_ned_m": [
+        0.5500000081956387,
+        0.5500000081956387,
+        2.550000037997961
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        3,
+        30,
+        16
+      ],
+      "native_map_ned_m": [
+        0.5500000081956387,
+        0.5500000081956387,
+        2.650000039488077
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        3,
+        30,
+        17
+      ],
+      "native_map_ned_m": [
+        0.5500000081956387,
+        0.5500000081956387,
+        2.7500000409781933
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        3,
+        30,
+        18
+      ],
+      "native_map_ned_m": [
+        0.5500000081956387,
+        0.5500000081956387,
+        2.8500000424683094
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        3,
+        30,
+        19
+      ],
+      "native_map_ned_m": [
+        0.5500000081956387,
+        0.5500000081956387,
+        2.9500000439584255
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        4,
+        20,
+        10
+      ],
+      "native_map_ned_m": [
+        0.6500000096857548,
+        -0.45000000670552254,
+        2.0500000305473804
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        4,
+        20,
+        11
+      ],
+      "native_map_ned_m": [
+        0.6500000096857548,
+        -0.45000000670552254,
+        2.1500000320374966
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        4,
+        20,
+        12
+      ],
+      "native_map_ned_m": [
+        0.6500000096857548,
+        -0.45000000670552254,
+        2.2500000335276127
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        4,
+        20,
+        13
+      ],
+      "native_map_ned_m": [
+        0.6500000096857548,
+        -0.45000000670552254,
+        2.350000035017729
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        4,
+        20,
+        14
+      ],
+      "native_map_ned_m": [
+        0.6500000096857548,
+        -0.45000000670552254,
+        2.450000036507845
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        4,
+        20,
+        15
+      ],
+      "native_map_ned_m": [
+        0.6500000096857548,
+        -0.45000000670552254,
+        2.550000037997961
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        4,
+        20,
+        16
+      ],
+      "native_map_ned_m": [
+        0.6500000096857548,
+        -0.45000000670552254,
+        2.650000039488077
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        4,
+        20,
+        17
+      ],
+      "native_map_ned_m": [
+        0.6500000096857548,
+        -0.45000000670552254,
+        2.7500000409781933
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        4,
+        20,
+        18
+      ],
+      "native_map_ned_m": [
+        0.6500000096857548,
+        -0.45000000670552254,
+        2.8500000424683094
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        4,
+        20,
+        19
+      ],
+      "native_map_ned_m": [
+        0.6500000096857548,
+        -0.45000000670552254,
+        2.9500000439584255
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        4,
+        21,
+        10
+      ],
+      "native_map_ned_m": [
+        0.6500000096857548,
+        -0.3500000052154064,
+        2.0500000305473804
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        4,
+        21,
+        11
+      ],
+      "native_map_ned_m": [
+        0.6500000096857548,
+        -0.3500000052154064,
+        2.1500000320374966
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        4,
+        21,
+        12
+      ],
+      "native_map_ned_m": [
+        0.6500000096857548,
+        -0.3500000052154064,
+        2.2500000335276127
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        4,
+        21,
+        14
+      ],
+      "native_map_ned_m": [
+        0.6500000096857548,
+        -0.3500000052154064,
+        2.450000036507845
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        4,
+        21,
+        15
+      ],
+      "native_map_ned_m": [
+        0.6500000096857548,
+        -0.3500000052154064,
+        2.550000037997961
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        4,
+        21,
+        18
+      ],
+      "native_map_ned_m": [
+        0.6500000096857548,
+        -0.3500000052154064,
+        2.8500000424683094
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        4,
+        21,
+        19
+      ],
+      "native_map_ned_m": [
+        0.6500000096857548,
+        -0.3500000052154064,
+        2.9500000439584255
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        4,
+        22,
+        10
+      ],
+      "native_map_ned_m": [
+        0.6500000096857548,
+        -0.2500000037252903,
+        2.0500000305473804
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        4,
+        22,
+        11
+      ],
+      "native_map_ned_m": [
+        0.6500000096857548,
+        -0.2500000037252903,
+        2.1500000320374966
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        4,
+        22,
+        12
+      ],
+      "native_map_ned_m": [
+        0.6500000096857548,
+        -0.2500000037252903,
+        2.2500000335276127
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        4,
+        22,
+        18
+      ],
+      "native_map_ned_m": [
+        0.6500000096857548,
+        -0.2500000037252903,
+        2.8500000424683094
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        4,
+        22,
+        19
+      ],
+      "native_map_ned_m": [
+        0.6500000096857548,
+        -0.2500000037252903,
+        2.9500000439584255
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        4,
+        23,
+        10
+      ],
+      "native_map_ned_m": [
+        0.6500000096857548,
+        -0.15000000223517418,
+        2.0500000305473804
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        4,
+        23,
+        11
+      ],
+      "native_map_ned_m": [
+        0.6500000096857548,
+        -0.15000000223517418,
+        2.1500000320374966
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        4,
+        23,
+        12
+      ],
+      "native_map_ned_m": [
+        0.6500000096857548,
+        -0.15000000223517418,
+        2.2500000335276127
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        4,
+        23,
+        18
+      ],
+      "native_map_ned_m": [
+        0.6500000096857548,
+        -0.15000000223517418,
+        2.8500000424683094
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        4,
+        23,
+        19
+      ],
+      "native_map_ned_m": [
+        0.6500000096857548,
+        -0.15000000223517418,
+        2.9500000439584255
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        4,
+        24,
+        10
+      ],
+      "native_map_ned_m": [
+        0.6500000096857548,
+        -0.05000000074505806,
+        2.0500000305473804
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        4,
+        24,
+        11
+      ],
+      "native_map_ned_m": [
+        0.6500000096857548,
+        -0.05000000074505806,
+        2.1500000320374966
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        4,
+        24,
+        12
+      ],
+      "native_map_ned_m": [
+        0.6500000096857548,
+        -0.05000000074505806,
+        2.2500000335276127
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        4,
+        24,
+        18
+      ],
+      "native_map_ned_m": [
+        0.6500000096857548,
+        -0.05000000074505806,
+        2.8500000424683094
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        4,
+        24,
+        19
+      ],
+      "native_map_ned_m": [
+        0.6500000096857548,
+        -0.05000000074505806,
+        2.9500000439584255
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        4,
+        25,
+        10
+      ],
+      "native_map_ned_m": [
+        0.6500000096857548,
+        0.05000000074505806,
+        2.0500000305473804
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        4,
+        25,
+        11
+      ],
+      "native_map_ned_m": [
+        0.6500000096857548,
+        0.05000000074505806,
+        2.1500000320374966
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        4,
+        25,
+        18
+      ],
+      "native_map_ned_m": [
+        0.6500000096857548,
+        0.05000000074505806,
+        2.8500000424683094
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        4,
+        25,
+        19
+      ],
+      "native_map_ned_m": [
+        0.6500000096857548,
+        0.05000000074505806,
+        2.9500000439584255
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        4,
+        26,
+        10
+      ],
+      "native_map_ned_m": [
+        0.6500000096857548,
+        0.15000000223517418,
+        2.0500000305473804
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        4,
+        26,
+        11
+      ],
+      "native_map_ned_m": [
+        0.6500000096857548,
+        0.15000000223517418,
+        2.1500000320374966
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        4,
+        26,
+        18
+      ],
+      "native_map_ned_m": [
+        0.6500000096857548,
+        0.15000000223517418,
+        2.8500000424683094
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        4,
+        26,
+        19
+      ],
+      "native_map_ned_m": [
+        0.6500000096857548,
+        0.15000000223517418,
+        2.9500000439584255
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        4,
+        27,
+        10
+      ],
+      "native_map_ned_m": [
+        0.6500000096857548,
+        0.2500000037252903,
+        2.0500000305473804
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        4,
+        27,
+        11
+      ],
+      "native_map_ned_m": [
+        0.6500000096857548,
+        0.2500000037252903,
+        2.1500000320374966
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        4,
+        27,
+        12
+      ],
+      "native_map_ned_m": [
+        0.6500000096857548,
+        0.2500000037252903,
+        2.2500000335276127
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        4,
+        27,
+        18
+      ],
+      "native_map_ned_m": [
+        0.6500000096857548,
+        0.2500000037252903,
+        2.8500000424683094
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        4,
+        27,
+        19
+      ],
+      "native_map_ned_m": [
+        0.6500000096857548,
+        0.2500000037252903,
+        2.9500000439584255
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        4,
+        28,
+        10
+      ],
+      "native_map_ned_m": [
+        0.6500000096857548,
+        0.3500000052154064,
+        2.0500000305473804
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        4,
+        28,
+        11
+      ],
+      "native_map_ned_m": [
+        0.6500000096857548,
+        0.3500000052154064,
+        2.1500000320374966
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        4,
+        28,
+        12
+      ],
+      "native_map_ned_m": [
+        0.6500000096857548,
+        0.3500000052154064,
+        2.2500000335276127
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        4,
+        28,
+        18
+      ],
+      "native_map_ned_m": [
+        0.6500000096857548,
+        0.3500000052154064,
+        2.8500000424683094
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        4,
+        28,
+        19
+      ],
+      "native_map_ned_m": [
+        0.6500000096857548,
+        0.3500000052154064,
+        2.9500000439584255
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        4,
+        29,
+        10
+      ],
+      "native_map_ned_m": [
+        0.6500000096857548,
+        0.45000000670552254,
+        2.0500000305473804
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        4,
+        29,
+        11
+      ],
+      "native_map_ned_m": [
+        0.6500000096857548,
+        0.45000000670552254,
+        2.1500000320374966
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        4,
+        29,
+        12
+      ],
+      "native_map_ned_m": [
+        0.6500000096857548,
+        0.45000000670552254,
+        2.2500000335276127
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        4,
+        29,
+        13
+      ],
+      "native_map_ned_m": [
+        0.6500000096857548,
+        0.45000000670552254,
+        2.350000035017729
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        4,
+        29,
+        14
+      ],
+      "native_map_ned_m": [
+        0.6500000096857548,
+        0.45000000670552254,
+        2.450000036507845
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        4,
+        29,
+        15
+      ],
+      "native_map_ned_m": [
+        0.6500000096857548,
+        0.45000000670552254,
+        2.550000037997961
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        4,
+        29,
+        18
+      ],
+      "native_map_ned_m": [
+        0.6500000096857548,
+        0.45000000670552254,
+        2.8500000424683094
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        4,
+        29,
+        19
+      ],
+      "native_map_ned_m": [
+        0.6500000096857548,
+        0.45000000670552254,
+        2.9500000439584255
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        4,
+        30,
+        10
+      ],
+      "native_map_ned_m": [
+        0.6500000096857548,
+        0.5500000081956387,
+        2.0500000305473804
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        4,
+        30,
+        11
+      ],
+      "native_map_ned_m": [
+        0.6500000096857548,
+        0.5500000081956387,
+        2.1500000320374966
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        4,
+        30,
+        12
+      ],
+      "native_map_ned_m": [
+        0.6500000096857548,
+        0.5500000081956387,
+        2.2500000335276127
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        4,
+        30,
+        13
+      ],
+      "native_map_ned_m": [
+        0.6500000096857548,
+        0.5500000081956387,
+        2.350000035017729
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        4,
+        30,
+        14
+      ],
+      "native_map_ned_m": [
+        0.6500000096857548,
+        0.5500000081956387,
+        2.450000036507845
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        4,
+        30,
+        15
+      ],
+      "native_map_ned_m": [
+        0.6500000096857548,
+        0.5500000081956387,
+        2.550000037997961
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        4,
+        30,
+        16
+      ],
+      "native_map_ned_m": [
+        0.6500000096857548,
+        0.5500000081956387,
+        2.650000039488077
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        4,
+        30,
+        17
+      ],
+      "native_map_ned_m": [
+        0.6500000096857548,
+        0.5500000081956387,
+        2.7500000409781933
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        4,
+        30,
+        18
+      ],
+      "native_map_ned_m": [
+        0.6500000096857548,
+        0.5500000081956387,
+        2.8500000424683094
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        4,
+        30,
+        19
+      ],
+      "native_map_ned_m": [
+        0.6500000096857548,
+        0.5500000081956387,
+        2.9500000439584255
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        5,
+        20,
+        10
+      ],
+      "native_map_ned_m": [
+        0.7500000111758709,
+        -0.45000000670552254,
+        2.0500000305473804
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        5,
+        20,
+        11
+      ],
+      "native_map_ned_m": [
+        0.7500000111758709,
+        -0.45000000670552254,
+        2.1500000320374966
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        5,
+        20,
+        12
+      ],
+      "native_map_ned_m": [
+        0.7500000111758709,
+        -0.45000000670552254,
+        2.2500000335276127
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        5,
+        20,
+        13
+      ],
+      "native_map_ned_m": [
+        0.7500000111758709,
+        -0.45000000670552254,
+        2.350000035017729
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        5,
+        20,
+        14
+      ],
+      "native_map_ned_m": [
+        0.7500000111758709,
+        -0.45000000670552254,
+        2.450000036507845
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        5,
+        20,
+        15
+      ],
+      "native_map_ned_m": [
+        0.7500000111758709,
+        -0.45000000670552254,
+        2.550000037997961
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        5,
+        20,
+        18
+      ],
+      "native_map_ned_m": [
+        0.7500000111758709,
+        -0.45000000670552254,
+        2.8500000424683094
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        5,
+        20,
+        19
+      ],
+      "native_map_ned_m": [
+        0.7500000111758709,
+        -0.45000000670552254,
+        2.9500000439584255
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        5,
+        21,
+        10
+      ],
+      "native_map_ned_m": [
+        0.7500000111758709,
+        -0.3500000052154064,
+        2.0500000305473804
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        5,
+        21,
+        11
+      ],
+      "native_map_ned_m": [
+        0.7500000111758709,
+        -0.3500000052154064,
+        2.1500000320374966
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        5,
+        21,
+        12
+      ],
+      "native_map_ned_m": [
+        0.7500000111758709,
+        -0.3500000052154064,
+        2.2500000335276127
+      ],
+      "visibility": "boundary_possibly_in_both_eyes"
+    },
+    {
+      "native_index_ned": [
+        5,
+        21,
+        14
+      ],
+      "native_map_ned_m": [
+        0.7500000111758709,
+        -0.3500000052154064,
+        2.450000036507845
+      ],
+      "visibility": "boundary_possibly_in_both_eyes"
+    },
+    {
+      "native_index_ned": [
+        5,
+        21,
+        15
+      ],
+      "native_map_ned_m": [
+        0.7500000111758709,
+        -0.3500000052154064,
+        2.550000037997961
+      ],
+      "visibility": "boundary_possibly_in_both_eyes"
+    },
+    {
+      "native_index_ned": [
+        5,
+        21,
+        18
+      ],
+      "native_map_ned_m": [
+        0.7500000111758709,
+        -0.3500000052154064,
+        2.8500000424683094
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        5,
+        21,
+        19
+      ],
+      "native_map_ned_m": [
+        0.7500000111758709,
+        -0.3500000052154064,
+        2.9500000439584255
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        5,
+        22,
+        10
+      ],
+      "native_map_ned_m": [
+        0.7500000111758709,
+        -0.2500000037252903,
+        2.0500000305473804
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        5,
+        22,
+        11
+      ],
+      "native_map_ned_m": [
+        0.7500000111758709,
+        -0.2500000037252903,
+        2.1500000320374966
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        5,
+        22,
+        12
+      ],
+      "native_map_ned_m": [
+        0.7500000111758709,
+        -0.2500000037252903,
+        2.2500000335276127
+      ],
+      "visibility": "boundary_possibly_in_both_eyes"
+    },
+    {
+      "native_index_ned": [
+        5,
+        22,
+        18
+      ],
+      "native_map_ned_m": [
+        0.7500000111758709,
+        -0.2500000037252903,
+        2.8500000424683094
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        5,
+        22,
+        19
+      ],
+      "native_map_ned_m": [
+        0.7500000111758709,
+        -0.2500000037252903,
+        2.9500000439584255
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        5,
+        23,
+        10
+      ],
+      "native_map_ned_m": [
+        0.7500000111758709,
+        -0.15000000223517418,
+        2.0500000305473804
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        5,
+        23,
+        11
+      ],
+      "native_map_ned_m": [
+        0.7500000111758709,
+        -0.15000000223517418,
+        2.1500000320374966
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        5,
+        23,
+        18
+      ],
+      "native_map_ned_m": [
+        0.7500000111758709,
+        -0.15000000223517418,
+        2.8500000424683094
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        5,
+        23,
+        19
+      ],
+      "native_map_ned_m": [
+        0.7500000111758709,
+        -0.15000000223517418,
+        2.9500000439584255
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        5,
+        24,
+        10
+      ],
+      "native_map_ned_m": [
+        0.7500000111758709,
+        -0.05000000074505806,
+        2.0500000305473804
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        5,
+        24,
+        11
+      ],
+      "native_map_ned_m": [
+        0.7500000111758709,
+        -0.05000000074505806,
+        2.1500000320374966
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        5,
+        24,
+        18
+      ],
+      "native_map_ned_m": [
+        0.7500000111758709,
+        -0.05000000074505806,
+        2.8500000424683094
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        5,
+        24,
+        19
+      ],
+      "native_map_ned_m": [
+        0.7500000111758709,
+        -0.05000000074505806,
+        2.9500000439584255
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        5,
+        25,
+        10
+      ],
+      "native_map_ned_m": [
+        0.7500000111758709,
+        0.05000000074505806,
+        2.0500000305473804
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        5,
+        25,
+        11
+      ],
+      "native_map_ned_m": [
+        0.7500000111758709,
+        0.05000000074505806,
+        2.1500000320374966
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        5,
+        25,
+        18
+      ],
+      "native_map_ned_m": [
+        0.7500000111758709,
+        0.05000000074505806,
+        2.8500000424683094
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        5,
+        25,
+        19
+      ],
+      "native_map_ned_m": [
+        0.7500000111758709,
+        0.05000000074505806,
+        2.9500000439584255
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        5,
+        26,
+        10
+      ],
+      "native_map_ned_m": [
+        0.7500000111758709,
+        0.15000000223517418,
+        2.0500000305473804
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        5,
+        26,
+        11
+      ],
+      "native_map_ned_m": [
+        0.7500000111758709,
+        0.15000000223517418,
+        2.1500000320374966
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        5,
+        26,
+        18
+      ],
+      "native_map_ned_m": [
+        0.7500000111758709,
+        0.15000000223517418,
+        2.8500000424683094
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        5,
+        26,
+        19
+      ],
+      "native_map_ned_m": [
+        0.7500000111758709,
+        0.15000000223517418,
+        2.9500000439584255
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        5,
+        27,
+        10
+      ],
+      "native_map_ned_m": [
+        0.7500000111758709,
+        0.2500000037252903,
+        2.0500000305473804
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        5,
+        27,
+        11
+      ],
+      "native_map_ned_m": [
+        0.7500000111758709,
+        0.2500000037252903,
+        2.1500000320374966
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        5,
+        27,
+        18
+      ],
+      "native_map_ned_m": [
+        0.7500000111758709,
+        0.2500000037252903,
+        2.8500000424683094
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        5,
+        27,
+        19
+      ],
+      "native_map_ned_m": [
+        0.7500000111758709,
+        0.2500000037252903,
+        2.9500000439584255
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        5,
+        28,
+        10
+      ],
+      "native_map_ned_m": [
+        0.7500000111758709,
+        0.3500000052154064,
+        2.0500000305473804
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        5,
+        28,
+        11
+      ],
+      "native_map_ned_m": [
+        0.7500000111758709,
+        0.3500000052154064,
+        2.1500000320374966
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        5,
+        28,
+        18
+      ],
+      "native_map_ned_m": [
+        0.7500000111758709,
+        0.3500000052154064,
+        2.8500000424683094
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        5,
+        28,
+        19
+      ],
+      "native_map_ned_m": [
+        0.7500000111758709,
+        0.3500000052154064,
+        2.9500000439584255
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        5,
+        29,
+        10
+      ],
+      "native_map_ned_m": [
+        0.7500000111758709,
+        0.45000000670552254,
+        2.0500000305473804
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        5,
+        29,
+        11
+      ],
+      "native_map_ned_m": [
+        0.7500000111758709,
+        0.45000000670552254,
+        2.1500000320374966
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        5,
+        29,
+        12
+      ],
+      "native_map_ned_m": [
+        0.7500000111758709,
+        0.45000000670552254,
+        2.2500000335276127
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        5,
+        29,
+        13
+      ],
+      "native_map_ned_m": [
+        0.7500000111758709,
+        0.45000000670552254,
+        2.350000035017729
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        5,
+        29,
+        14
+      ],
+      "native_map_ned_m": [
+        0.7500000111758709,
+        0.45000000670552254,
+        2.450000036507845
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        5,
+        29,
+        15
+      ],
+      "native_map_ned_m": [
+        0.7500000111758709,
+        0.45000000670552254,
+        2.550000037997961
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        5,
+        29,
+        18
+      ],
+      "native_map_ned_m": [
+        0.7500000111758709,
+        0.45000000670552254,
+        2.8500000424683094
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        5,
+        29,
+        19
+      ],
+      "native_map_ned_m": [
+        0.7500000111758709,
+        0.45000000670552254,
+        2.9500000439584255
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        5,
+        30,
+        10
+      ],
+      "native_map_ned_m": [
+        0.7500000111758709,
+        0.5500000081956387,
+        2.0500000305473804
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        5,
+        30,
+        11
+      ],
+      "native_map_ned_m": [
+        0.7500000111758709,
+        0.5500000081956387,
+        2.1500000320374966
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        5,
+        30,
+        12
+      ],
+      "native_map_ned_m": [
+        0.7500000111758709,
+        0.5500000081956387,
+        2.2500000335276127
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        5,
+        30,
+        13
+      ],
+      "native_map_ned_m": [
+        0.7500000111758709,
+        0.5500000081956387,
+        2.350000035017729
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        5,
+        30,
+        14
+      ],
+      "native_map_ned_m": [
+        0.7500000111758709,
+        0.5500000081956387,
+        2.450000036507845
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        5,
+        30,
+        15
+      ],
+      "native_map_ned_m": [
+        0.7500000111758709,
+        0.5500000081956387,
+        2.550000037997961
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        5,
+        30,
+        18
+      ],
+      "native_map_ned_m": [
+        0.7500000111758709,
+        0.5500000081956387,
+        2.8500000424683094
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    },
+    {
+      "native_index_ned": [
+        5,
+        30,
+        19
+      ],
+      "native_map_ned_m": [
+        0.7500000111758709,
+        0.5500000081956387,
+        2.9500000439584255
+      ],
+      "visibility": "outside_stereo_in_all_eligible_frames"
+    }
+  ],
+  "scope": "Exact native-map and paired CameraInfo/body-TF stamps through the blocked map, in a common stable gauge. Eight corners of each recorded voxel are conservatively compared to each image frustum using intrinsic calibration and both optical extrinsics. Boundary means possible, not proven stereo overlap. Excludes non-native-map image stamps and non-voxel padding. No occlusion, disparity, ray validity, or control inference."
+}
