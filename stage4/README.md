@@ -16,6 +16,8 @@
 
 没有独显时可并行做[无渲染真值验证与评测](local_truth_validation.md)，它不改变 SVIn2 或 720p 的输入和默认配置。
 
+现场演示按[同一轮实时演示流程](live_demo.md)组织。各单项测试过不等于已完成整场演示。
+
 ```bash
 source scripts/env.sh
 export STAGE1_BRIDGE_BUILD_ROOT="$PWD/.local/stage2-sample-clock"
