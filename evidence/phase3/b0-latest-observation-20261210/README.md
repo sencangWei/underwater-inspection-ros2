@@ -51,3 +51,9 @@
 开关 `--pipe-bay-replan-on-native-map` 只用于隔离的估计绕管验证。新证书图到达时从本时刻准入的位姿重搜，不能从旧路的入口接点接着追。同一地图仍复用结果、核对最新位姿与当前地图；没路就停。思路借鉴 Nav2 从当前位置开始跟踪有效路线并检查前视碰撞，实际使用现有三维证书。 [Nav2 前视与碰撞说明](https://docs.nav2.org/configuration/packages/configuring-regulated-pp.html)
 
 #82 完整包位于本机 `.local/fast-blocker-runs-20261210/B0_svin2_cross_pipe_survey_82_failed` 及云端 `/root/autodl-tmp/stage4/evidence-stage3` 同名目录。原始 SQLite SHA-256 为 `2ccc5d6a7a65cc2b0710cdfbcba2345a9722fd1642d5692c0a908de20c876ab4`。两路原始双目只从录包省略，仍用于在线建图和估计。
+
+## #81 开启重规划的 4090D 实跑
+
+同样原生 720p、0.60×、估计反馈、30 秒跟踪预算，加入重规划开关。记录确认 59 次规划均未复用旧路径。独立评测水平净位移由 #82 的 0.010 m 变成 #81 的 0.218 m。这是各一次的实跑，未作为正式统计或同输入因果得分。#81 仍超时，没绕到终点。16 次计算曾取得受证路线，后续 43 个没有路径的原始快照经精确地图、TF、实际估计位置重算，**43 个均为当前艇位附近的净空失证**。在原体素膨胀范围内都检测到未知格，没有占据体素，没有地图边界污染，终点未失证。它与 #83 后段终点被错误占据阻挡是两种问题。这一轮没有为了推进而填空、伪造观测、降低净空或延长有效期。 [#81 推进审计](live81/online-audit.json) · [43 份失证逐图](live81/failed-job-certificates.json)
+
+完整 #81 包在 `.local/fast-blocker-runs-20261210/B0_svin2_cross_pipe_survey_81_failed`，云端 `/var/tmp/rov-b0-replan81.YYVTV5/` 同名目录。SQLite SHA-256 为 `4ba932662bb8b2fadc69435bc3b0291ee4c77237216d5709b988f20bcae08bfb`。参数与 #82 相同，只有运行编号、DDS 域和受证导航重算策略改变。下一轮应先用实际射线验证当前艇体净空附近的未知格可被安全补观测，再让新的原生图决定是否继续。现有演示保留独立 P01 已知图对照，不将它代替这一结果。

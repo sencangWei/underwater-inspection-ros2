@@ -55,3 +55,5 @@ B0 #18 本机原速回放，固定点 5 条规划路线、1 次 STOP。实际起
 `--pipe-bay-entry-coverage` 是独立的 93 秒补扫试验，需要已有的向下双目安装和入口制动。它在管道上游增加两个不同位置的观测站，回到同一个交接目标。它没有改变净空、限推、实际估计起步和碰撞核验。 [最新分段与补扫试次](../evidence/phase4/segmented-demo-20261210/README.md)
 
 `--pipe-bay-latest-observation` 是另一条选配。它沿用原 RTAB-Map 关键帧运动门和 2 Hz 处理上限，只允许最新的实际立体观测作为临时占据图输入，而不把旧地图盖上新时间戳。同一密封录包测试中，最长地图空档从 9.19 秒降到 1.30 秒。旧录包真实艇位仍未满足起点证书。选项不与 `--pipe-bay-refresh-stationary-map` 混用，只有实测当前地图和位姿满足原条件才可推进。 [同包与占据体素对账](../evidence/phase3/b0-latest-observation-20261210/README.md)
+
+`--pipe-bay-replan-on-native-map` 在每份新图上从当前精确准入位姿重搜，避免回头追旧路径的入口体素。同一份地图继续复用结果，原有准入、前视和碰撞都不变。#81 推进距离改善，但在艇体近处未知格导致当前脚印净空失证后安全停住，不能报在线绕管通过。 [同包消融与原生闭环复测](../evidence/phase3/b0-latest-observation-20261210/README.md)

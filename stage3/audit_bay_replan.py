@@ -1,5 +1,6 @@
 """Compare observed route reuse with fresh search on identical, sealed bay inputs."""
 import argparse
+from collections import Counter
 import json
 import math
 from pathlib import Path
@@ -12,6 +13,7 @@ from probe_live_bay_3d import ENDPOINTS, decode_volume, drop_start_voxel_center,
 from run_native_3d_plan import CLEARANCE_M, FLIP, CertifiedSpace, query
 from project_guarded_native_b0 import RUNTIME, compile_decoder
 from online_bay_tracking import follow_target
+from volume_planner import OCCUPIED, UNKNOWN
 
 
 def audit(run, decoder):
@@ -63,9 +65,67 @@ def audit(run, decoder):
                 fresh_no_certified_target=sum(x['fresh_target'] is None for x in rows), rows=rows)
 
 
+def blocker_types(volume, point):
+    # Match CertifiedSpace's center-distance bound and padded-unknown border.
+    limit = CLEARANCE_M+math.sqrt(3)*volume.step
+    index = np.asarray(volume.index(point))
+    cells = math.ceil(limit/volume.step)
+    lo = np.maximum(0,index-cells)
+    hi = np.minimum(np.asarray(volume.voxels.shape),index+cells+1)
+    if np.any(hi<=lo):
+        return {'unknown':0,'occupied':0,'border':True}
+    block = volume.voxels[tuple(slice(a,b) for a,b in zip(lo,hi))]
+    coordinates = np.indices(block.shape).transpose(1,2,3,0)+lo-index
+    ball = ((coordinates**2).sum(axis=-1)*volume.step**2)<=limit**2
+    outside = np.minimum(index+1,np.asarray(volume.voxels.shape)-index)
+    return dict(unknown=int(np.count_nonzero(ball & (block==UNKNOWN))),
+                occupied=int(np.count_nonzero(ball & (block==OCCUPIED))),
+                border=bool(np.any(outside*volume.step<=limit)))
+
+
+def failures(run, decoder):
+    jobs, misses = {}, {}
+    for line in (run/'live_3d_actual_start.jsonl').read_text().splitlines():
+        row = json.loads(line)
+        stamp = row.get('source_stamp_ns')
+        if row['kind'] == 'tracking_job_dispatched':
+            jobs[stamp] = row
+        if row['kind'] == 'tracking_job_completed' and row.get('path_points') == 0 and stamp in jobs:
+            misses[stamp] = jobs[stamp]
+    maps, transforms, _ = replay_rows(run/'raw')
+    rows = []
+    for stamp, message in maps:
+        if stamp not in misses:
+            continue
+        aligned = stable_alignment(transforms,stamp)
+        if aligned is None:
+            continue
+        rotation, trans, _ = aligned
+        world = lambda p: FLIP*(rotation.apply(FLIP*np.asarray(p))+trans)
+        volume = decode_volume(decoder,message,binary=True)
+        cert = CertifiedSpace(volume,CLEARANCE_M)
+        job = misses[stamp]
+        start, goal = world(job['start_ned_m']),world(ENDPOINTS[1])
+        planned = query(volume,start,goal,cert=cert)
+        start_ok, goal_ok = planned['start_certified'],planned['goal_certified']
+        reason = ('both_endpoints' if not start_ok and not goal_ok else
+                  'start_uncertified' if not start_ok else 'goal_uncertified' if not goal_ok else
+                  'disconnected' if not planned['path_ned_m'] else 'route_found_offline')
+        rows.append(dict(source_stamp_ns=stamp, pose_source_ns=job['pose_source_ns'],
+                         start_ned_m=job['start_ned_m'], reason=reason,
+                         start_blocking_voxels=blocker_types(volume,start) if not start_ok else None,
+                         goal_blocking_voxels=blocker_types(volume,goal) if not goal_ok else None))
+    if not rows:
+        raise ValueError('no logged failed jobs have matching native map and TF')
+    return dict(scope='no truth; exact recorded native map, admitted start and stable TF',
+                failure_per_native_stamp=dict(Counter(row['reason'] for row in rows)),rows=rows)
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('run',type=Path)
+    parser.add_argument('--failure-certificates',action='store_true',
+                        help='identify which endpoints lost the native clearance certificate')
     args = parser.parse_args()
     run = args.run
     summary = json.loads((run/'summary.json').read_text())
@@ -73,4 +133,5 @@ if __name__ == '__main__':
         parser.error('expected a sealed recorder')
     with TemporaryDirectory(prefix='b0-replan-audit-') as tmp, (Path(tmp)/'build.log').open('x') as log:
         decoder = compile_decoder(Path(tmp),RUNTIME,log)
-        print(json.dumps(audit(run,decoder),indent=2,allow_nan=False))
+        inspect = failures if args.failure_certificates else audit
+        print(json.dumps(inspect(run,decoder),indent=2,allow_nan=False))
