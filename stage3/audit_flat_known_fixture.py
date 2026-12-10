@@ -267,7 +267,7 @@ def estimate_alignment(track,poses,anchor):
                 final_aligned_actual_age_s=(track[-1][0]-samples[-1][0])/NS)
 
 
-def figure(path,track,radius,motion,aligned):
+def figure(path,track,radius,motion,aligned,*,case='B0'):
     import matplotlib
     matplotlib.use('Agg')
     from matplotlib.patches import Circle, Rectangle
@@ -293,7 +293,7 @@ def figure(path,track,radius,motion,aligned):
     ax.set(xlabel='North from spawn (m)',ylabel='East from spawn (m)',aspect='equal',
            xlim=(min(lo[0],extent[:,0].min())-.15,max(hi[0],extent[:,0].max())+.15),
            ylim=(min(lo[1],extent[:,1].min())-.22,max(hi[1],extent[:,1].max())+.22),
-           title='Known-fixture B0 | Nav2 declared map, SVIn2 feedback\n'
+           title=f'Known-fixture {case} | Nav2 declared map, SVIn2 feedback\n'
                  + ('Executed side detour' if motion['physically_side_routed'] else 'Partial physical trajectory'))
     ax.legend(loc='upper left',fontsize=7)
     with path.open('xb') as stream:
@@ -301,8 +301,12 @@ def figure(path,track,radius,motion,aligned):
     plt.close(fig)
 
 
-def audit(run,plot=None):
-    summary,parts=seal(run)
+def audit(run,plot=None,*,case='B0'):
+    summary,parts=seal(run,case=case)
+    if case=='T5':
+        from t5_current_driver import profile_for
+
+        profile_for(run/'config_snapshot/condition.yaml')
     params=yaml.safe_load((run/'config_snapshot/flat_nav2.yaml').read_text())
     if params['global_costmap']['global_costmap']['ros__parameters']['octomap_projection']['map_topic']!=KNOWN_GRID_TOPIC:
         raise ValueError('not the declared known-map planning profile')
@@ -474,8 +478,9 @@ def audit(run,plot=None):
         runner_success=bool(summary.get('completed') and terminal and terminal['event']=='run_finished'),
     )
     if plot is not None and motion:
-        figure(plot,track,radius,motion,aligned_samples(track,poses,anchor))
+        figure(plot,track,radius,motion,aligned_samples(track,poses,anchor),case=case)
     return dict(passed=all(pass_flags.values()),checks=pass_flags,run=run.name,
+                case=case,
                 scope='known simulated fixture integration only; live OctoMap is not the planning grid',
                 map_provenance=PROVENANCE,feedback_source=summary['feedback_source'],
                 truth_feedback_subscribers_from_graph=truth_subscribers,
@@ -502,6 +507,7 @@ def audit(run,plot=None):
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('run',type=Path)
+    parser.add_argument('--case',choices=('B0','T5'),default='B0',help='expected case in the sealed configuration')
     parser.add_argument('--out',type=Path,help='write a new JSON report instead of stdout')
     parser.add_argument('--plot',type=Path,help='write physical top view as a new PNG')
     args=parser.parse_args()
@@ -509,7 +515,7 @@ def main():
         parser.error('refusing to overwrite existing evidence')
     if args.out and args.plot and args.out.resolve()==args.plot.resolve():
         parser.error('JSON and plot output must differ')
-    report=audit(args.run,args.plot)
+    report=audit(args.run,args.plot,case=args.case)
     content=json.dumps(report,indent=2,allow_nan=False)+'\n'
     if args.out:
         with args.out.open('x') as f:

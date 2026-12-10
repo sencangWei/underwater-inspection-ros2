@@ -9,6 +9,7 @@ import time
 
 import rclpy
 from std_msgs.msg import String
+import yaml
 
 from ping360_stream import OUT, old
 from run_b0_vio_smoke import FORBIDDEN, stop
@@ -18,15 +19,25 @@ TOPICS = (old.SONAR, old.IMU, old.PRESSURE, "/clock")
 FRONTEND = Path(__file__).with_name("ping360_stream.py")
 
 
+def replay_wall_limit(bag):
+    metadata = yaml.safe_load((bag/"metadata.yaml").read_text())["rosbag2_bagfile_information"]
+    duration = metadata["duration"]["nanoseconds"]
+    if type(duration) is not int or not 0 < duration <= 180_000_000_000:
+        raise ValueError("Ping360 audit expects a sealed recording up to 180 wall seconds")
+    return max(60., duration/1e9+15.)
+
+
 def run(capture, out, *, sector=(old.LO, old.HI), condition_on_sim_rotation=False):
-    out.mkdir(parents=True, exist_ok=False)
     bag = capture / "raw"
+    limit = replay_wall_limit(bag)
+    out.mkdir(parents=True, exist_ok=False)
     player = ["ros2", "bag", "play", str(bag), "--disable-keyboard-controls", "--topics", *TOPICS]
     frontend = [sys.executable, str(FRONTEND), str(capture), str(out/"frontend.jsonl"),
                 "--sector", *(str(bound) for bound in sector)]
     if condition_on_sim_rotation:
         frontend.append("--condition-on-sim-rotation")
-    (out/"command.json").write_text(json.dumps(dict(player=player, frontend=frontend), indent=2)+"\n")
+    (out/"command.json").write_text(json.dumps(dict(player=player, frontend=frontend,
+                                                     playback_wall_limit_s=limit), indent=2)+"\n")
     rclpy.init()
     observer = rclpy.create_node("stage2_ping360_frontend_audit")
     output = []
@@ -51,7 +62,7 @@ def run(capture, out, *, sector=(old.LO, old.HI), condition_on_sim_rotation=Fals
                 if source.poll() is not None or time.monotonic() >= deadline:
                     raise RuntimeError("front end failed to register sensor endpoints")
             replay = subprocess.Popen(player, stdout=playlog, stderr=subprocess.STDOUT, start_new_session=True)
-            deadline = time.monotonic()+60
+            deadline = time.monotonic()+limit
             while replay.poll() is None:
                 spin()
                 if source.poll() is not None or time.monotonic() >= deadline:

@@ -1,4 +1,4 @@
-"""Run the existing B0 estimator plus the isolated complementary pilot."""
+"""Run the existing B0 survey or an opt-in T5 known-scene regression."""
 
 import argparse
 from hashlib import sha256
@@ -165,6 +165,8 @@ def main():
                     help='separate known-map B0 integration proof; live mapping remains display-only')
     ap.add_argument('--flat-known-textured-backdrop',action='store_true',
                     help='add a textured physical backdrop outside the known test basin')
+    ap.add_argument('--t5', action='store_true',
+                    help='opt-in canonical joint T5 current for the raw 720p known-fixture regression')
     ap.add_argument('--flat-rolling-seconds',type=int,default=FLAT_ROLLING_SECONDS,
                     help='swept test tracking budget in source seconds (8 to 135)')
     pipe_route = ap.add_mutually_exclusive_group()
@@ -240,6 +242,8 @@ def main():
         ap.error('--flat-known-fixture requires --flat-swept-clearance')
     if args.flat_known_textured_backdrop and not args.flat_known_fixture:
         ap.error('textured backdrop requires the known test basin')
+    if args.t5 and (not args.flat_known_fixture or args.pipe_track_light_recording):
+        ap.error('--t5 requires --flat-known-fixture and full raw stereo recording')
     if (not 8<=args.flat_rolling_seconds<=135 or
             args.flat_rolling_seconds!=FLAT_ROLLING_SECONDS and not args.flat_swept_clearance):
         ap.error('rolling tracking budget is only valid in swept mode, from 8 to 135 seconds')
@@ -295,7 +299,8 @@ def main():
     evidence_root = args.evidence_root.resolve()
     if not evidence_root.is_dir():
         ap.error('--evidence-root must be an existing directory')
-    out = evidence_root / f'B0_svin2_{stem}_{args.sequence:02d}'
+    case = 'T5' if args.t5 else 'B0'
+    out = evidence_root / f'{case}_svin2_{stem}_{args.sequence:02d}'
     reference = (HERE/'pipe_survey_reference.py' if args.cross_pipe else
                  HERE/'side_pillar_survey_reference.py' if args.side_pillars else REFERENCE)
     task_s = PIPE_SECONDS if args.cross_pipe else SIDE_PILLAR_SECONDS if args.side_pillars else TASK_SECONDS
@@ -349,9 +354,11 @@ def main():
             task_s,flat_tracking_s=ROLLING_START_SETTLE_S,args.flat_rolling_seconds
             route='fixed-depth B0: stationary startup only, native live mapping while checking bounded swept steps'
         if args.flat_known_fixture:
-            route='fixed-depth B0 known fixture: live RTAB-Map display, Nav2 on separate declared geometry, SVIn2 only'
+            route=f'fixed-depth {case} known fixture: live RTAB-Map display, Nav2 on separate declared geometry, SVIn2 only'
             if args.flat_known_textured_backdrop:
                 route+=', physical optical texture outside the known region'
+            if args.t5:
+                route+=', unchanged B0 controller tested against canonical T5 joint current; not anti-current acceptance'
         timeout_s=(task_s+flat_tracking_s)/DEMO_PACE+60.
     graphics_env = {}
     if args.pipe_timing:
@@ -446,12 +453,22 @@ def main():
         if args.flat_avoidance:
             jobs.update(flat_nav2_jobs(result,conf,task_s,rolling=args.flat_swept_clearance,
                                        known_fixture=args.flat_known_fixture))
+        if args.t5:
+            jobs['t5_current'] = [sys.executable, str(HERE/'t5_current_driver.py'),
+                                  str(conf/'condition.yaml'), str(result/'t5_current.jsonl')]
         return {label: placed_command(label, argv) for label, argv in jobs.items()}
 
     def config_snapshot(result, options):
         scene, assets, conf = config_original(result, options)
         if args.pipe_camera_height:
             apply_demo_stereo(conf, args.pipe_demo_estimator_budget)
+        if args.t5:
+            from t5_current_driver import SOURCE_CONFIG, STAGE1_TOOLS, profile_for
+
+            profile_for(conf/'condition.yaml')
+            shutil.copy2(SOURCE_CONFIG, conf/'stage1_T5_source.yaml')
+            shutil.copy2(STAGE1_TOOLS/'current_profile.py', conf/'stage1_current_profile.py')
+            shutil.copy2(HERE/'t5_current_driver.py', conf/'t5_current_driver.py')
         if args.cross_pipe:
             install_fixture(scene)
         if args.pipe_floor_look or args.pipe_bay_floor_look:
@@ -580,6 +597,12 @@ def main():
         runner.TOPICS.extend((*DERIVED,OCTOMAP_3D_TOPIC))
     if tracking:
         runner.TOPICS.append('/stage4/live_bay/guidance')
+    if args.t5:
+        from t5_current_driver import APPLIED_TOPIC, REQUEST_TOPIC
+
+        for topic in (REQUEST_TOPIC, APPLIED_TOPIC):
+            if topic not in runner.TOPICS:
+                runner.TOPICS.append(topic)
     if args.flat_avoidance:
         from flat_nav2 import GRID_TOPIC, KNOWN_GRID_TOPIC, PLAN_TOPIC
         runner.TOPICS.extend((KNOWN_GRID_TOPIC if args.flat_known_fixture else GRID_TOPIC,
@@ -607,8 +630,8 @@ def main():
         os.environ['STAGE3_CROSS_PIPE_ENTRY_COVERAGE']='1' if args.pipe_bay_entry_coverage else '0'
         os.environ['STAGE3_CROSS_PIPE_TRACKING_MAP_MS']=str(args.pipe_bay_live_actual_start_max_age_ms) if args.pipe_bay_track else '0'
         os.environ['STAGE3_CROSS_PIPE_TRACKING_SECONDS']=str(tracking_s) if args.pipe_bay_track else '0'
-    sys.argv = [str(SOURCE), 'B0', 'svin2', str(args.sequence), '--domain', str(args.domain), *PROFILE]
-    return runner.main()
+    sys.argv = [str(SOURCE), case, 'svin2', str(args.sequence), '--domain', str(args.domain), *PROFILE]
+    return runner.main(allow_rendered_t5=True) if args.t5 else runner.main()
 
 
 if __name__ == '__main__':

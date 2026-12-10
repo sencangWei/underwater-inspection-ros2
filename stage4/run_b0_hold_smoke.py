@@ -169,7 +169,7 @@ def write_disturbance_score(run):
         stream.write('\n')
 
 
-def pre_release_flow_metrics(rows):
+def pre_release_flow_metrics(rows, *, feedback_source='truth'):
     samples = [r for r in rows if r['event']=='hold_sample']
     release = next((r for r in samples if r['reason']=='locked_on_release'),None)
     prior = next((r for r in reversed(samples) if release and r['mode']=='manual'
@@ -184,7 +184,14 @@ def pre_release_flow_metrics(rows):
     failed = next((r for r in rows if r['event']=='run_failed'),None)
     braking = [r for r in samples if r['mode']=='brake']
     duration = ((braking[-1]['source_ns']-braking[0]['source_ns'])/1e9 if braking else None)
-    return dict(scope='scripted already-flowing truth control comparison, not formal H3/SVIn2',
+    applied_speed = [hypot(*r['velocity_ned_mps'][:2]) for r in applied]
+    applied_bearing = [degrees(atan2(r['velocity_ned_mps'][1],r['velocity_ned_mps'][0])) % 360
+                       for r in applied]
+    scope = ('scripted already-flowing truth control comparison, not formal H3/SVIn2'
+             if feedback_source=='truth' else 'rendered T5, scripted Joy, SVIn2 feedback only, not formal H3')
+    return dict(scope=scope, feedback_source=feedback_source,
+                  applied_speed_minmax_mps=[min(applied_speed),max(applied_speed)] if applied_speed else None,
+                  applied_bearing_minmax_deg=[min(applied_bearing),max(applied_bearing)] if applied_bearing else None,
                   terminal_failure=failed.get('reason') if failed else None,
                   release_speed_mps=hypot(*release['velocity_ne_mps']) if release else None,
                   manual_sway_force_n=prior['wrench_frd'][1] if prior else None,
@@ -197,12 +204,13 @@ def pre_release_flow_metrics(rows):
                   requested_updates=len(requested),applied_matched_updates=len(applied))
 
 
-def write_pre_release_flow_score(run):
+def write_pre_release_flow_score(run, *, feedback_source='truth'):
     """Retain applied current and release-transition evidence, including failures."""
     trace = run/'pilot.jsonl'
     if not trace.is_file():
         return
-    result = pre_release_flow_metrics([json.loads(line) for line in trace.read_text().splitlines()])
+    result = pre_release_flow_metrics([json.loads(line) for line in trace.read_text().splitlines()],
+                                      feedback_source=feedback_source)
     with (run/'pre_release_flow_score.json').open('x') as stream:
         json.dump(result,stream,indent=2,allow_nan=False)
         stream.write('\n')
@@ -212,18 +220,21 @@ def write_pre_release_flow_score(run):
 def snapshot_extra(config, source, build_manifest, pace, pace_build, render_config, probes, *, case='B0'):
     headless = render_config.get('physics_only', False)
     current_step = render_config.get('current_after_hold', False)
+    rendered_t5 = render_config.get('rendered_t5') is True
     (config / 'station_hold_scope.txt').write_text(
         f'{case} free-body, scripted Joy, feedback={source}, not formal BR/H.\n'
         + (f'Wall-pace diagnostic: {pace:.3f}; not realtime.\n' if pace_build else 'Nominal wall pace.\n')
         + ('Physics-only truth lane; camera and MSIS disabled.\n' if headless else '')
         + ('Zero-current approach; east current first requested in HOLD, not formal H3.\n' if current_step else '')
+        + ('Verified fixture prefix only; native constraints must end before support release.\n'
+           if render_config.get('bench_pinned_prefix') else '')
         + ('Truth recorded for offline evaluation only.\n' if source == 'svin2' else ''),
         encoding='utf-8',
     )
     (config/'render_lane.json').write_text(json.dumps(render_config, indent=2)+'\n')
     if render_config.get('physics_workers') is not None:
         limit_physics_workers(config/'world.scn', render_config['physics_workers'])
-    if headless:
+    if headless or rendered_t5:
         physics = {
             'case': case, 'fixture_east_limit_m': 1.0 if case in ('B1','T5') else .32,
             'fixture_spawn_world_ne_m': [-5.15, 0.],
@@ -236,9 +247,17 @@ def snapshot_extra(config, source, build_manifest, pace, pace_build, render_conf
         if render_config.get('carry_crossflow_return'):
             physics['carry_crossflow_return'] = True
         if case == 'T5':
-            current = yaml.safe_load((config/'condition.yaml').read_text())['current']
+            condition = yaml.safe_load((config/'condition.yaml').read_text())
+            current = condition['current']
             if current.get('profile')!='varying_horizontal' or current.get('variation')!='both':
                 raise ValueError('T5 requires the canonical joint speed/bearing profile')
+            if rendered_t5:
+                original = yaml.safe_load((ROOT/'stage1/config/T5.yaml').read_text())
+                if (headless or source!='svin2' or condition.get('case')!='T5'
+                        or condition.get('jerlov')!=original['jerlov'] or current!=original['current']):
+                    raise ValueError('rendered T5 must retain the canonical optical and joint-current profile')
+                physics['rendered_t5'] = True
+                copy2(ROOT/'stage1/config/T5.yaml',config/'stage1_T5.yaml')
             physics['variable_current'] = current
             copy2(ROOT/'stage1/tools/current_profile.py',config/'stage1_current_profile.py')
         (config/'hold_physics.json').write_text(json.dumps(physics, indent=2)+'\n')
@@ -393,6 +412,10 @@ def main():
     cli.add_argument('--physics-only', action='store_true',
                      help='no OpenGL or optical/sonar sensors, truth control probe only')
     cli.add_argument('--case', choices=('B0','B1','T5'), default='B0')
+    cli.add_argument('--rendered-t5', action='store_true',
+                     help='isolated 720p T5 hold with canonical joint current and SVIn2-only feedback')
+    cli.add_argument('--bench-pinned-prefix', action='store_true',
+                     help='rendered T5 diagnosis: use the verified native prior only on physical support')
     cli.add_argument('--current-after-hold', action='store_true',
                      help='B1 physics-only truth probe: apply 0.30 m/s east after achieving hold')
     cli.add_argument('--thrust-clock-build', type=Path, help='isolated physics-only bridge stamp probe provenance')
@@ -422,7 +445,7 @@ def main():
     brake.add_argument('--limit-brake-integral', action='store_true',
                        help='isolated near-zero PI force guard')
     brake.add_argument('--carry-crossflow-integral', action='store_true',
-                       help='preserve the unchanged zero-sway loop at release in B1/T5 truth comparison')
+                       help='preserve zero-sway integral at release in B1/T5 truth or rendered T5 SVIn2')
     cli.add_argument('--carry-crossflow-return', action='store_true',
                      help='T5-only comparison carrying sway integral at the first near-zero return step')
     cli.add_argument('--camera-height', type=int, choices=STEREO_RASTERS, default=480,
@@ -453,15 +476,21 @@ def main():
     args = cli.parse_args()
     if args.wall_timeout_s is not None and not 65 <= args.wall_timeout_s <= 300:
         cli.error('outer wall timeout must be in [65, 300] seconds')
-    if args.case in ('B1','T5') and not args.physics_only:
-        cli.error('B1 and T5 currently support only the isolated physics-only probe')
+    if args.rendered_t5 and not (args.case=='T5' and not args.physics_only
+                                and args.feedback_source=='svin2' and args.camera_height==720):
+        cli.error('--rendered-t5 requires --case T5, SVIn2 feedback, and native 720p rendered sensors')
+    if args.bench_pinned_prefix and not args.rendered_t5:
+        cli.error('--bench-pinned-prefix requires opt-in rendered T5 SVIn2')
+    if args.case in ('B1','T5') and not args.physics_only and not args.rendered_t5:
+        cli.error('B1 and T5 require the isolated physics-only probe or explicit --rendered-t5')
     if args.current_after_hold and not (args.case == 'B1' and args.physics_only and args.feedback_source == 'truth'):
         cli.error('current-after-hold requires the B1 physics-only truth probe')
-    if args.carry_crossflow_integral and not (args.case in ('B1','T5') and args.physics_only
-            and args.feedback_source=='truth' and not args.current_after_hold):
-        cli.error('crossflow integral carry is for the already-flowing B1/T5 physics-only truth probe')
+    truth_crossflow = (args.case in ('B1','T5') and args.physics_only
+                       and args.feedback_source=='truth' and not args.current_after_hold)
+    if args.carry_crossflow_integral and not (truth_crossflow or args.rendered_t5):
+        cli.error('crossflow integral carry is for already-flowing B1/T5 truth or opt-in rendered T5 SVIn2')
     if args.carry_crossflow_return and not (args.case=='T5' and args.carry_crossflow_integral):
-        cli.error('crossflow return carry requires the T5 physics-only crossflow release probe')
+        cli.error('crossflow return carry requires the T5 crossflow release probe')
     if args.thrust_clock_build is not None and not args.physics_only:
         cli.error('thrust-clock probe is isolated to the physics-only truth arm')
     if args.physics_only and (args.feedback_source != 'truth' or args.camera_height != 480
@@ -520,6 +549,8 @@ def main():
 
     source = args.feedback_source
     profile = SVIN2_PROFILE if source == 'svin2' else ()
+    if args.bench_pinned_prefix:
+        profile += ('--bench-pinned-prefix',)
     lane = ('hold_disturbance' if args.current_after_hold else
             'hold_physics' if args.physics_only else 'hold_smoke')
     evidence_root=args.evidence_root.resolve()
@@ -635,9 +666,10 @@ def main():
                          prediction_shadow=bool(args.prediction_shadow_build),
                          omitted_recorded_raw_topics=RAW_STEREO_TOPICS if args.prediction_shadow_build else (),
                          trace_visual_support=args.trace_visual_support,
+                         bench_pinned_prefix=args.bench_pinned_prefix,
                          render_core_probe=bool(args.render_core_probe),
                          render_runtime_marker=render_runtime_marker,
-                         current_after_hold=args.current_after_hold,
+                         current_after_hold=args.current_after_hold, rendered_t5=args.rendered_t5,
                          carry_crossflow_integral=args.carry_crossflow_integral,
                          carry_crossflow_return=args.carry_crossflow_return,
                          stereo_gpu_trace=bool(args.render_core_probe and not args.omit_stereo_gpu_trace),
@@ -668,13 +700,14 @@ def main():
                 render_config, probes, case=args.case),
             full_qr_native=native,
             wall_timeout_s=args.wall_timeout_s or (65/args.wall_pace if args.paced_simulator_build else None),
-            headless_truth=args.physics_only,
+            headless_truth=args.physics_only, allow_rendered_t5=args.rendered_t5,
         )
     flow_result = None
     if args.current_after_hold:
         write_disturbance_score(out if out.exists() else out.with_name(out.name + '_failed'))
     elif args.case in ('B1','T5'):
-        flow_result = write_pre_release_flow_score(out if out.exists() else out.with_name(out.name + '_failed'))
+        flow_result = write_pre_release_flow_score(out if out.exists() else out.with_name(out.name + '_failed'),
+                                                   feedback_source=source)
     if capture_exit:
         return capture_exit
     try:

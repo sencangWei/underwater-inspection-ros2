@@ -11,6 +11,22 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 import audit_flat_known_fixture as probe
 
 
+def test_t5_seal_requires_explicit_matching_case(tmp_path):
+    raw=tmp_path/'raw'
+    raw.mkdir()
+    part=raw/'raw_0.db3'
+    part.touch()
+    (raw/'metadata.yaml').touch()
+    config=tmp_path/'config_snapshot'
+    config.mkdir()
+    (config/'flat_nav2.yaml').touch()
+    summary={'case':'T5','feedback_source':'svin2','process_exit':{'bag':0}}
+    (tmp_path/'summary.json').write_text(json.dumps(summary))
+    with pytest.raises(ValueError,match='expected estimated-feedback B0'):
+        probe.seal(tmp_path)
+    assert probe.seal(tmp_path,case='T5')==(summary,[part])
+
+
 def test_stationary_truth_is_not_an_executed_nav2_detour():
     stamp=1_000_000_000
     track=[(stamp,(0.,0.,2.5),0.)]

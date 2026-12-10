@@ -75,8 +75,10 @@ class HoldSmoke(base.Pilot):
         physics = self.args.config/'hold_physics.json'
         profile = json.loads(physics.read_text()) if physics.exists() else {}
         self.fixture_east_limit = profile.get('fixture_east_limit_m', .32)
+        self.rendered_t5 = profile.get('rendered_t5') is True
         self.carry_crossflow_integral = profile.get('carry_crossflow_integral') is True
         self.carry_crossflow_return = profile.get('carry_crossflow_return') is True
+        self.crossflow_release_token = None
         self.applied_dob = None
         if os.environ.get('STAGE4_T5_APPLIED_DOB')=='1':
             self.initialize_t5_dob(profile,dyn)
@@ -88,16 +90,25 @@ class HoldSmoke(base.Pilot):
             if (self.args.feedback_source != 'truth' or profile.get('case') != 'B1'
                     or self.disturbance['target_ned_mps'] != [0., .30, 0.]):
                 raise ValueError('expected the B1 scripted truth disturbance profile')
-        if self.carry_crossflow_integral and (self.args.feedback_source!='truth' or profile.get('case') not in ('B1','T5')
-                                              or self.disturbance is not None):
-            raise ValueError('crossflow integrator transfer requires already-flowing B1/T5 truth comparison')
+        truth_crossflow = (self.args.feedback_source=='truth' and profile.get('case') in ('B1','T5')
+                           and self.disturbance is None and not self.rendered_t5)
+        rendered_crossflow = (self.rendered_t5 and self.args.feedback_source=='svin2'
+                              and profile.get('case')=='T5' and self.disturbance is None
+                              and self.varying_current is not None)
+        if self.carry_crossflow_integral and not (truth_crossflow or rendered_crossflow):
+            raise ValueError('crossflow integrator transfer requires already-flowing truth or rendered T5 SVIn2')
         if self.carry_crossflow_return and not (self.carry_crossflow_integral and profile.get('case')=='T5'):
-            raise ValueError('crossflow return transfer requires T5 truth with the release transfer enabled')
+            raise ValueError('crossflow return transfer requires T5 with the release transfer enabled')
         if self.varying_current is not None:
-            if (self.args.feedback_source!='truth' or profile.get('case')!='T5' or self.disturbance is not None
-                    or self.varying_current.get('profile')!='varying_horizontal'
+            expected_source = 'svin2' if self.rendered_t5 else 'truth'
+            if (self.args.feedback_source!=expected_source or profile.get('case')!='T5'
+                    or self.disturbance is not None or self.varying_current.get('profile')!='varying_horizontal'
                     or self.varying_current.get('variation')!='both'):
-                raise ValueError('expected the canonical T5 scripted truth disturbance profile')
+                raise ValueError('expected the canonical T5 joint-current profile with its explicit feedback source')
+            if self.rendered_t5:
+                lane = json.loads((self.args.config/'render_lane.json').read_text())
+                if lane.get('rendered_t5') is not True or lane.get('camera_height')!=720:
+                    raise ValueError('rendered T5 requires the matching opt-in camera configuration')
             sys.path.insert(0,str(ROOT/'stage1/tools'))
             from current_profile import update_period, velocity_at
             self.current_velocity_at = velocity_at
@@ -300,6 +311,29 @@ class HoldSmoke(base.Pilot):
         ya,yb=yaw(a.orientation),yaw(b.orientation)
         return PoseSample(t,epoch,xy,self.pressures[z],wrap(ya+off*wrap(yb-ya))), t-z, (lo,hi)
 
+    def cancel_crossflow_release(self):
+        self.crossflow_release_token = None
+        self.velocity.reset()
+        self.z_integral=0.
+
+    def crossflow_release_transfer(self, planned, pose, joystick):
+        if not self.carry_crossflow_integral:
+            return None
+        token = (joystick.stamp_ns,pose.epoch)
+        if (planned.reason=='awaiting_release_pose' and self.rendered_t5
+                and self.last_mode=='manual'):
+            # This branch still has admitted motion and causal pressure. No
+            # lock target exists until the exact Joy stamp is bracketed.
+            self.crossflow_release_token = token
+            return 'release_wait'
+        if planned.reason=='locked_on_release':
+            match = (self.rendered_t5 and self.last_mode=='brake'
+                     and self.crossflow_release_token==token)
+            self.crossflow_release_token = None
+            if self.last_mode=='manual' or match:
+                return 'release'
+        return None
+
     def step(self):
         if self.exit_code is not None:
             return
@@ -349,6 +383,8 @@ class HoldSmoke(base.Pilot):
         if not self.drive_variable_current():
             return
         if sample is None or not depth_ok:
+            if getattr(self,'crossflow_release_token',None) is not None:
+                self.cancel_crossflow_release()
             status=self.health[next(reversed(self.health))] if self.health else {}
             if self.pose_gap_tick is not None:
                 return self.fail('pose_gap_neutral_not_recovered', latest_router_reason=status.get('reason'))
@@ -389,6 +425,9 @@ class HoldSmoke(base.Pilot):
         pose,vel,stamp=sample
         status=self.health[stamp]
         epoch=status['clock_map_id']
+        token = getattr(self,'crossflow_release_token',None)
+        if token is not None and token[1]!=epoch:
+            self.cancel_crossflow_release()
         if self.pose_gap_tick is not None:
             next_joy=next(reversed(self.joys.values()),None)
             cfg=self.hold.config
@@ -424,6 +463,8 @@ class HoldSmoke(base.Pilot):
                 return self.fail('invalid_or_stale_joystick')
             pressed=lambda j: any(abs(axis)>cfg.joystick_deadzone for axis in j.axes)
             if pressed(next_joy):
+                if getattr(self,'crossflow_release_token',None) is not None:
+                    self.cancel_crossflow_release()
                 self.pending_release=None
             elif self.joy is not None and pressed(self.joy) and self.pending_release is None:
                 # Keep the first centre edge, even if more centred packets arrive.
@@ -436,12 +477,15 @@ class HoldSmoke(base.Pilot):
                                      release_joy_stamp_ns=trigger.stamp_ns,latest_pose_stamp_ns=stamp)
                 edge,pressure_age,bracket=self.alignment(trigger.stamp_ns,epoch)
                 if edge is None:
-                    if self.last_mode!='brake':
+                    preserve_sway = (self.rendered_t5 and self.carry_crossflow_integral
+                                     and self.last_mode=='manual')
+                    if self.last_mode!='brake' and not preserve_sway:
                         self.velocity.reset()
                         self.z_integral=0.
                     # Centre already arrived. Brake on the still-admitted velocity
                     # immediately, but never invent or extrapolate a lock point.
-                    return self.apply(HoldCommand('brake','awaiting_release_pose'),pose,vel,p,v,dt,
+                    return self.apply(HoldCommand('brake','awaiting_release_pose',
+                                                  reset_integrators=preserve_sway),pose,vel,p,v,dt,
                                       depth,trigger,None,None)
                 self.joy=trigger
                 self.pending_release=None
@@ -468,16 +512,15 @@ class HoldSmoke(base.Pilot):
         speed=(NOMINAL_PUSH_SPEED_MPS*planned.manual_axes[0],0.) if planned.mode=='manual' and planned.manual_axes else world_xy(-pose[5],planned.velocity_ne_mps)
         reset=planned.reset_integrators or (self.last_mode=='brake' and planned.mode in ('return','hold'))
         if reset:
-            carry_release = (self.carry_crossflow_integral and self.last_mode=='manual'
-                             and planned.reason=='locked_on_release')
+            release_stage = self.crossflow_release_transfer(planned,p,joy)
             carry_return = (self.carry_crossflow_return and self.last_mode=='brake'
                             and planned.mode=='return' and planned.translation_permitted
                             and abs(speed[1])<=self.hold.config.return_accel_mps2*CONTROL_INTERVAL_S)
-            carry = carry_release or carry_return
+            carry = bool(release_stage or carry_return)
             reset_velocity_integrators(self.velocity,carry_sway=carry)
             if carry:
                 self.report('crossflow_integral_carried',sway_integral=float(self.velocity.integral[1]),
-                            transition='return' if carry_return else 'release')
+                            transition='return' if carry_return else release_stage)
             self.z_integral=0.
         self.last_mode=planned.mode
         heading=planned.target.yaw_rad if planned.target else self.anchor[3]

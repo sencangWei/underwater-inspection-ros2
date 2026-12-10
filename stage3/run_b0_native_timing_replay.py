@@ -1,4 +1,4 @@
-"""Replay the same B0 camera/IMU/pressure samples into an isolated timing build."""
+"""Replay original B0 or opt-in T5 inputs into an isolated native timing build."""
 
 import argparse
 import ast
@@ -13,6 +13,8 @@ import subprocess
 import sys
 import time
 
+import yaml
+
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'stage2'))
@@ -23,6 +25,7 @@ TOPICS = (*CAMERAS, IMU, '/stage2/feedback/svin2_pressure', '/bluerov2/msis/last
 ODOM = '/stage2_vio/okvis_odometry'
 QUALITY = '/stage2_vio/stage2_state_quality'
 PREDICTION = '/stage2_vio/imu_prediction_shadow'
+STRICT_VISUAL_TEMPORAL = 'STAGE2_VIO_FAIL_CLOSED_TEMPORAL'
 ENV = dict(ROS_LOCALHOST_ONLY='1',RMW_IMPLEMENTATION='rmw_fastrtps_cpp',
            OPENBLAS_NUM_THREADS='1',OMP_NUM_THREADS='1',STAGE2_PUBLISH_COVARIANCE='1',
            STAGE2_VIO_STARTUP_MODE='supported_stationary',STAGE2_DEPTH_FACTOR_TRACE='1',
@@ -60,8 +63,58 @@ def peak_rss_kib(process):
     return int(match[1]) if match else None
 
 
+def validate_acquisition(source, captured, case, terminated_diagnostic):
+    same_source = (captured.get('case') == case and captured.get('feedback_source') == 'svin2'
+                   and captured.get('covariance_algorithm') == 'full_target_qr')
+    if case == 'B0':
+        if (not same_source
+                or (terminated_diagnostic and (captured.get('completed') or not captured.get('capture_complete')
+                    or not source.name.startswith('B0_svin2_cross_pipe_survey_') or not source.name.endswith('_failed')))
+                or (not terminated_diagnostic and not captured.get('completed'))):
+            raise ValueError('requires B0 original full-QR source with the declared acquisition status')
+        return
+    completion_expected = not terminated_diagnostic
+    if (case != 'T5' or not same_source or captured.get('capture_complete') is not True
+            or captured.get('process_exit', {}).get('bag') != 0
+            or not re.fullmatch(r'T5_svin2_hold_smoke_[0-9]+(?:_failed)?', source.name)
+            or source.name.endswith('_failed') != terminated_diagnostic
+            or captured.get('completed') is not completion_expected):
+        raise ValueError('requires sealed T5 full-QR SVIn2 hold; use --terminated-diagnostic for an explicitly failed source')
+    raw = source/'raw'
+    meta = yaml.safe_load((raw/'metadata.yaml').read_text())['rosbag2_bagfile_information']
+    if meta.get('storage_identifier') != 'sqlite3':
+        raise ValueError('requires a sealed SQLite3 T5 bag')
+    parts = meta['relative_file_paths']
+    if not parts or any(not isinstance(name, str) or Path(name).name != name or not name.endswith('.db3')
+                        or not (raw/name).is_file() or (raw/name).is_symlink()
+                        or any((raw/(name + suffix)).exists() for suffix in ('-wal', '-journal'))
+                        for name in parts):
+        raise ValueError('T5 bag has missing, external, or apparently open storage parts')
+    counts = {row['topic_metadata']['name']:row['message_count'] for row in meta['topics_with_message_count']}
+    if any(counts.get(topic, 0) <= 0 for topic in TOPICS):
+        raise ValueError('T5 bag is missing recorded camera, IMU, pressure, sonar or clock input')
+
+
+def supported_sim_bias_config(source, captured, case, original):
+    """Isolate the initial simulated IMU bias prior, not a hardware calibration."""
+    from xml.etree import ElementTree
+
+    fixture = ElementTree.parse(source/'config_snapshot'/'world.scn').find(
+        ".//glue[@name='stage2_comparison_support']")
+    if (case != 'T5' or fixture is None or fixture.get('activated') != 'true'
+            or captured.get('sim_imu_density') is not True or captured.get('imu_noise_vectors') is not True):
+        raise ValueError('simulated bias prior requires the verified initially supported T5 noise profile')
+    for old, new in (('  sigma_bg: 0.03\n','  sigma_bg: 0.0003\n'),
+                     ('  sigma_ba: 0.1\n','  sigma_ba: 0.005\n')):
+        if original.count(old) != 1:
+            raise ValueError('captured simulation bias prior does not match the existing diagnostic')
+        original = original.replace(old,new,1)
+    return original
+
+
 def replay(source,out,binary,digest,domain,trace_flags,terminated_diagnostic=False,
-           record_state=False,experiment_flags=(),record_prediction=False,playback_rate=1.):
+           record_state=False,experiment_flags=(),record_prediction=False,playback_rate=1., *,
+           case='B0', strict_visual_temporal=False, supported_sim_bias=False):
     import rclpy
 
     if not math.isfinite(playback_rate) or not .5<=playback_rate<=2.:
@@ -69,12 +122,7 @@ def replay(source,out,binary,digest,domain,trace_flags,terminated_diagnostic=Fal
     if sha256(binary.read_bytes()).hexdigest()!=digest:
         raise ValueError('expected exact timing candidate hash')
     captured = json.loads((source/'summary.json').read_text())
-    if (captured.get('case')!='B0' or captured.get('feedback_source')!='svin2'
-            or captured.get('covariance_algorithm')!='full_target_qr'
-            or (terminated_diagnostic and (captured.get('completed') or not captured.get('capture_complete')
-                or not source.name.startswith('B0_svin2_cross_pipe_survey_') or not source.name.endswith('_failed')))
-            or (not terminated_diagnostic and not captured.get('completed'))):
-        raise ValueError('requires B0 original full-QR source with the declared acquisition status')
+    validate_acquisition(source, captured, case, terminated_diagnostic)
     old = next(r for r in (source/'run.log').read_text().splitlines() if r.startswith('START svin2 '))
     cmd = ast.literal_eval(old.removeprefix('START svin2 '))
     # Affinity identifiers in captures are host-local, not part of the binary
@@ -86,11 +134,17 @@ def replay(source,out,binary,digest,domain,trace_flags,terminated_diagnostic=Fal
     diagnostic = diagnostic_environment(trace_flags,experiment_flags)
     if record_prediction:
         diagnostic['STAGE2_IMU_PREDICTION_SHADOW']='1'
+    original_cfg = source/'config_snapshot'/'svin2-application.yaml'
+    changed_cfg = (supported_sim_bias_config(source,captured,case,original_cfg.read_text())
+                   if supported_sim_bias else None)
     out.mkdir()
     snapshot = out/'config_snapshot'
     snapshot.mkdir()
     cfg = snapshot/'svin2-application.yaml'
-    shutil.copy2(source/'config_snapshot'/'svin2-application.yaml',cfg)
+    if changed_cfg is None:
+        shutil.copy2(original_cfg,cfg)
+    else:
+        cfg.write_text(changed_cfg)
     shutil.copy2(source/'config_snapshot'/'fastdds.xml',snapshot/'fastdds.xml')
     cmd = [str(binary),*(f'config_filename:={cfg}' if a.startswith('config_filename:=') else a for a in cmd[1:])]
     player = ['ros2','bag','play',str(source/'raw'),'--delay','1','--rate',str(playback_rate),
@@ -105,11 +159,16 @@ def replay(source,out,binary,digest,domain,trace_flags,terminated_diagnostic=Fal
     env.pop('ROS_DISCOVERY_SERVER',None)
     env.update(ENV,ROS_DOMAIN_ID=str(domain),FASTRTPS_DEFAULT_PROFILES_FILE=str(snapshot/'fastdds.xml'))
     env.update(diagnostic,LD_LIBRARY_PATH=':'.join([*map(str,libs),env.get('LD_LIBRARY_PATH','')]))
+    native_only = {STRICT_VISUAL_TEMPORAL:'1'} if strict_visual_temporal else {}
     expected = dict(source=str(source),original_sha256=captured['svin2_sha256'],candidate_sha256=digest,
                     native=cmd,player=player,env={**ENV,**diagnostic},domain=domain,record_state=record_state,
                     config_sha256=sha256(cfg.read_bytes()).hexdigest(),experiment_flags=list(experiment_flags),
                     truth_or_actuation_replayed=False,terminated_diagnostic=terminated_diagnostic,
                     prediction_recorder=recorder)
+    if case!='B0' or native_only:
+        expected.update(case=case,native_only_env=native_only)
+    if supported_sim_bias:
+        expected.update(supported_sim_bias=True, original_config_sha256=sha256(original_cfg.read_bytes()).hexdigest())
     (out/'command.json').write_text(json.dumps(expected,indent=2)+'\n')
     initial = subprocess.run(['ros2','node','list','--no-daemon','--spin-time','1'],
                              capture_output=True,text=True,env=env,check=True,timeout=7)
@@ -131,7 +190,8 @@ def replay(source,out,binary,digest,domain,trace_flags,terminated_diagnostic=Fal
     peak = None
     with (out/'native.log').open('x') as nl, (out/'player.log').open('x') as pl:
         try:
-            estimator = subprocess.Popen(cmd,env=env,stdout=nl,stderr=subprocess.STDOUT,start_new_session=True)
+            estimator = subprocess.Popen(cmd,env={**env,**native_only},stdout=nl,
+                                         stderr=subprocess.STDOUT,start_new_session=True)
             def check():
                 if estimator.poll() is not None or any(observer.count_publishers(t) for t in FORBIDDEN):
                     raise RuntimeError('unexpected exit or forbidden publisher')
@@ -195,6 +255,7 @@ if __name__=='__main__':
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('source',type=Path)
     p.add_argument('out',type=Path)
+    p.add_argument('--case',choices=('B0','T5'),default='B0')
     p.add_argument('--binary',type=Path,required=True)
     p.add_argument('--sha256',required=True)
     p.add_argument('--trace-flag',action='append',required=True)
@@ -203,7 +264,11 @@ if __name__=='__main__':
     p.add_argument('--playback-rate',type=float,default=1.,help='scale recorder wall time, not ROS source stamps')
     p.add_argument('--experiment-flag',action='append',default=[],help='isolated marginal experiment switch')
     p.add_argument('--terminated-diagnostic',action='store_true',
-                   help='use a sealed aborted cross-pipe source for diagnosis only')
+                   help='use a sealed aborted B0 cross-pipe or T5 hold source for diagnosis only')
+    p.add_argument('--strict-visual-temporal',action='store_true',
+                   help='explicit A/B arm using the native fail-closed visual temporal gate')
+    p.add_argument('--supported-sim-bias',action='store_true',
+                   help='diagnosis only: use the existing supported-simulator initial IMU bias priors')
     p.add_argument('--domain',type=int,choices=(219,220,221),required=True)
     args = p.parse_args()
     out = args.out.resolve()
@@ -213,7 +278,9 @@ if __name__=='__main__':
     ok = False
     try:
         ok = replay(args.source.resolve(),out,args.binary.resolve(),args.sha256,args.domain,args.trace_flag,
-                    args.terminated_diagnostic,args.record_state,args.experiment_flag,args.record_prediction,args.playback_rate)
+                    args.terminated_diagnostic,args.record_state,args.experiment_flag,args.record_prediction,
+                    args.playback_rate,case=args.case,strict_visual_temporal=args.strict_visual_temporal,
+                    supported_sim_bias=args.supported_sim_bias)
     finally:
         if not ok and out.exists():
             out.rename(failed)

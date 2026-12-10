@@ -145,7 +145,113 @@ def test_t5_snapshot_preserves_joint_current_profile(tmp_path):
     assert (tmp_path/'stage1_current_profile.py').read_bytes()==(ROOT/'stage1/tools/current_profile.py').read_bytes()
 
 
+def test_rendered_t5_snapshot_preserves_optical_current_and_feedback_contract(tmp_path):
+    source = ROOT/'stage1/config/T5.yaml'
+    original = yaml.safe_load(source.read_text())
+    condition = tmp_path/'condition.yaml'
+    condition.write_text(yaml.safe_dump({**original,'camera_profile':'480p'}))
+    (tmp_path/'robot.scn').write_text(MODEL)
+    (tmp_path/'svin2-application.yaml').write_text('%YAML:1.0\n'+CAM+CAM+'resizeFactor: 1.0\n')
+    lane = dict(rendered_t5=True,camera_height=720,estimator_image_height=720)
+    snapshot_extra(tmp_path,'svin2',None,.60,None,lane,{},case='T5')
+    profile = json.loads((tmp_path/'hold_physics.json').read_text())
+    assert profile['rendered_t5'] is True
+    assert profile['variable_current'] == original['current']
+    assert 'carry_crossflow_return' not in profile
+    assert (tmp_path/'stage1_T5.yaml').read_bytes()==source.read_bytes()
+    assert yaml.safe_load(condition.read_text()) == {**original,'camera_profile':'720p'}
+    assert 'Truth recorded for offline evaluation only.' in (tmp_path/'station_hold_scope.txt').read_text()
+    assert 'image_dimension: [1280, 720]' in (tmp_path/'svin2-application.yaml').read_text()
+
+
+def test_rendered_t5_crossflow_flags_are_explicit_cli_options(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(sys,'argv',['hold','--sequence','1','--domain','215','--case','T5',
+        '--rendered-t5','--camera-height','720','--feedback-source','svin2',
+        '--carry-crossflow-integral','--carry-crossflow-return','--evidence-root',str(tmp_path/'missing')])
+    with pytest.raises(SystemExit) as error:
+        main()
+    assert error.value.code==2
+    assert '--evidence-root must be an existing directory' in capsys.readouterr().err
+
+
+@pytest.mark.parametrize('pinned',[False,True])
+def test_rendered_t5_forwards_only_explicit_native_pin_and_snapshots_scope(tmp_path, monkeypatch, pinned):
+    actual = {}
+    def capture(profile, **options):
+        actual.update(profile=profile,options=options)
+        return 7
+
+    monkeypatch.setitem(sys.modules,'run_comparison',SimpleNamespace(main=capture,spawn=lambda *_:None))
+    monkeypatch.setattr(sys,'argv',['hold','--sequence','4','--domain','215','--case','T5',
+        '--rendered-t5','--camera-height','720','--feedback-source','svin2',
+        '--evidence-root',str(tmp_path),*(['--bench-pinned-prefix'] if pinned else [])])
+    assert main()==7
+    assert actual['profile'].count('--bench-pinned-prefix')==int(pinned)
+    assert actual['options']['allow_rendered_t5'] and not actual['options']['headless_truth']
+
+    original = yaml.safe_load((ROOT/'stage1/config/T5.yaml').read_text())
+    (tmp_path/'condition.yaml').write_text(yaml.safe_dump({**original,'camera_profile':'480p'}))
+    (tmp_path/'robot.scn').write_text(MODEL)
+    (tmp_path/'svin2-application.yaml').write_text('%YAML:1.0\n'+CAM+CAM+'resizeFactor: 1.0\n')
+    actual['options']['snapshot_extra'](tmp_path)
+    assert json.loads((tmp_path/'render_lane.json').read_text())['bench_pinned_prefix'] is pinned
+    scope = (tmp_path/'station_hold_scope.txt').read_text()
+    assert ('native constraints must end before support release' in scope) is pinned
+
+
+@pytest.mark.parametrize('resume_token,expected', [((10,'epoch'), 'release'),
+    ((11,'epoch'),None),((10,'other'),None),(None,None)])
+def test_rendered_crossflow_release_can_only_cross_same_pending_joy_and_epoch(resume_token, expected):
+    pytest.importorskip('rclpy')
+    from hold_smoke_pilot import HoldSmoke
+    from station_hold import HoldCommand
+
+    state=SimpleNamespace(carry_crossflow_integral=True,rendered_t5=True,last_mode='manual',
+                          crossflow_release_token=None)
+    joy=SimpleNamespace(stamp_ns=10)
+    pose=SimpleNamespace(epoch='epoch')
+    waiting=HoldCommand('brake','awaiting_release_pose',reset_integrators=True)
+    assert HoldSmoke.crossflow_release_transfer(state,waiting,pose,joy)=='release_wait'
+    assert state.crossflow_release_token==(10,'epoch') and waiting.target is None
+    state.last_mode='brake'
+    state.crossflow_release_token=resume_token
+    locked=HoldCommand('brake','locked_on_release',reset_integrators=True)
+    assert HoldSmoke.crossflow_release_transfer(state,locked,pose,joy)==expected
+    assert state.crossflow_release_token is None
+    assert HoldSmoke.crossflow_release_transfer(state,locked,pose,joy) is None
+
+
+def test_crossflow_feedback_gap_cancels_pending_transfer_and_clears_all_integral_state():
+    pytest.importorskip('rclpy')
+    from hold_smoke_pilot import HoldSmoke
+
+    resets=[]
+    state=SimpleNamespace(crossflow_release_token=(10,'epoch'),z_integral=1.,
+                          velocity=SimpleNamespace(reset=lambda:resets.append('reset')))
+    HoldSmoke.cancel_crossflow_release(state)
+    assert state.crossflow_release_token is None and state.z_integral==0. and resets==['reset']
+
+
+@pytest.mark.parametrize('changes', [{'jerlov':0.1}, {'current':{'seed':1}}, {'case':'B0'}])
+def test_rendered_t5_rejects_mismatched_condition(tmp_path, changes):
+    condition = yaml.safe_load((ROOT/'stage1/config/T5.yaml').read_text())
+    if 'current' in changes:
+        changes = {'current': {**condition['current'], **changes['current']}}
+    (tmp_path/'condition.yaml').write_text(yaml.safe_dump({**condition,**changes,'camera_profile':'480p'}))
+    lane = dict(rendered_t5=True,camera_height=720,estimator_image_height=720)
+    with pytest.raises(ValueError,match='canonical optical and joint-current'):
+        snapshot_extra(tmp_path,'svin2',None,.60,None,lane,{},case='T5')
+
+
 @pytest.mark.parametrize('args,reason',[(('--case','T5'),'physics-only probe'),
+    (('--case','T5','--rendered-t5','--camera-height','720'),'SVIn2 feedback'),
+    (('--case','T5','--rendered-t5','--feedback-source','svin2'),'native 720p'),
+    (('--case','B0','--rendered-t5','--camera-height','720','--feedback-source','svin2'),'--case T5'),
+    (('--case','B0','--feedback-source','svin2','--carry-crossflow-integral'),'already-flowing'),
+    (('--case','B0','--feedback-source','svin2','--bench-pinned-prefix'),'opt-in rendered T5 SVIn2'),
+    (('--case','T5','--physics-only','--bench-pinned-prefix'),'opt-in rendered T5 SVIn2'),
+    (('--case','T5','--rendered-t5','--camera-height','720','--feedback-source','svin2',
+      '--carry-crossflow-return'),'requires the T5'),
     (('--case','B1','--physics-only','--current-after-hold','--carry-crossflow-integral'),'already-flowing'),
     (('--case','B0','--physics-only','--carry-crossflow-integral'),'already-flowing'),
     (('--case','B1','--physics-only','--carry-crossflow-integral','--carry-crossflow-return'),'requires the T5'),
@@ -171,6 +277,16 @@ def test_flow_score_requires_exact_ack_identity_strictly_before_joy_release(tmp_
     result = json.loads((tmp_path/'pre_release_flow_score.json').read_text())
     assert result['applied_matched_updates']==2
     assert result['applied_updates_before_joy_release']==1
+
+
+def test_rendered_flow_score_never_labels_estimate_as_truth(tmp_path):
+    (tmp_path/'pilot.jsonl').write_text(json.dumps({'event':'run_failed','reason':'test'})+'\n')
+    score = write_pre_release_flow_score(tmp_path,feedback_source='svin2')
+    assert score['feedback_source']=='svin2'
+    assert 'SVIn2 feedback only' in score['scope']
+    assert score['terminal_failure']=='test'
+
+
 def test_b1_disturbance_starts_at_zero_in_frozen_world(tmp_path):
     world = tmp_path/'world.scn'
     world.write_text('<world><current type="uniform"><velocity xyz="0.0 0.3 0.0"/>'

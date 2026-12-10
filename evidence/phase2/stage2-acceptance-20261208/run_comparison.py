@@ -121,9 +121,10 @@ def spawn(log,processes,label,argv,extra_env=None):
 
 
 def main(argv=None, *, output_dir=None, pilot_script=None, extra_topics=(), snapshot_extra=None,
-         full_qr_native=None, wall_timeout_s=None, headless_truth=False):
+         full_qr_native=None, wall_timeout_s=None, headless_truth=False, allow_rendered_t5=False):
     cli=argparse.ArgumentParser(description=__doc__)
-    cli.add_argument('case',choices=('B0','B1','T5') if headless_truth else ('B0','T2'))
+    cases=('B0','B1','T5') if headless_truth else ('B0','T2','T5') if allow_rendered_t5 else ('B0','T2')
+    cli.add_argument('case',choices=cases)
     cli.add_argument('feedback_source',choices=('truth','svin2'))
     cli.add_argument('sequence',type=int)
     cli.add_argument('--domain',type=int,required=True)
@@ -155,6 +156,8 @@ def main(argv=None, *, output_dir=None, pilot_script=None, extra_topics=(), snap
     cli.add_argument('--visual-ransac-budget-gate',action='store_true')
     args=cli.parse_args(argv)
     args.headless_truth=headless_truth
+    if args.case=='T5' and not headless_truth and args.feedback_source!='svin2':
+        cli.error('rendered T5 requires explicit SVIn2 feedback')
     if headless_truth and args.feedback_source!='truth':
         cli.error('the simulator without camera and sonar accepts only explicit truth feedback')
     args.msis_sector_bins=(0,35) if args.msis_sector=='right' else (-32,16)
