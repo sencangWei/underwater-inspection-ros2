@@ -14,6 +14,30 @@ from run_b0_hold_smoke import PHASE2, limit_physics_workers, scale_intrinsics
 from xml.etree import ElementTree as ET
 
 
+@pytest.mark.parametrize(('interval_ns','accepted'),[(120_000_004,True),(120_000_009,False),(130_000_000,False)])
+def test_release_bracket_preserves_raw_source_stamps_with_simulator_roundoff(interval_ns,accepted):
+    pytest.importorskip('rclpy')
+    from hold_smoke_pilot import HoldSmoke
+
+    edge=19_859_261_204_533_003
+    lo=edge-80_000_003
+    hi=lo+interval_ns
+    def odom(x):
+        return SimpleNamespace(pose=SimpleNamespace(pose=SimpleNamespace(
+            position=SimpleNamespace(x=x,y=0.),orientation=SimpleNamespace(x=0.,y=0.,z=0.,w=1.))))
+    status=dict(clock_map_id='same',feedback_source='svin2',truth_comparison=False,
+                horizontal_valid=True,time_status='valid')
+    pilot=SimpleNamespace(args=SimpleNamespace(feedback_source='svin2'),health={lo:status,hi:status},
+                          odom={lo:odom(0.),hi:odom(1.)},pressures={edge-70_000_000:2.5})
+    pilot.selected_status=lambda row: HoldSmoke.selected_status(pilot,row)
+    pose,age,stamps=HoldSmoke.alignment(pilot,edge,'same')
+    if accepted:
+        assert stamps==(lo,hi) and age==70_000_000 and pose.stamp_ns==edge
+        assert pose.ne_m[0]==pytest.approx((edge-lo)/interval_ns)
+    else:
+        assert (pose,age,stamps)==(None,None,None)
+
+
 def test_limits_preserve_raw_raster_clock_and_four_sensor_flags(tmp_path):
     cfg = tmp_path / 'svin2-application.yaml'
     text = scale_intrinsics((PHASE2/'sim-intended-imu-density.yaml').read_text(),720)

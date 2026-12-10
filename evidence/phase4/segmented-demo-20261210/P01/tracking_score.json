@@ -1,0 +1,21 @@
+{
+  "scope": "known surveyed P01 geometry, explicit truth control only; not live-map, SVIn2 or H3",
+  "feedback_source": "truth",
+  "plan_id": "f7c5e19b281177b6c74ae3e64e3c8ceba0747773e0e9fffc1d5f7b149397b15c",
+  "passed": true,
+  "goal_reached_event": true,
+  "actual_samples": 8122,
+  "max_actual_gap_ms": 10.000002,
+  "endpoint_error_m": 0.11730387842835321,
+  "actual_min_pipe_clearance_m": 0.23485923946270326,
+  "tracking_rmse_m": 0.14289903137563123,
+  "actual_pipe_crossing_depths_m": [
+    3.3800153314699304
+  ],
+  "actual_segments_certified": true,
+  "recorded_contact_events": {
+    "/inspection/contact/seafloor": 0,
+    "/inspection/contact/p01_pipe": 0
+  },
+  "actual_source": "sealed raw Stonefish world_ned odometry"
+}

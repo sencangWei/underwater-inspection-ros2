@@ -12,7 +12,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from run_b0_multiview_survey import (BAY_SECONDS, HERE, OFFSCREEN_MARKER, PHASE2, apply_demo_stereo,
                                      bay_live_query_jobs, bay_map_config, demo_command, has_runtime_marker,
                                      main, tracking_record_topics, verified_offscreen_core)
-from pipe_functional_bay import BAY_KNOTS, BAY_OBSERVED_START_KNOTS, BAY_OBSERVED_START_SECONDS
+from pipe_functional_bay import (BAY_ENTRY_COVERAGE_KNOTS, BAY_ENTRY_COVERAGE_SECONDS,
+                                 BAY_KNOTS, BAY_OBSERVED_START_KNOTS, BAY_OBSERVED_START_SECONDS)
+import pipe_survey_reference as pipe_reference
 from pipe_survey_reference import reference, within_corridor
 
 
@@ -24,6 +26,15 @@ def test_light_tracking_recording_only_removes_two_raw_image_payloads():
     topics=retained+['/bluerov2/stereo/left/image_color','/bluerov2/stereo/right/image_color']
     assert tracking_record_topics(topics,True)==retained
     assert tracking_record_topics(topics,False)==topics
+
+
+@pytest.mark.parametrize('option', ['--pipe-bay-light-recording', '--pipe-track-light-recording'])
+def test_light_recording_only_available_with_live_map(monkeypatch, capsys, option):
+    monkeypatch.setattr(sys, 'argv', ['run_b0_multiview_survey.py', option])
+    with pytest.raises(SystemExit) as error:
+        main()
+    assert error.value.code == 2
+    assert '--pipe-bay-light-recording requires --pipe-bay-live-map' in capsys.readouterr().err
 
 
 def test_stationary_map_refresh_needs_new_observations_not_new_stamps():
@@ -154,6 +165,56 @@ def test_optional_approach_adds_only_in_corridor_stations_and_shares_window(tmp_
         assert within_corridor(anchor, reference(anchor, elapsed, BAY_OBSERVED_START_KNOTS), upstream=True)
     jobs = bay_live_query_jobs(tmp_path, actual_start_max_age_ms=1500, task_seconds=BAY_OBSERVED_START_SECONDS)
     assert all(argv[argv.index('--task-seconds')+1] == str(BAY_OBSERVED_START_SECONDS) for argv in jobs.values())
+
+
+def test_entry_coverage_keeps_original_entrance_and_stays_upstream(tmp_path):
+    knots = BAY_ENTRY_COVERAGE_KNOTS
+    np.testing.assert_array_equal(knots[:len(BAY_KNOTS)], BAY_KNOTS)
+    np.testing.assert_array_equal(knots[-1, 1:], BAY_OBSERVED_START_KNOTS[-1, 1:])
+    assert np.all(np.diff(knots[:, 0])>0.) and np.max(knots[:, 1])<.93
+    assert BAY_ENTRY_COVERAGE_SECONDS>BAY_OBSERVED_START_SECONDS
+    anchor = np.array((-5., .05, 2.5, .27))
+    assert all(within_corridor(anchor, reference(anchor, elapsed, knots), upstream=True)
+               for elapsed in np.linspace(0., BAY_ENTRY_COVERAGE_SECONDS, 201))
+    jobs = bay_live_query_jobs(tmp_path, actual_start_max_age_ms=1500, task_seconds=BAY_ENTRY_COVERAGE_SECONDS)
+    assert all(argv[argv.index('--task-seconds')+1] == str(BAY_ENTRY_COVERAGE_SECONDS) for argv in jobs.values())
+
+
+def test_entry_coverage_requires_downlooking_guarded_approach(monkeypatch, capsys):
+    monkeypatch.setattr(sys, 'argv', ['run_b0_multiview_survey.py', '--cross-pipe',
+                        '--pipe-functional-bay', '--pipe-bay-entry-coverage'])
+    with pytest.raises(SystemExit) as error:
+        main()
+    assert error.value.code == 2
+    assert 'requires --pipe-bay-floor-look and --pipe-bay-approach-brake' in capsys.readouterr().err
+
+
+@pytest.mark.parametrize('coverage, knots', [('0', BAY_OBSERVED_START_KNOTS),
+                                             ('1', BAY_ENTRY_COVERAGE_KNOTS)])
+def test_entry_coverage_pilot_uses_same_guarded_corridor_and_handoff(monkeypatch, coverage, knots):
+    monkeypatch.setenv('STAGE3_CROSS_PIPE_SURVEY', '1')
+    monkeypatch.setenv('STAGE3_CROSS_PIPE_FUNCTIONAL_BAY', '1')
+    monkeypatch.setenv('STAGE3_CROSS_PIPE_OBSERVED_START', '1')
+    monkeypatch.setenv('STAGE3_CROSS_PIPE_APPROACH_BRAKE', '1')
+    monkeypatch.setenv('STAGE3_CROSS_PIPE_ENTRY_COVERAGE', coverage)
+    monkeypatch.setattr(pipe_reference.pilot, 'reference', pipe_reference.pilot.reference)
+    monkeypatch.setattr(pipe_reference.pilot, 'within_corridor', pipe_reference.pilot.within_corridor)
+    monkeypatch.setattr(pipe_reference.pilot, 'TASK_SECONDS', pipe_reference.pilot.TASK_SECONDS)
+    monkeypatch.setattr(pipe_reference.pilot.qualified_pilot, 'CONTACTS',
+                        pipe_reference.pilot.qualified_pilot.CONTACTS)
+    anchor = np.array((-5., .05, 2.5, .27))
+
+    def check_reference(*, setup_position):
+        assert callable(setup_position)
+        assert pipe_reference.pilot.TASK_SECONDS == knots[-1, 0]
+        for t in (58., 72., knots[-1, 0]):
+            current = pipe_reference.pilot.reference(anchor, t)
+            np.testing.assert_array_equal(current, reference(anchor, t, knots))
+            assert pipe_reference.pilot.within_corridor(anchor, current)
+        return 0
+
+    monkeypatch.setattr(pipe_reference.pilot, 'main', check_reference)
+    assert pipe_reference.main() == 0
 
 
 def test_affinity_covers_mapping_jobs_and_exact_pair_only_reaches_router():

@@ -1,0 +1,91 @@
+{
+  "handoff_s": 93.0,
+  "terminal": {
+    "event": "run_failed",
+    "source_ns": 19859422099741001,
+    "feedback_source": "svin2",
+    "reason": "live_bay_tracking_timeout"
+  },
+  "fixed": [
+    {
+      "map_task_s": 85.690000003,
+      "result": "STOP",
+      "start_certified": true,
+      "goal_certified": false,
+      "certified_voxels": 2642
+    },
+    {
+      "map_task_s": 87.190000003,
+      "result": "STOP",
+      "start_certified": true,
+      "goal_certified": false,
+      "certified_voxels": 2644
+    },
+    {
+      "map_task_s": 89.190000003,
+      "result": "STOP",
+      "start_certified": true,
+      "goal_certified": false,
+      "certified_voxels": 2663
+    },
+    {
+      "map_task_s": 90.690000003,
+      "result": "STOP",
+      "start_certified": true,
+      "goal_certified": false,
+      "certified_voxels": 2639
+    },
+    {
+      "map_task_s": 92.789999999,
+      "result": "STOP",
+      "start_certified": true,
+      "goal_certified": false,
+      "certified_voxels": 2630
+    }
+  ],
+  "estimated": [
+    {
+      "map_task_s": 85.690000003,
+      "result": "STOP",
+      "start_certified": false,
+      "goal_certified": false,
+      "certified_voxels": 2642
+    },
+    {
+      "map_task_s": 87.190000003,
+      "result": "STOP",
+      "start_certified": false,
+      "goal_certified": false,
+      "certified_voxels": 2644
+    },
+    {
+      "map_task_s": 89.190000003,
+      "result": "STOP",
+      "start_certified": true,
+      "goal_certified": false,
+      "certified_voxels": 2663
+    },
+    {
+      "map_task_s": 90.690000003,
+      "result": "STOP",
+      "start_certified": true,
+      "goal_certified": false,
+      "certified_voxels": 2639
+    }
+  ],
+  "tracking_jobs": [
+    {
+      "map_task_s": 92.789999999,
+      "path_points": 0
+    },
+    {
+      "map_task_s": 96.889999999,
+      "path_points": 0
+    },
+    {
+      "map_task_s": 104.690000003,
+      "path_points": 0
+    }
+  ],
+  "lease_trace_events": 0
+}

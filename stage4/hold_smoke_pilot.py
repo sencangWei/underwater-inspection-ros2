@@ -35,6 +35,10 @@ RELEASE_SETTLE_LIMIT_NS=4_000_000_000
 RELEASE_SETTLE_NS=600_000_000
 # B0 native SVIn2 has nominal 100 ms keyframes with 90–110 ms observed spacing.
 MAX_RELEASE_BRACKET_NS = {'truth': 60_000_000, 'svin2': 120_000_000}
+# #119's two valid simulator stamps bracketed release by 120,000,004 ns.
+# Allow the nanosecond representation error (one 4 ns ULP at each end)
+# separately from the physical interval. Keep the 120 ms budget and raw stamps.
+SVIN2_SIM_STAMP_ROUNDOFF_NS = 8
 
 
 def world_xy(yaw, xy):
@@ -284,8 +288,10 @@ class HoldSmoke(base.Pilot):
         lo=max((s for s in ticks if s<=t),default=None)
         hi=min((s for s in ticks if s>=t),default=None)
         z=max((s for s in self.pressures if s<=t),default=None)
+        source=self.args.feedback_source
+        roundoff=SVIN2_SIM_STAMP_ROUNDOFF_NS if source=='svin2' else 0
         if (lo is None or hi is None or z is None
-                or hi-lo>MAX_RELEASE_BRACKET_NS[self.args.feedback_source] or t-z>150_000_000):
+                or hi-lo>MAX_RELEASE_BRACKET_NS[source]+roundoff or t-z>150_000_000):
             return None,None,None
         a,b=[self.odom[s].pose.pose for s in (lo,hi)]
         off=0. if hi==lo else (t-lo)/(hi-lo)

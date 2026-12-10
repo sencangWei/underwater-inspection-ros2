@@ -31,6 +31,20 @@ BAY_OBSERVED_START_KNOTS = np.vstack((BAY_KNOTS, (
 )))
 BAY_OBSERVED_START_SECONDS = float(BAY_OBSERVED_START_KNOTS[-1, 0])
 
+# Keep the original entrance target so the existing brake and handoff still
+# apply. Before reaching it, raytrace from two displaced upstream looks
+# aimed into the entrance/first descent. No waypoint crosses the pipe.
+BAY_ENTRY_COVERAGE_KNOTS = np.vstack((BAY_KNOTS, (
+    (58., .03, -.40, .55, .39),
+    (62., .03, -.40, .55, .39),
+    (72., .28, .18, .76, -.32),
+    (76., .28, .18, .76, -.32),
+    (84., .62, -.13, .82, .13),
+    (90., *BAY_OBSERVED_START_KNOTS[-1, 1:]),
+    (93., *BAY_OBSERVED_START_KNOTS[-1, 1:]),
+)))
+BAY_ENTRY_COVERAGE_SECONDS = float(BAY_ENTRY_COVERAGE_KNOTS[-1, 0])
+
 
 def write_texture(path):
     """A seeded, nonperiodic physical texture with detail at several stereo scales."""

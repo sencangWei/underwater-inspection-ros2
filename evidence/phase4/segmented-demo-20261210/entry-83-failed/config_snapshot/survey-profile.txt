@@ -1,0 +1,11 @@
+feedback=svin2
+seconds=93.0
+wall_timeout_s=265.0
+route=cross-pipe: isolated textured functional bay, no known-map input, down-looking calibrated stereo, then a scripted approach to the expected observed entrance; query stays read-only, with isolated forward-speed shaping, with two additional upstream stereo views of the entrance and first descent, experimental exact-map tracking after the survey, budget=30s source time
+flags=--square-root --backward-rank --imu-noise-vectors --sim-imu-density --resume-bench-task
+camera_profile=720p-native
+demo_estimator_budget=1
+offscreen_runtime_marker=STAGE4_OFFSCREEN_LOADING_THREAD=disabled
+demo_wall_pace=0.60
+realtime_performance=false
+demo_query_passive_tail_s=4

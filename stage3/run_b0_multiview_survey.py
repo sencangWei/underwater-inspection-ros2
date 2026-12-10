@@ -12,7 +12,7 @@ from types import ModuleType
 
 from contour_survey_reference import CONTACTS, PHASE2, ROOT
 from contour_multiview_reference import TASK_SECONDS
-from pipe_functional_bay import BAY_CONTACT, BAY_OBSERVED_START_SECONDS, BAY_SECONDS, install_bay
+from pipe_functional_bay import BAY_CONTACT, BAY_ENTRY_COVERAGE_SECONDS, BAY_OBSERVED_START_SECONDS, BAY_SECONDS, install_bay
 from run_b0_contour_survey import PROFILE, SOURCE
 from side_pillar_survey_reference import TASK_SECONDS as SIDE_PILLAR_SECONDS
 from pipe_survey_reference import (
@@ -152,12 +152,14 @@ def main():
                     help='after the original survey, approach the mapped corridor before the read-only handoff')
     ap.add_argument('--pipe-bay-approach-brake', action='store_true',
                     help='isolate forward-speed shaping during the observed-start approach')
+    ap.add_argument('--pipe-bay-entry-coverage', action='store_true',
+                    help='add two displaced upstream looks at the entrance and shallow descent before handoff')
     ap.add_argument('--pipe-bay-track', action='store_true',
                     help='experimental, paced simulation only: hand fresh native-map setpoints to the survey pilot')
     ap.add_argument('--pipe-bay-track-seconds',type=int,
                     help='tracking-only source-time budget, 5 to 30 s (default 30)')
-    ap.add_argument('--pipe-track-light-recording',action='store_true',
-                    help='omit only raw stereo image payloads from the tracker proof bag, not from live acquisition')
+    ap.add_argument('--pipe-track-light-recording','--pipe-bay-light-recording',action='store_true',
+                    help='omit only raw stereo image payloads from the live bay bag, not from live acquisition')
     ap.add_argument('--pipe-bay-refresh-stationary-map',action='store_true',
                     help='try fresh RTAB-Map observations while stopped, still at 2 Hz')
     ap.add_argument('--pipe-camera-height', type=int, choices=(720,),
@@ -202,6 +204,8 @@ def main():
         ap.error('--pipe-bay-observed-start requires the actual-start read-only probe')
     if args.pipe_bay_approach_brake and not args.pipe_bay_observed_start:
         ap.error('--pipe-bay-approach-brake requires --pipe-bay-observed-start')
+    if args.pipe_bay_entry_coverage and not (args.pipe_bay_floor_look and args.pipe_bay_approach_brake):
+        ap.error('--pipe-bay-entry-coverage requires --pipe-bay-floor-look and --pipe-bay-approach-brake')
     if (args.pipe_camera_height or args.pipe_demo_estimator_budget or args.pipe_offscreen_core_build) and not args.pipe_bay_live_map:
         ap.error('720p, demo budget and offscreen options require --pipe-bay-live-map')
     if args.pipe_demo_estimator_budget and args.pipe_camera_height != 720:
@@ -213,8 +217,8 @@ def main():
         ap.error('tracking requires the paced guarded approach and a map age of at most 1500 ms')
     if args.pipe_bay_track_seconds is not None and (not args.pipe_bay_track or not 5<=args.pipe_bay_track_seconds<=30):
         ap.error('--pipe-bay-track-seconds requires tracking and a duration of 5 to 30 source seconds')
-    if args.pipe_track_light_recording and not args.pipe_bay_track:
-        ap.error('--pipe-track-light-recording requires the tracker proof lane')
+    if args.pipe_track_light_recording and not args.pipe_bay_live_map:
+        ap.error('--pipe-bay-light-recording requires --pipe-bay-live-map')
     if args.pipe_bay_refresh_stationary_map and not args.pipe_bay_track:
         ap.error('--pipe-bay-refresh-stationary-map requires the tracker proof lane')
     tracking_s=args.pipe_bay_track_seconds or 30
@@ -270,6 +274,10 @@ def main():
         route += ', then a scripted approach to the expected observed entrance; query stays read-only'
     if args.pipe_bay_approach_brake:
         route += ', with isolated forward-speed shaping'
+    if args.pipe_bay_entry_coverage:
+        task_s = BAY_ENTRY_COVERAGE_SECONDS
+        timeout_s += (task_s-BAY_OBSERVED_START_SECONDS)/(DEMO_PACE if args.pipe_demo_paced_build else 1.)
+        route += ', with two additional upstream stereo views of the entrance and first descent'
     if args.pipe_bay_track:
         route += f', experimental exact-map tracking after the survey, budget={tracking_s}s source time'
         # Count the survey once. The extra margin is for startup and recorder
@@ -412,7 +420,9 @@ def main():
                 shutil.copy2(STAGE4 / filename, conf / filename)
         if args.pipe_track_light_recording:
             (conf/'tracking_recording_scope.json').write_text(json.dumps(dict(
-                scope='functional tracking proof only; not sensor replay or throughput proof',
+                scope=('functional tracking proof only; not sensor replay or throughput proof'
+                       if args.pipe_bay_track else
+                       'read-only live mapping proof only; not sensor replay or throughput proof'),
                 omitted_ros_topics=RAW_STEREO_IMAGES,
                 live_camera_acquisition_changed=False,
                 recorded_topics=runner.TOPICS),indent=2)+'\n')
@@ -465,7 +475,7 @@ def main():
         runner.TOPICS.extend((*DERIVED,OCTOMAP_3D_TOPIC))
     if args.pipe_bay_track:
         runner.TOPICS.append('/stage4/live_bay/guidance')
-        runner.TOPICS=tracking_record_topics(runner.TOPICS,args.pipe_track_light_recording)
+    runner.TOPICS=tracking_record_topics(runner.TOPICS,args.pipe_track_light_recording)
     os.environ.update(STAGE3_CONTOUR_SURVEY='1', STAGE3_MULTIVIEW_SURVEY='1')
     if args.side_pillars:
         os.environ['STAGE3_SIDE_PILLAR_SURVEY']='1'
@@ -480,6 +490,7 @@ def main():
         os.environ['STAGE3_CROSS_PIPE_FUNCTIONAL_BAY']='1' if args.pipe_functional_bay else '0'
         os.environ['STAGE3_CROSS_PIPE_OBSERVED_START']='1' if args.pipe_bay_observed_start else '0'
         os.environ['STAGE3_CROSS_PIPE_APPROACH_BRAKE']='1' if args.pipe_bay_approach_brake else '0'
+        os.environ['STAGE3_CROSS_PIPE_ENTRY_COVERAGE']='1' if args.pipe_bay_entry_coverage else '0'
         os.environ['STAGE3_CROSS_PIPE_TRACKING_MAP_MS']=str(args.pipe_bay_live_actual_start_max_age_ms) if args.pipe_bay_track else '0'
         os.environ['STAGE3_CROSS_PIPE_TRACKING_SECONDS']=str(tracking_s) if args.pipe_bay_track else '0'
     sys.argv = [str(SOURCE), 'B0', 'svin2', str(args.sequence), '--domain', str(args.domain), *PROFILE]

@@ -1,0 +1,31 @@
+{
+  "case": "T5",
+  "fixture_east_limit_m": 1.0,
+  "fixture_spawn_world_ne_m": [
+    -5.15,
+    0.0
+  ],
+  "joy_source": "scripted",
+  "nominal_surge_mps": 0.3,
+  "formal_br_h": false,
+  "carry_crossflow_integral": true,
+  "carry_crossflow_return": true,
+  "variable_current": {
+    "ned_mps": [
+      0.0,
+      0.3,
+      0.0
+    ],
+    "profile": "varying_horizontal",
+    "variation": "both",
+    "seed": 20261207,
+    "speed_bounds_mps": [
+      0.15,
+      0.45
+    ],
+    "speed_knot_s": 5.5,
+    "bearing_half_span_deg": 110.0,
+    "bearing_knot_s": 7.5,
+    "update_hz": 10.0
+  }
+}

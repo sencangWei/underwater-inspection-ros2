@@ -1,0 +1,50 @@
+{
+  "passed": true,
+  "scope": "offline audit integrity and complete physical window only, not performance or formal BR/H acceptance",
+  "case": "B0",
+  "feedback_source": "svin2",
+  "truth_use": "offline only",
+  "source_isolation_passed": true,
+  "source_isolation": {
+    "passed": true,
+    "router_estimator_only_configuration": true,
+    "graph_checks": {
+      "truth_recorder_only": true,
+      "estimator_feeds_router": true,
+      "pilot_uses_routed_odometry": true,
+      "pilot_uses_routed_status": true
+    },
+    "truth_labeled_router_messages": 0,
+    "active_control_rows": 997,
+    "exact_native_pose_stamps": 201,
+    "epochs": 1,
+    "failures": {}
+  },
+  "task_and_run_completed": true,
+  "physical_truth": {
+    "available": true,
+    "joy_release_matches_lock": true,
+    "complete_hold_window": true,
+    "reference": "independent simulator position at the bag Joy release source stamp, world NED, no trajectory fit",
+    "actual_sample_frames": "world_ned position and body FRD velocity rotated into world",
+    "joy_release_source_ns": 19859472256822001,
+    "brake_source_ns": 19859472266822003,
+    "lock_latch_source_ns": 19859472416822001,
+    "return_source_ns": 19859475816822000,
+    "hold_source_ns": 19859477706822000,
+    "first_hold_end_source_ns": 19859487706822000,
+    "actual_xy_at_release_m": [
+      -4.3812779446347525,
+      8.778213188821975e-05
+    ],
+    "actual_horizontal_speed_at_release_mps": 0.31880934157567703,
+    "max_horizontal_overshoot_before_return_m": 0.2790858561728358,
+    "horizontal_error_at_first_return_m": 0.17632845493546356,
+    "actual_hold_duration_s": 10.010000002,
+    "max_hold_horizontal_error_m": 0.04361859114249887,
+    "final_hold_horizontal_error_m": 0.03193286814132464,
+    "final_10_s_horizontal_error_below_0p10_m": true,
+    "truth_source_samples": 3207,
+    "truth_max_gap_ns": 40000000
+  }
+}

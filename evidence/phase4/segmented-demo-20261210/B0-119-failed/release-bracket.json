@@ -1,0 +1,20 @@
+{
+  "run": "B0_svin2_hold_smoke_119_failed",
+  "feedback_source": "svin2",
+  "terminal": {
+    "event": "run_failed",
+    "source_ns": 19859261474533003,
+    "feedback_source": "svin2",
+    "reason": "release_pose_not_aligned_before_input_expiry",
+    "release_joy_stamp_ns": 19859261204533003,
+    "latest_pose_stamp_ns": 19859261344533000
+  },
+  "release_joy_source_ns": 19859261204533003,
+  "valid_pose_before_ns": 19859261124533000,
+  "valid_pose_after_ns": 19859261244533004,
+  "bracket_ns": 120000004,
+  "physical_bracket_limit_ns": 120000000,
+  "bracket_above_integer_limit_ns": 4,
+  "first_tick_with_post_release_pose_ns": 19859261354533002,
+  "correction_roundoff_ns": 8
+}

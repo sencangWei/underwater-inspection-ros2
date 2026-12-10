@@ -11,7 +11,7 @@ import numpy as np
 from scipy.spatial.transform import Rotation
 
 import contour_multiview_reference as pilot
-from pipe_functional_bay import BAY_CONTACT, BAY_KNOTS, BAY_OBSERVED_START_KNOTS
+from pipe_functional_bay import BAY_CONTACT, BAY_ENTRY_COVERAGE_KNOTS, BAY_KNOTS, BAY_OBSERVED_START_KNOTS
 
 
 PIPE_CENTER_NED = (-3.55, 0., 2.40)
@@ -174,12 +174,15 @@ def main():
     functional_bay = os.environ.get('STAGE3_CROSS_PIPE_FUNCTIONAL_BAY') == '1'
     observed_start = os.environ.get('STAGE3_CROSS_PIPE_OBSERVED_START') == '1'
     approach_brake = os.environ.get('STAGE3_CROSS_PIPE_APPROACH_BRAKE') == '1'
+    entry_coverage = os.environ.get('STAGE3_CROSS_PIPE_ENTRY_COVERAGE') == '1'
     tracking_map_ms = int(os.environ.get('STAGE3_CROSS_PIPE_TRACKING_MAP_MS') or '0')
     tracking_s = int(os.environ.get('STAGE3_CROSS_PIPE_TRACKING_SECONDS') or '0')
     if observed_start and not functional_bay:
         raise SystemExit('observed-start approach requires the functional bay')
     if approach_brake and not observed_start:
         raise SystemExit('approach brake requires the observed-start approach')
+    if entry_coverage and not approach_brake:
+        raise SystemExit('entry coverage requires the guarded observed-start approach')
     if (tracking_map_ms or tracking_s) and (not approach_brake or not 1<=tracking_map_ms<=1500
                                            or not 5<=tracking_s<=30):
         raise SystemExit('tracking requires the guarded approach and a bounded map age')
@@ -187,7 +190,8 @@ def main():
         pilot.qualified_pilot.CONTACTS += (BAY_CONTACT,)
     if sum((early,revisit,oblique,timing,stations,floor_look,functional_bay))>1:
         raise SystemExit('choose a single cross-pipe route')
-    knots = (BAY_OBSERVED_START_KNOTS if observed_start else BAY_KNOTS if functional_bay else
+    knots = (BAY_ENTRY_COVERAGE_KNOTS if entry_coverage else
+             BAY_OBSERVED_START_KNOTS if observed_start else BAY_KNOTS if functional_bay else
              FLOOR_KNOTS if floor_look else STATION_KNOTS if stations else
              OBLIQUE_KNOTS if oblique else REVISIT_KNOTS if revisit else
              EARLY_KNOTS if early or timing else KNOTS)

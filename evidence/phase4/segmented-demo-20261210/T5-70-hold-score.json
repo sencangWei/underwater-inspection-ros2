@@ -1,0 +1,49 @@
+{
+  "case": "T5",
+  "feedback_source": "truth",
+  "metric_frame": "controller feedback, not independent physical evaluation",
+  "scope": "scripted simulated joystick functional smoke only, not manual BR/H acceptance",
+  "passed": true,
+  "checks": {
+    "single_aligned_release_and_reset": true,
+    "task_and_run_finished": true,
+    "ordered_brake_return_hold": true,
+    "lock_preserved_through_transition": true,
+    "continuous_hold_at_least_10_s": true,
+    "final_10_s_horizontal_error_below_0p10_m": true
+  },
+  "control_samples": 944,
+  "release_events": 1,
+  "lock_ne_m": [
+    0.5611612259109635,
+    0.23348610381675838
+  ],
+  "lock_source_ns": 21910097232000,
+  "first_brake_source_ns": 21910117232000,
+  "lock_latch_source_ns": 21910117232000,
+  "first_return_source_ns": 21911727232000,
+  "first_hold_source_ns": 21914477232000,
+  "latch_record_offset_s": 0.02,
+  "feedback_horizontal_speed_at_latch_mps": 0.21325133851492337,
+  "release_wrench_command_frd": [
+    -29.775109709813805,
+    -21.199608769628192,
+    8.064336821210441,
+    -0.04105127410580896
+  ],
+  "horizontal_speed_at_first_return_mps": 0.014427482689601255,
+  "brake_to_first_return_s": 1.61,
+  "overshoot_at_first_return_m": 0.13264116955616628,
+  "release_to_hold_s": 4.38,
+  "continuous_hold_s": 10.01,
+  "hold_window_s": 10,
+  "maximum_allowed_sample_gap_s": 0.25,
+  "max_hold_horizontal_error_m": 0.06498184091477127,
+  "final_hold_horizontal_error_m": 0.04461114131410585,
+  "final_hold_ne_m": [
+    0.5448600190767658,
+    0.27501229537215904
+  ],
+  "horizontal_error_window_definition": "through first 10 hold seconds (interpolated endpoint) or available partial interval",
+  "requested_sim_seconds_per_wall_second": 1.0
+}
