@@ -32,6 +32,13 @@ def brake_force_with_near_zero_guard(body_velocity, requested, gain, limit, low,
     return tuple(forces)
 
 
+def reset_velocity_integrators(controller, *, carry_sway=False):
+    """Clear stored forward thrust. Preserve an unchanged zero-sway loop only when requested."""
+    sway = controller.integral[1] if carry_sway else 0.
+    controller.reset()
+    controller.integral[1] = sway
+
+
 @dataclass(frozen=True)
 class StationHoldConfig:
     # Containment/design defaults for simulation bringup, not tuned hardware gains.

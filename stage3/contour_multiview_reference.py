@@ -46,7 +46,7 @@ def within_corridor(anchor, pose):
             (fwd >= 2.79 or right >= -1.42) and (fwd <= 2.98 or right <= -1.16))
 
 
-def main():
+def main(*, setup_position=None):
     if os.environ.get('STAGE3_MULTIVIEW_SURVEY') != '1':
         raise SystemExit('use the isolated stage-three multiview runner')
     sys.path.insert(0, str(qualified_pilot.PHASE2))
@@ -70,7 +70,7 @@ def main():
     qualified_pilot.reference = reference
     qualified_pilot.within_corridor = within_corridor
     qualified_pilot.TASK_SECONDS = TASK_SECONDS
-    return qualified_pilot.main()
+    return qualified_pilot.main(setup_position=setup_position)
 
 
 if __name__ == '__main__':

@@ -1,0 +1,81 @@
+{
+  "run": "B0_svin2_cross_pipe_survey_95",
+  "native_map_unique_stamp_and_hash": 82,
+  "logs": {
+    "live_3d_actual_start.jsonl": {
+      "counts": {
+        "STOP": 3,
+        "planned": 1
+      },
+      "planned": [
+        {
+          "task_s": 69.16,
+          "map_stamp_ns": 19856288037843000,
+          "pose_stamp_ns": 19856288137843000,
+          "start_ned_m": [
+            0.621633780313233,
+            -0.13696685035561773,
+            3.146392368231739
+          ],
+          "length_m": 2.2914709519664003,
+          "fixed_depth_result": "not_comparable_native_layer"
+        }
+      ]
+    },
+    "live_3d_queries.jsonl": {
+      "counts": {
+        "planned": 4
+      },
+      "planned": [
+        {
+          "task_s": 60.260000001,
+          "map_stamp_ns": 19856279037843000,
+          "pose_stamp_ns": null,
+          "start_ned_m": [
+            0.8500000000000005,
+            -0.15000000000000005,
+            3.250000000000001
+          ],
+          "length_m": 2.1291954639617354,
+          "fixed_depth_result": "STOP"
+        },
+        {
+          "task_s": 63.059999998,
+          "map_stamp_ns": 19856281037843000,
+          "pose_stamp_ns": null,
+          "start_ned_m": [
+            0.8500000000000005,
+            -0.15000000000000005,
+            3.250000000000001
+          ],
+          "length_m": 2.1291954639617354,
+          "fixed_depth_result": "STOP"
+        },
+        {
+          "task_s": 66.059999998,
+          "map_stamp_ns": 19856284037843000,
+          "pose_stamp_ns": null,
+          "start_ned_m": [
+            0.8500000000000005,
+            -0.15000000000000005,
+            3.250000000000001
+          ],
+          "length_m": 2.1291954639617354,
+          "fixed_depth_result": "STOP"
+        },
+        {
+          "task_s": 69.16,
+          "map_stamp_ns": 19856288037843000,
+          "pose_stamp_ns": null,
+          "start_ned_m": [
+            0.8500000000000005,
+            -0.15000000000000005,
+            3.250000000000001
+          ],
+          "length_m": 2.1291954639617354,
+          "fixed_depth_result": "STOP"
+        }
+      ]
+    }
+  }
+}

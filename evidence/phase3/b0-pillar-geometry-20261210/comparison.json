@@ -1,0 +1,530 @@
+{
+  "targeted": {
+    "source": "B0_svin2_side_pillar_survey_01",
+    "raw_bag_sha256": "963c89ed51991a0e3a72589839cf05c7bc779c3d3bb95949abb9a95afc8f57b9",
+    "pose_tick": 119981765541000,
+    "selected_views": 237,
+    "potential_visibility_stereo_pairs": 718,
+    "original_accepted_depth_pixels": 3310402,
+    "directional_accepted_depth_pixels": 2356654,
+    "variants": {
+      "baseline": {
+        "path": "evidence/phase3/B0_ray_parallax_targeted_02/reconstruction/stereo_surface_ray_parallax.npz",
+        "sha256": "2eccc6267d8c11a6c815d3b98e6872973fba62db8f4600b7f1b06f1e63488779",
+        "total_points": 15303,
+        "reference_empty_counts": {
+          "between_pillars": 486,
+          "above_pillars": 243
+        },
+        "pillars": {
+          "pillar_main": {
+            "diameter_m": 1.5,
+            "roi_points": 2157,
+            "support_points": 1647,
+            "off_band_points": 510,
+            "support_fraction": 0.7635605006954103,
+            "shell_bias_m": 0.007866946417742438,
+            "shell_error_p95_m": 0.633099892757664,
+            "all_shell_patches": 792,
+            "potentially_visible_patches": 283,
+            "supported_visible_patches": 136,
+            "coverage_fraction": 0.48056537102473496,
+            "signed_radial_p05_p95_m": [
+              -0.022623157965345173,
+              0.633099892757664
+            ],
+            "outward_off_band_points": 507,
+            "inward_off_band_points": 3,
+            "lower_band_points": 0,
+            "lower_off_band_points": 0,
+            "lower_off_band_within_0_15_m_of_seabed": 0
+          },
+          "pillar_side": {
+            "diameter_m": 1.1,
+            "roi_points": 5363,
+            "support_points": 4037,
+            "off_band_points": 1326,
+            "support_fraction": 0.7527503263099011,
+            "shell_bias_m": 0.049223478656258646,
+            "shell_error_p95_m": 0.6015279405740782,
+            "all_shell_patches": 792,
+            "potentially_visible_patches": 374,
+            "supported_visible_patches": 242,
+            "coverage_fraction": 0.6470588235294118,
+            "signed_radial_p05_p95_m": [
+              -0.03249933921834715,
+              0.6015279405740782
+            ],
+            "outward_off_band_points": 1315,
+            "inward_off_band_points": 11,
+            "lower_band_points": 692,
+            "lower_off_band_points": 696,
+            "lower_off_band_within_0_15_m_of_seabed": 2
+          }
+        }
+      },
+      "directional": {
+        "path": "evidence/phase3/b0-pillar-geometry-20261210/recon-targeted/stereo_surface_ray_parallax.npz",
+        "sha256": "4a2619b9515b3f60c7c89fd2646ada67f5dfae746825e2d59b4b03cd2947d7f0",
+        "total_points": 11927,
+        "reference_empty_counts": {
+          "between_pillars": 195,
+          "above_pillars": 43
+        },
+        "pillars": {
+          "pillar_main": {
+            "diameter_m": 1.5,
+            "roi_points": 1665,
+            "support_points": 1573,
+            "off_band_points": 92,
+            "support_fraction": 0.9447447447447448,
+            "shell_bias_m": 0.0028823285384927955,
+            "shell_error_p95_m": 0.23004823300436153,
+            "all_shell_patches": 792,
+            "potentially_visible_patches": 283,
+            "supported_visible_patches": 118,
+            "coverage_fraction": 0.4169611307420495,
+            "signed_radial_p05_p95_m": [
+              -0.023363253342303845,
+              0.23004823300436153
+            ],
+            "outward_off_band_points": 92,
+            "inward_off_band_points": 0,
+            "lower_band_points": 0,
+            "lower_off_band_points": 0,
+            "lower_off_band_within_0_15_m_of_seabed": 0
+          },
+          "pillar_side": {
+            "diameter_m": 1.1,
+            "roi_points": 4750,
+            "support_points": 3854,
+            "off_band_points": 896,
+            "support_fraction": 0.8113684210526316,
+            "shell_bias_m": 0.044826352984235596,
+            "shell_error_p95_m": 0.5658065008126651,
+            "all_shell_patches": 792,
+            "potentially_visible_patches": 374,
+            "supported_visible_patches": 231,
+            "coverage_fraction": 0.6176470588235294,
+            "signed_radial_p05_p95_m": [
+              -0.03263107832244477,
+              0.5658065008126651
+            ],
+            "outward_off_band_points": 896,
+            "inward_off_band_points": 0,
+            "lower_band_points": 643,
+            "lower_off_band_points": 644,
+            "lower_off_band_within_0_15_m_of_seabed": 1
+          }
+        }
+      },
+      "prior_radius": {
+        "path": "evidence/phase3/B0_surface_display_targeted_01/protected_surface.npz",
+        "sha256": "f7a1ebca3ee1d1274aeba6f195b1733cca7acbfe688007b9499fbedf86257ddd",
+        "total_points": 12612,
+        "reference_empty_counts": {
+          "between_pillars": 82,
+          "above_pillars": 41
+        },
+        "pillars": {
+          "pillar_main": {
+            "diameter_m": 1.5,
+            "roi_points": 1665,
+            "support_points": 1623,
+            "off_band_points": 42,
+            "support_fraction": 0.9747747747747748,
+            "shell_bias_m": 0.0025923104382973294,
+            "shell_error_p95_m": 0.03919961178109258,
+            "all_shell_patches": 792,
+            "potentially_visible_patches": 283,
+            "supported_visible_patches": 122,
+            "coverage_fraction": 0.43109540636042404,
+            "signed_radial_p05_p95_m": [
+              -0.02344161906348712,
+              0.03868803621676335
+            ],
+            "outward_off_band_points": 42,
+            "inward_off_band_points": 0,
+            "lower_band_points": 0,
+            "lower_off_band_points": 0,
+            "lower_off_band_within_0_15_m_of_seabed": 0
+          },
+          "pillar_side": {
+            "diameter_m": 1.1,
+            "roi_points": 4874,
+            "support_points": 3997,
+            "off_band_points": 877,
+            "support_fraction": 0.8200656544932294,
+            "shell_bias_m": 0.044682458313564044,
+            "shell_error_p95_m": 0.5398084592631445,
+            "all_shell_patches": 792,
+            "potentially_visible_patches": 374,
+            "supported_visible_patches": 228,
+            "coverage_fraction": 0.6096256684491979,
+            "signed_radial_p05_p95_m": [
+              -0.033321959523307264,
+              0.5398084592631445
+            ],
+            "outward_off_band_points": 876,
+            "inward_off_band_points": 1,
+            "lower_band_points": 680,
+            "lower_off_band_points": 670,
+            "lower_off_band_within_0_15_m_of_seabed": 1
+          }
+        }
+      }
+    }
+  },
+  "long": {
+    "source": "B0_svin2_multiview_survey_02",
+    "raw_bag_sha256": "fe0d3b4d20250538baeed143a05cf3da8082bd0163f0118cb2a4dce7e2d023b5",
+    "pose_tick": 91516035016000,
+    "selected_views": 213,
+    "potential_visibility_stereo_pairs": 704,
+    "original_accepted_depth_pixels": 2111444,
+    "directional_accepted_depth_pixels": 1447240,
+    "variants": {
+      "baseline": {
+        "path": "evidence/phase3/B0_ray_parallax_long_02/reconstruction/stereo_surface_ray_parallax.npz",
+        "sha256": "a788b7b635ead2b9631b9d24870f93ccbc627fc1be8ef6779ee967913c1c9c09",
+        "total_points": 5169,
+        "reference_empty_counts": {
+          "between_pillars": 0,
+          "above_pillars": 0
+        },
+        "pillars": {
+          "pillar_main": {
+            "diameter_m": 1.5,
+            "roi_points": 1401,
+            "support_points": 1124,
+            "off_band_points": 277,
+            "support_fraction": 0.8022840827980015,
+            "shell_bias_m": 0.013345064042954768,
+            "shell_error_p95_m": 0.6489879033723076,
+            "all_shell_patches": 792,
+            "potentially_visible_patches": 238,
+            "supported_visible_patches": 83,
+            "coverage_fraction": 0.3487394957983193,
+            "signed_radial_p05_p95_m": [
+              -0.020274518283595167,
+              0.6489879033723076
+            ],
+            "outward_off_band_points": 276,
+            "inward_off_band_points": 1,
+            "lower_band_points": 0,
+            "lower_off_band_points": 0,
+            "lower_off_band_within_0_15_m_of_seabed": 0
+          },
+          "pillar_side": {
+            "diameter_m": 1.1,
+            "roi_points": 347,
+            "support_points": 316,
+            "off_band_points": 31,
+            "support_fraction": 0.9106628242074928,
+            "shell_bias_m": 0.06092511737637807,
+            "shell_error_p95_m": 0.17688418682610169,
+            "all_shell_patches": 792,
+            "potentially_visible_patches": 352,
+            "supported_visible_patches": 53,
+            "coverage_fraction": 0.15056818181818182,
+            "signed_radial_p05_p95_m": [
+              -0.010289895317585174,
+              0.17688418682610169
+            ],
+            "outward_off_band_points": 31,
+            "inward_off_band_points": 0,
+            "lower_band_points": 86,
+            "lower_off_band_points": 19,
+            "lower_off_band_within_0_15_m_of_seabed": 0
+          }
+        }
+      },
+      "directional": {
+        "path": "evidence/phase3/b0-pillar-geometry-20261210/recon-long/stereo_surface_ray_parallax.npz",
+        "sha256": "61325dbb6a6833a34936403c7eff3a6e533881c5cee30108bf4d04cf1e5fe3af",
+        "total_points": 3491,
+        "reference_empty_counts": {
+          "between_pillars": 0,
+          "above_pillars": 0
+        },
+        "pillars": {
+          "pillar_main": {
+            "diameter_m": 1.5,
+            "roi_points": 1070,
+            "support_points": 1050,
+            "off_band_points": 20,
+            "support_fraction": 0.9813084112149533,
+            "shell_bias_m": 0.007734666242822319,
+            "shell_error_p95_m": 0.040894324179406895,
+            "all_shell_patches": 792,
+            "potentially_visible_patches": 238,
+            "supported_visible_patches": 71,
+            "coverage_fraction": 0.29831932773109243,
+            "signed_radial_p05_p95_m": [
+              -0.02059105681931996,
+              0.040894324179406895
+            ],
+            "outward_off_band_points": 20,
+            "inward_off_band_points": 0,
+            "lower_band_points": 0,
+            "lower_off_band_points": 0,
+            "lower_off_band_within_0_15_m_of_seabed": 0
+          },
+          "pillar_side": {
+            "diameter_m": 1.1,
+            "roi_points": 304,
+            "support_points": 277,
+            "off_band_points": 27,
+            "support_fraction": 0.9111842105263158,
+            "shell_bias_m": 0.061509872245895825,
+            "shell_error_p95_m": 0.1792636021478652,
+            "all_shell_patches": 792,
+            "potentially_visible_patches": 352,
+            "supported_visible_patches": 48,
+            "coverage_fraction": 0.13636363636363635,
+            "signed_radial_p05_p95_m": [
+              -0.016465041235114358,
+              0.1792636021478652
+            ],
+            "outward_off_band_points": 27,
+            "inward_off_band_points": 0,
+            "lower_band_points": 85,
+            "lower_off_band_points": 18,
+            "lower_off_band_within_0_15_m_of_seabed": 0
+          }
+        }
+      },
+      "prior_radius": {
+        "path": "evidence/phase3/B0_surface_display_long_01/protected_surface.npz",
+        "sha256": "76e96b8de3cfded41dee82dd4e6471c61e1f02b187841ee3983689086b0ddf00",
+        "total_points": 3015,
+        "reference_empty_counts": {
+          "between_pillars": 0,
+          "above_pillars": 0
+        },
+        "pillars": {
+          "pillar_main": {
+            "diameter_m": 1.5,
+            "roi_points": 1115,
+            "support_points": 1090,
+            "off_band_points": 25,
+            "support_fraction": 0.9775784753363229,
+            "shell_bias_m": 0.008098266704882229,
+            "shell_error_p95_m": 0.045986603795273445,
+            "all_shell_patches": 792,
+            "potentially_visible_patches": 238,
+            "supported_visible_patches": 71,
+            "coverage_fraction": 0.29831932773109243,
+            "signed_radial_p05_p95_m": [
+              -0.020698764935018665,
+              0.044057072876621854
+            ],
+            "outward_off_band_points": 25,
+            "inward_off_band_points": 0,
+            "lower_band_points": 0,
+            "lower_off_band_points": 0,
+            "lower_off_band_within_0_15_m_of_seabed": 0
+          },
+          "pillar_side": {
+            "diameter_m": 1.1,
+            "roi_points": 91,
+            "support_points": 84,
+            "off_band_points": 7,
+            "support_fraction": 0.9230769230769231,
+            "shell_bias_m": 0.06566154714306505,
+            "shell_error_p95_m": 0.15954851499161088,
+            "all_shell_patches": 792,
+            "potentially_visible_patches": 352,
+            "supported_visible_patches": 0,
+            "coverage_fraction": 0.0,
+            "signed_radial_p05_p95_m": [
+              -0.0018699923577270017,
+              0.15954851499161088
+            ],
+            "outward_off_band_points": 7,
+            "inward_off_band_points": 0,
+            "lower_band_points": 60,
+            "lower_off_band_points": 7,
+            "lower_off_band_within_0_15_m_of_seabed": 0
+          }
+        }
+      }
+    }
+  },
+  "contour": {
+    "source": "B0_svin2_contour_survey_01",
+    "raw_bag_sha256": "6d43d5da72ab669831c7cf6b3aed757a105240a5e6b759770ba9e96b4a11d6e7",
+    "pose_tick": 90768809634000,
+    "selected_views": 152,
+    "potential_visibility_stereo_pairs": 501,
+    "original_accepted_depth_pixels": 1271244,
+    "directional_accepted_depth_pixels": 867284,
+    "variants": {
+      "baseline": {
+        "path": "evidence/phase3/B0_ray_parallax_contour_02/reconstruction/stereo_surface_ray_parallax.npz",
+        "sha256": "6631778205168fb670e2f6dc830232557434478724c338b164c46a4903e97bf4",
+        "total_points": 4277,
+        "reference_empty_counts": {
+          "between_pillars": 0,
+          "above_pillars": 21
+        },
+        "pillars": {
+          "pillar_main": {
+            "diameter_m": 1.5,
+            "roi_points": 1676,
+            "support_points": 1401,
+            "off_band_points": 275,
+            "support_fraction": 0.8359188544152745,
+            "shell_bias_m": 0.0007467943902265683,
+            "shell_error_p95_m": 0.6095183483717533,
+            "all_shell_patches": 792,
+            "potentially_visible_patches": 304,
+            "supported_visible_patches": 137,
+            "coverage_fraction": 0.4506578947368421,
+            "signed_radial_p05_p95_m": [
+              -0.03387955767738571,
+              0.6095183483717533
+            ],
+            "outward_off_band_points": 275,
+            "inward_off_band_points": 0,
+            "lower_band_points": 0,
+            "lower_off_band_points": 0,
+            "lower_off_band_within_0_15_m_of_seabed": 0
+          },
+          "pillar_side": {
+            "diameter_m": 1.1,
+            "roi_points": 535,
+            "support_points": 505,
+            "off_band_points": 30,
+            "support_fraction": 0.9439252336448598,
+            "shell_bias_m": 0.04503360662790723,
+            "shell_error_p95_m": 0.1528026640223977,
+            "all_shell_patches": 792,
+            "potentially_visible_patches": 418,
+            "supported_visible_patches": 133,
+            "coverage_fraction": 0.3181818181818182,
+            "signed_radial_p05_p95_m": [
+              -0.029723986218370878,
+              0.1528026640223977
+            ],
+            "outward_off_band_points": 30,
+            "inward_off_band_points": 0,
+            "lower_band_points": 142,
+            "lower_off_band_points": 18,
+            "lower_off_band_within_0_15_m_of_seabed": 0
+          }
+        }
+      },
+      "directional": {
+        "path": "evidence/phase3/b0-pillar-geometry-20261210/recon-contour/stereo_surface_ray_parallax.npz",
+        "sha256": "c004362a63ccf592ef2fe52892d64bf6903bc77b5ebfb3ecf6c78d4d2563ece4",
+        "total_points": 2887,
+        "reference_empty_counts": {
+          "between_pillars": 0,
+          "above_pillars": 2
+        },
+        "pillars": {
+          "pillar_main": {
+            "diameter_m": 1.5,
+            "roi_points": 1347,
+            "support_points": 1334,
+            "off_band_points": 13,
+            "support_fraction": 0.9903489235337788,
+            "shell_bias_m": -0.005918346946763964,
+            "shell_error_p95_m": 0.03703083919467164,
+            "all_shell_patches": 792,
+            "potentially_visible_patches": 304,
+            "supported_visible_patches": 130,
+            "coverage_fraction": 0.4276315789473684,
+            "signed_radial_p05_p95_m": [
+              -0.034473150616024,
+              0.033070863414680886
+            ],
+            "outward_off_band_points": 13,
+            "inward_off_band_points": 0,
+            "lower_band_points": 0,
+            "lower_off_band_points": 0,
+            "lower_off_band_within_0_15_m_of_seabed": 0
+          },
+          "pillar_side": {
+            "diameter_m": 1.1,
+            "roi_points": 474,
+            "support_points": 448,
+            "off_band_points": 26,
+            "support_fraction": 0.9451476793248945,
+            "shell_bias_m": 0.04511633274141785,
+            "shell_error_p95_m": 0.15123822718145097,
+            "all_shell_patches": 792,
+            "potentially_visible_patches": 418,
+            "supported_visible_patches": 119,
+            "coverage_fraction": 0.284688995215311,
+            "signed_radial_p05_p95_m": [
+              -0.02937012410719729,
+              0.15123822718145097
+            ],
+            "outward_off_band_points": 26,
+            "inward_off_band_points": 0,
+            "lower_band_points": 141,
+            "lower_off_band_points": 17,
+            "lower_off_band_within_0_15_m_of_seabed": 0
+          }
+        }
+      },
+      "prior_radius": {
+        "path": "evidence/phase3/B0_surface_display_contour_01/protected_surface.npz",
+        "sha256": "904287157d8271e8fbc207e0ad0a79159b30666aeb53eed7c5bc60d9b7f2468e",
+        "total_points": 2644,
+        "reference_empty_counts": {
+          "between_pillars": 0,
+          "above_pillars": 0
+        },
+        "pillars": {
+          "pillar_main": {
+            "diameter_m": 1.5,
+            "roi_points": 1378,
+            "support_points": 1374,
+            "off_band_points": 4,
+            "support_fraction": 0.9970972423802612,
+            "shell_bias_m": -0.005456293901004605,
+            "shell_error_p95_m": 0.03664318326166339,
+            "all_shell_patches": 792,
+            "potentially_visible_patches": 304,
+            "supported_visible_patches": 131,
+            "coverage_fraction": 0.4309210526315789,
+            "signed_radial_p05_p95_m": [
+              -0.034412409730571684,
+              0.033157961330986516
+            ],
+            "outward_off_band_points": 4,
+            "inward_off_band_points": 0,
+            "lower_band_points": 0,
+            "lower_off_band_points": 0,
+            "lower_off_band_within_0_15_m_of_seabed": 0
+          },
+          "pillar_side": {
+            "diameter_m": 1.1,
+            "roi_points": 253,
+            "support_points": 251,
+            "off_band_points": 2,
+            "support_fraction": 0.9920948616600791,
+            "shell_bias_m": 0.02955193457747418,
+            "shell_error_p95_m": 0.1174023515516925,
+            "all_shell_patches": 792,
+            "potentially_visible_patches": 418,
+            "supported_visible_patches": 75,
+            "coverage_fraction": 0.17942583732057416,
+            "signed_radial_p05_p95_m": [
+              -0.03141937522256351,
+              0.1174023515516925
+            ],
+            "outward_off_band_points": 2,
+            "inward_off_band_points": 0,
+            "lower_band_points": 106,
+            "lower_off_band_points": 2,
+            "lower_off_band_within_0_15_m_of_seabed": 0
+          }
+        }
+      }
+    }
+  }
+}

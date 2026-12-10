@@ -16,9 +16,9 @@ from stonefish_control.controllers.position_controller import PositionController
 from visualization_msgs.msg import Marker
 
 from hold_smoke_topics import CONTACTS, CONTACT_PREFIX, JOY_TOPIC
-from station_hold import (HoldCommand, JoystickSample, PoseSample, StationHold,
+from station_hold import (CONTROL_INTERVAL_S, HoldCommand, JoystickSample, PoseSample, StationHold,
                           VelocitySample, brake_force_with_near_zero_guard,
-                          fresh, horizontal_brake_force)
+                          fresh, horizontal_brake_force, reset_velocity_integrators)
 
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -71,13 +71,34 @@ class HoldSmoke(base.Pilot):
         physics = self.args.config/'hold_physics.json'
         profile = json.loads(physics.read_text()) if physics.exists() else {}
         self.fixture_east_limit = profile.get('fixture_east_limit_m', .32)
+        self.carry_crossflow_integral = profile.get('carry_crossflow_integral') is True
+        self.carry_crossflow_return = profile.get('carry_crossflow_return') is True
         self.disturbance = profile.get('current_after_hold')
+        self.varying_current = profile.get('variable_current')
         self.disturbance_requested = None
         self.disturbance_observed = None
         if self.disturbance is not None:
             if (self.args.feedback_source != 'truth' or profile.get('case') != 'B1'
                     or self.disturbance['target_ned_mps'] != [0., .30, 0.]):
                 raise ValueError('expected the B1 scripted truth disturbance profile')
+        if self.carry_crossflow_integral and (self.args.feedback_source!='truth' or profile.get('case') not in ('B1','T5')
+                                              or self.disturbance is not None):
+            raise ValueError('crossflow integrator transfer requires already-flowing B1/T5 truth comparison')
+        if self.carry_crossflow_return and not (self.carry_crossflow_integral and profile.get('case')=='T5'):
+            raise ValueError('crossflow return transfer requires T5 truth with the release transfer enabled')
+        if self.varying_current is not None:
+            if (self.args.feedback_source!='truth' or profile.get('case')!='T5' or self.disturbance is not None
+                    or self.varying_current.get('profile')!='varying_horizontal'
+                    or self.varying_current.get('variation')!='both'):
+                raise ValueError('expected the canonical T5 scripted truth disturbance profile')
+            sys.path.insert(0,str(ROOT/'stage1/tools'))
+            from current_profile import update_period, velocity_at
+            self.current_velocity_at = velocity_at
+            self.current_period_ns = round(update_period(self.varying_current)*base.NS)
+            self.current_index = -1
+            self.current_requests = OrderedDict()
+            self.current_last_ack = None
+        if self.disturbance is not None or self.varying_current is not None:
             self.current_pub = self.create_publisher(Vector3,'/stage1/current/velocity',10)
             self.current_observer = self.create_subscription(Vector3,'/stage1_sim/current_velocity_applied',
                                                              self.on_current_applied,10)
@@ -108,6 +129,15 @@ class HoldSmoke(base.Pilot):
         self.contact=msg.ns or 'unlabelled_contact'
 
     def on_current_applied(self,msg):
+        if self.varying_current is not None:
+            vector = (msg.x,msg.y,msg.z)
+            sent = self.current_requests.pop(vector,None)
+            if sent is not None:
+                self.current_last_ack = self.tick
+                index,stamp = sent
+                self.report('variable_current_applied',velocity_ned_mps=vector,step=index,
+                            request_source_ns=stamp,source_time_basis='pilot clock at matching bridge callback')
+            return
         if self.disturbance_requested is None or self.disturbance_observed is not None:
             return
         target = tuple(self.disturbance['target_ned_mps'])
@@ -116,6 +146,24 @@ class HoldSmoke(base.Pilot):
             self.disturbance_observed=self.tick
             self.report('disturbance_observed', velocity_ned_mps=target, lock_stamp_ns=lock_ns,
                         request_source_ns=request_ns, source_time_basis='pilot clock at matching bridge callback')
+
+    def drive_variable_current(self):
+        if self.varying_current is None:
+            return True
+        age = self.tick-(self.current_last_ack if self.current_last_ack is not None else self.smoke_started)
+        if age>CURRENT_ACK_NS:
+            self.fail('variable_current_bridge_ack_timeout')
+            return False
+        index = (self.tick-self.smoke_started)//self.current_period_ns
+        if index>self.current_index and self.current_pub.get_subscription_count():
+            self.current_index = index
+            vector = self.current_velocity_at(self.varying_current,index*self.current_period_ns/base.NS)
+            self.current_requests[vector] = (index,self.tick)
+            if len(self.current_requests)>16:
+                self.current_requests.popitem(last=False)
+            self.current_pub.publish(Vector3(x=vector[0],y=vector[1],z=vector[2]))
+            self.report('variable_current_requested',step=index,velocity_ned_mps=vector)
+        return True
 
     def step_disturbance(self, planned):
         if self.disturbance is None or self.disturbance_observed is not None:
@@ -253,6 +301,8 @@ class HoldSmoke(base.Pilot):
         elapsed=(self.tick-self.smoke_started)/base.NS
         if self.tick-self.smoke_started>RUN_LIMIT_NS:
             return self.fail('did_not_hold_for_10s_before_smoke_deadline')
+        if not self.drive_variable_current():
+            return
         if sample is None or not depth_ok:
             status=self.health[next(reversed(self.health))] if self.health else {}
             if (self.demo_pair_neutral and depth_ok and sample is None and not self.contact
@@ -336,14 +386,23 @@ class HoldSmoke(base.Pilot):
         return self.apply(planned,pose,vel,p,v,dt,depth,self.joy,pressure_age,bracket)
 
     def apply(self, planned, pose, vel, p, v, dt, depth, joy, pressure_age, bracket):
+        speed=(NOMINAL_PUSH_SPEED_MPS*planned.manual_axes[0],0.) if planned.mode=='manual' and planned.manual_axes else world_xy(-pose[5],planned.velocity_ne_mps)
         reset=planned.reset_integrators or (self.last_mode=='brake' and planned.mode in ('return','hold'))
         if reset:
-            self.velocity.reset()
+            carry_release = (self.carry_crossflow_integral and self.last_mode=='manual'
+                             and planned.reason=='locked_on_release')
+            carry_return = (self.carry_crossflow_return and self.last_mode=='brake'
+                            and planned.mode=='return' and planned.translation_permitted
+                            and abs(speed[1])<=self.hold.config.return_accel_mps2*CONTROL_INTERVAL_S)
+            carry = carry_release or carry_return
+            reset_velocity_integrators(self.velocity,carry_sway=carry)
+            if carry:
+                self.report('crossflow_integral_carried',sway_integral=float(self.velocity.integral[1]),
+                            transition='return' if carry_return else 'release')
             self.z_integral=0.
         self.last_mode=planned.mode
         heading=planned.target.yaw_rad if planned.target else self.anchor[3]
         z_ref=planned.target.depth_m if planned.target else self.anchor[2]
-        speed=(NOMINAL_PUSH_SPEED_MPS*planned.manual_axes[0],0.) if planned.mode=='manual' and planned.manual_axes else world_xy(-pose[5],planned.velocity_ne_mps)
         tau,_=self.velocity.compute_control(
             np.array((0.,0.,0.,heading)),pose,vel,dt,np.array((*speed,0.,0.)))
         if self.proportional_brake and planned.mode=='brake':

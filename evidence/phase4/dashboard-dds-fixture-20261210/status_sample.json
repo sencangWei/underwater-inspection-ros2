@@ -1,0 +1,266 @@
+{
+  "scope": "read-only status; no truth topic or actuation subscription",
+  "clock_ns": 10633325534,
+  "clock": {
+    "state": "receiving",
+    "source_ns": 10633325534,
+    "receipt_age_ms": 0.02,
+    "sim_s_per_wall_s": 0.601
+  },
+  "clock_state": "seen",
+  "map_support": null,
+  "streams": {
+    "left_camera": {
+      "topic": "/bluerov2/stereo/left/camera_info",
+      "state": "receiving",
+      "source_ns": 10563483795,
+      "source_age_ms": 69.84,
+      "receipt_age_ms": 100.39,
+      "unique_receipt_hz": 8.53,
+      "values": {
+        "width": 1280,
+        "height": 720,
+        "rate_scope": "CameraInfo metadata, not decoded RGB"
+      }
+    },
+    "right_camera": {
+      "topic": "/bluerov2/stereo/right/camera_info",
+      "state": "receiving",
+      "source_ns": 10563483795,
+      "source_age_ms": 69.84,
+      "receipt_age_ms": 100.26,
+      "unique_receipt_hz": 8.53,
+      "values": {
+        "width": 1280,
+        "height": 720,
+        "rate_scope": "CameraInfo metadata, not decoded RGB"
+      }
+    },
+    "imu": {
+      "topic": "/bluerov2/imu",
+      "state": "receiving",
+      "source_ns": 10563483795,
+      "source_age_ms": 69.84,
+      "receipt_age_ms": 100.15,
+      "unique_receipt_hz": 8.53,
+      "values": {
+        "gyro_rad_s": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "acceleration_m_s2": [
+          0.0,
+          0.0,
+          9.81
+        ],
+        "orientation_xyzw": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "orientation_rpy_deg": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      }
+    },
+    "bar30": {
+      "topic": "/bluerov2/pressure",
+      "state": "receiving",
+      "source_ns": 10563483795,
+      "source_age_ms": 69.84,
+      "receipt_age_ms": 100.07,
+      "unique_receipt_hz": 8.53,
+      "values": {
+        "gauge_pa": 25285.275,
+        "depth_m": 2.5,
+        "water_density_kg_m3": 1031.0
+      }
+    },
+    "ping360": {
+      "topic": "/bluerov2/msis/last_beam",
+      "state": "receiving",
+      "source_ns": 10563483795,
+      "source_age_ms": 69.84,
+      "receipt_age_ms": 99.79,
+      "unique_receipt_hz": 8.53,
+      "values": {
+        "angle_rad": 0.4000000059604645,
+        "bin_count": 3,
+        "max_range_m": 0.0,
+        "scope": "single beam, not full sweep"
+      }
+    },
+    "feedback": {
+      "topic": "/stage2/feedback/status",
+      "state": "receiving",
+      "source_ns": 10563483795,
+      "source_age_ms": 69.84,
+      "receipt_age_ms": 99.54,
+      "unique_receipt_hz": 8.53,
+      "values": {
+        "feedback_source": "svin2",
+        "truth_comparison": null,
+        "horizontal_valid": true,
+        "time_status": null,
+        "reason": "selected_source_admitted",
+        "odometry_published": null,
+        "pose_source_ns": 10553483795
+      }
+    },
+    "current": {
+      "topic": "/stage1_sim/current_velocity_applied",
+      "state": "receiving",
+      "source_ns": null,
+      "source_age_ms": null,
+      "receipt_age_ms": 99.76,
+      "unique_receipt_hz": 8.53,
+      "values": {
+        "applied_ned_m_s": [
+          0.0,
+          0.3,
+          0.0
+        ],
+        "scope": "unstamped update; static field may be silent"
+      }
+    },
+    "octomap": {
+      "topic": "/stage3/map/octomap_full",
+      "state": "receiving",
+      "source_ns": 10563483795,
+      "source_age_ms": 69.84,
+      "receipt_age_ms": 99.85,
+      "unique_receipt_hz": 8.53,
+      "values": {
+        "frame_id": "stage3_map",
+        "resolution_m": 0.1,
+        "bytes": 3,
+        "binary": false
+      }
+    },
+    "occupancy_grid": {
+      "topic": "/stage3/map/octomap_grid",
+      "state": "receiving",
+      "source_ns": 10563483795,
+      "source_age_ms": 69.84,
+      "receipt_age_ms": 99.66,
+      "unique_receipt_hz": 8.53,
+      "values": {
+        "valid": true,
+        "frame_id": "stage3_map",
+        "raw_width": 2,
+        "raw_height": 2,
+        "resolution_m": 0.10000000149011612,
+        "width": 2,
+        "height": 2,
+        "stride": 1,
+        "cells": [
+          -1,
+          0,
+          100,
+          0
+        ],
+        "scope": "native OctoMap 2D top-view projection, display only; not the 3D planning map"
+      }
+    },
+    "nav2_path": {
+      "topic": "/plan",
+      "state": "receiving",
+      "source_ns": 10563483795,
+      "source_age_ms": 69.84,
+      "receipt_age_ms": 99.59,
+      "unique_receipt_hz": 8.53,
+      "values": {
+        "poses": 0,
+        "observation": "empty_path_not_proof_of_stop",
+        "execution": "not_verified"
+      }
+    }
+  },
+  "three_d_query": {
+    "state": "receiving",
+    "source_ns": 10563483795,
+    "source_age_ms": 69.84,
+    "receipt_age_ms": 0.0,
+    "unique_receipt_hz": 15.44,
+    "values": {
+      "result": "PATH",
+      "start_source": "exact_admitted_svin2",
+      "waypoint_count": 2,
+      "fixed_depth_result": "STOP",
+      "certified_path_north_depth_m": [
+        [
+          0.0,
+          2.0
+        ],
+        [
+          1.0,
+          3.0
+        ]
+      ],
+      "execution": "read_only_query_never_commands"
+    }
+  },
+  "known_pipe_tracking": {
+    "scope": "P01 known-map tracking, explicit simulator truth control comparison only",
+    "state": "no_messages",
+    "north_depth_trace": []
+  },
+  "hold": {
+    "input": "/stage2/pilot/event",
+    "state": "receiving",
+    "source_ns": 10563483795,
+    "source_age_ms": 69.84,
+    "receipt_age_ms": 99.51,
+    "unique_receipt_hz": 8.53,
+    "values": {
+      "event": "hold_sample",
+      "mode": "hold",
+      "reason": null,
+      "feedback_source": "svin2",
+      "lock_source_ns": 10000000000,
+      "ne_m": [
+        0.053000000000000005,
+        0.0
+      ],
+      "lock_ne_m": [
+        0.0,
+        0.0
+      ],
+      "joy_source_ns": null,
+      "pose_source_ns": 10553483795,
+      "control_pose_age_ms": 10.0,
+      "controller_horizontal_lock_offset_m": 0.053000000000000005,
+      "error_scope": "controller-estimated lock offset, not independent localization accuracy",
+      "hold_elapsed_s": 0.56341837,
+      "hold_peak_offset_m": 0.054000000000000006,
+      "first_sample_at_or_after_10s": null
+    },
+    "error_trace": [
+      [
+        0.0,
+        0.05
+      ],
+      [
+        0.141073025,
+        0.052000000000000005
+      ],
+      [
+        0.281588699,
+        0.054000000000000006
+      ],
+      [
+        0.421954045,
+        0.051000000000000004
+      ],
+      [
+        0.56341837,
+        0.053000000000000005
+      ]
+    ]
+  },
+  "trajectory_execution": "not_verified_by_monitor"
+}

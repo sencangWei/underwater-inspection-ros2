@@ -6,7 +6,9 @@ from scipy.spatial.transform import Rotation
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from check_surface_with_sonar import supported_subset
-from reconstruct_stereo_surface import View, cloud_xyz, left_right_gate, patch_faces, view_support
+from reconstruct_stereo_surface import (
+    STEREO_ORIENTATION_GATE_MIN, View, cloud_xyz, left_right_gate, patch_faces, stereo_depth, view_support,
+)
 
 
 def test_reverse_disparity_requires_mutual_match_and_texture():
@@ -20,6 +22,28 @@ def test_reverse_disparity_requires_mutual_match_and_texture():
     assert np.argwhere(mask).tolist() == [[0, 5]]
     textured[0, 3] = False
     assert not left_right_gate(left, right, textured, textured).any()
+
+
+def test_orientation_gate_keeps_coherent_edges_and_removes_only_depths():
+    straight = np.broadcast_to(np.arange(80, dtype=np.uint8)*3, (64, 80)).copy()
+    speckle = np.random.default_rng(129).integers(0, 256, straight.shape, dtype=np.uint8)
+
+    class ConsistentDisparity:
+        def compute(self, eye, other):
+            return np.full(eye.shape, 4*16, dtype=np.int16)
+
+    def depth(gray, threshold):
+        rgb = np.repeat(gray[:, :, None], 3, axis=2)
+        return stereo_depth(rgb, rgb, 12., ConsistentDisparity(), orientation_min=threshold)
+
+    a, _, _ = depth(straight, 0.)
+    b, _, _ = depth(straight, STEREO_ORIENTATION_GATE_MIN)
+    np.testing.assert_array_equal(a[10:-10, 10:-10], b[10:-10, 10:-10])
+    assert np.count_nonzero(b[10:-10, 10:-10]) > 0
+    a, _, pa = depth(speckle, 0.)
+    b, _, pb = depth(speckle, STEREO_ORIENTATION_GATE_MIN)
+    assert pa > 0 and pb < pa//2
+    np.testing.assert_array_equal(b[b>0], a[b>0])
 
 
 def test_view_consistency_rejects_missing_depth_and_no_parallax():

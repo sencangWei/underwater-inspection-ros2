@@ -32,6 +32,8 @@ STATUS_TOPIC = '/stage2/feedback/status'
 DEPTH_RANGE_M = (.7, 7.)
 VOXEL_M = .06
 WITHIN_EYE_MAX_DIFF_PX = .85
+# Shared with the isolated guarded-ray diagnostic. This is not an online default.
+STEREO_ORIENTATION_GATE_MIN = .65
 PATCH_STEP_PX = 5
 MIN_NEIGHBOR_M = .12
 MIN_PARALLAX_M = .025
@@ -357,6 +359,8 @@ def main():
                     help='offline diagnostic: use 150 ms, 2 cm or 1 degree for stereo frame selection')
     ap.add_argument('--max-depth-m',type=float,default=DEPTH_RANGE_M[1],
                     help='optional nearer optical depth cap for the complete offline comparison')
+    ap.add_argument('--orientation-gate',action='store_true',
+                    help='optional directional texture gate for this offline surface reconstruction')
     args=ap.parse_args()
     if not DEPTH_RANGE_M[0] < args.max_depth_m <= DEPTH_RANGE_M[1]:
         ap.error('maximum depth must be within the offline stereo depth range')
@@ -366,9 +370,11 @@ def main():
     cv2.setNumThreads(2)
     start=perf_counter()
     counts=Counter()
+    orientation_min=STEREO_ORIENTATION_GATE_MIN if args.orientation_gate else 0.
     with sqlite3.connect(f'{raw.as_uri()}?mode=ro',uri=True) as db:
         poses=read_poses(db)
-        frames,baseline=read_views(db,poses,source/'config_snapshot/robot.scn',counts,dense=args.dense_keyframes)
+        frames,baseline=read_views(db,poses,source/'config_snapshot/robot.scn',counts,
+                                   dense=args.dense_keyframes,orientation_min=orientation_min)
     if len(frames)<3:
         raise RuntimeError('fewer than three time- and pose-validated stereo views')
     if args.max_depth_m<DEPTH_RANGE_M[1]:
@@ -384,7 +390,7 @@ def main():
              'parameters':dict(depth_range_m=(DEPTH_RANGE_M[0],args.max_depth_m),voxel_m=VOXEL_M,view_support=MIN_SUPPORTS,
                                lr_max_diff_px=WITHIN_EYE_MAX_DIFF_PX,min_neighbor_m=MIN_NEIGHBOR_M,
                                lateral_min_neighbor_m=MIN_PARALLAX_M,patch_step_px=PATCH_STEP_PX,
-                               dense_keyframes=args.dense_keyframes)}
+                               dense_keyframes=args.dense_keyframes,orientation_min=orientation_min)}
     profiles=[('stereo_only',False,False),('stereo_surface',True,False)]
     if args.compare_ray_parallax:
         profiles.append(('stereo_surface_ray_parallax',True,True))

@@ -1,0 +1,17 @@
+{
+  "scope": "synthetic DDS display integration, not Stonefish performance or mission validation",
+  "expected_sim_pace": 0.6,
+  "measured_sim_pace": 0.601,
+  "stale_status_http": 503,
+  "checks": {
+    "left_rgb": true,
+    "right_rgb": true,
+    "measured_below_realtime": true,
+    "current_estimated_start": true,
+    "feedback_metric_scope": true,
+    "control_pose_age": true,
+    "fixed_depth_stop": true,
+    "browser_clears_stale_status": true
+  },
+  "tests": "18 targeted tests passed"
+}

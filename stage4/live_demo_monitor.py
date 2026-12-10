@@ -4,7 +4,7 @@ import argparse
 from collections import deque
 from dataclasses import dataclass, field
 import json
-from math import dist, isfinite
+from math import asin, atan2, degrees, dist, hypot, isfinite
 import os
 from pathlib import Path
 import tempfile
@@ -41,6 +41,21 @@ def source_value(value):
     return value if type(value) is int and value > 0 else None
 
 
+def imu_values(message):
+    q = [*vec3(message.orientation),finite(message.orientation.w)]
+    values = dict(gyro_rad_s=vec3(message.angular_velocity), acceleration_m_s2=vec3(message.linear_acceleration),
+                  orientation_xyzw=q,orientation_rpy_deg=None)
+    if message.orientation_covariance[0] == -1 or any(v is None for v in q):
+        return values
+    norm = hypot(*q)
+    if not .9 <= norm <= 1.1:
+        return values
+    x,y,z,w = (v/norm for v in q)
+    values['orientation_rpy_deg'] = [degrees(atan2(2*(w*x+y*z),1-2*(x*x+y*y))),
+        degrees(asin(max(-1.,min(1.,2*(w*y-z*x))))), degrees(atan2(2*(w*z+x*y),1-2*(y*y+z*z)))]
+    return values
+
+
 @dataclass
 class Stream:
     source_ns: int | None = None
@@ -71,6 +86,31 @@ class Stream:
         return dict(state=state, source_ns=self.source_ns, source_age_ms=None if source_age is None else round(source_age*1000, 2),
                     receipt_age_ms=round(wall_age*1000, 2), unique_receipt_hz=None if rate is None else round(rate, 2),
                     values=self.values)
+
+
+class DemoClock:
+    def __init__(self):
+        self.samples = deque(maxlen=512)
+
+    def observe(self, source_ns, now_ns):
+        if source_ns is None or (self.samples and source_ns == self.samples[-1][0]):
+            return
+        if self.samples and source_ns < self.samples[-1][0]:
+            self.samples.clear()
+        self.samples.append((source_ns, now_ns))
+
+    def status(self, now_ns, age_limit):
+        if not self.samples:
+            return dict(state='no_messages', sim_s_per_wall_s=None)
+        source, wall = self.samples[-1]
+        age = now_ns-wall
+        stale = age > age_limit*NS
+        while len(self.samples) > 1 and now_ns-self.samples[0][1] > 2*NS:
+            self.samples.popleft()
+        first_source, first_wall = self.samples[0]
+        pace = (source-first_source)/(wall-first_wall) if not stale and wall-first_wall >= NS//2 else None
+        return dict(state='stale' if stale else 'receiving', source_ns=source, receipt_age_ms=round(age/1e6,2),
+                    sim_s_per_wall_s=None if pace is None else round(pace,3))
 
 
 class JsonTail:
@@ -107,6 +147,15 @@ class HoldStatus:
     def __init__(self):
         self.latest = Stream()
         self.key = self.start = self.peak = self.at_10s = self.last_ns = None
+        self.trace = deque(maxlen=256)
+        self.holding = False
+
+    def reset_window(self):
+        self.start = self.peak = self.at_10s = None
+        self.trace.clear()
+
+    def status(self, now_ns, clock_ns, age_limit):
+        return dict(**self.latest.status(now_ns,clock_ns,age_limit),error_trace=[[t/NS,e] for t,e in self.trace])
 
     def on_row(self, row, now_ns):
         event = row.get('event')
@@ -119,25 +168,36 @@ class HoldStatus:
             return
         feedback = row.get('feedback_source')
         key = (feedback, row.get('feedback_epoch'), source_value(row.get('lock_stamp_ns')))
+        if key == self.key and src == self.last_ns:
+            return
         if key != self.key or (self.last_ns is not None and not 0 < src-self.last_ns <= NS//4):
-            self.key, self.start, self.peak, self.at_10s = key, None, None, None
+            self.key = key
+            self.reset_window()
         self.last_ns = src
         pos, lock = row.get('ne_m'), row.get('lock_ne_m')
         valid = lambda p: isinstance(p, (list,tuple)) and len(p)==2 and all(finite(x) is not None for x in p)
         error = finite(dist(pos,lock)) if valid(pos) and valid(lock) and key[-1] is not None else None
         holding = row.get('mode') == 'hold' and row.get('translation_permitted') is True and error is not None
         if holding:
+            if not self.holding:
+                self.reset_window()
             if self.start is None:
                 self.start, self.peak = src, error
             self.peak = max(self.peak,error)
+            elapsed_ns = src-self.start
+            if not self.trace or elapsed_ns-self.trace[-1][0] >= NS//10:
+                self.trace.append([elapsed_ns,error])
             if src-self.start >= 10*NS and self.at_10s is None:
-                self.at_10s = {'error_m':error, 'elapsed_s':(src-self.start)/NS}
+                self.at_10s = {'error_m':error, 'elapsed_s':elapsed_ns/NS}
         elif self.at_10s is None:
-            self.start = self.peak = None
+            self.reset_window()
+        self.holding = holding
+        pose_ns = source_value(row.get('pose_stamp_ns'))
         self.latest.observe(src, now_ns, dict(event=event, mode=row.get('mode'), reason=row.get('reason'),
             feedback_source=feedback, lock_source_ns=key[-1], ne_m=pos if valid(pos) else None,
             lock_ne_m=lock if valid(lock) else None, joy_source_ns=source_value(row.get('joy_stamp_ns')),
-            pose_source_ns=source_value(row.get('pose_stamp_ns')), controller_horizontal_lock_offset_m=error,
+            pose_source_ns=pose_ns, control_pose_age_ms=(src-pose_ns)/1e6 if pose_ns is not None and src>=pose_ns else None,
+            controller_horizontal_lock_offset_m=error,
             error_scope=('truth-feedback control comparison only' if feedback == 'truth' else
                          'controller-estimated lock offset, not independent localization accuracy'),
             hold_elapsed_s=(src-self.start)/NS if holding else None,
@@ -187,8 +247,12 @@ class KnownPipeStatus:
 
 
 def query_status(row):
-    if (row.get('kind') != 'live_map_query' or not isinstance(row.get('three_d'), dict)
-            or row.get('published_commands') is not False):
+    if row.get('published_commands') is not False:
+        return None
+    if row.get('kind') == 'live_map_query_rejected' and isinstance(row.get('reason'),str):
+        return dict(result='REJECTED', reason=row['reason'], start_source='exact_admitted_svin2',
+                    execution='read_only_query_never_commands')
+    if row.get('kind') != 'live_map_query' or not isinstance(row.get('three_d'), dict):
         return None
     raw = row['three_d'].get('result')
     if raw not in ('planned','PATH','STOP'):
@@ -203,7 +267,9 @@ def query_status(row):
                       and isinstance(points,list) and 2 <= len(points) <= 256
                       and all(isinstance(p,list) and len(p)==3 and all(finite(v) is not None for v in p)
                               for p in points))
-    return dict(result=result, waypoint_count=len(points) if isinstance(points,list) else None,
+    start_source = ('exact_admitted_svin2' if row.get('query_start_source') == 'exact_admitted_svin2' else
+                    'fixed' if row.get('frozen_local_ned_endpoints') is not None else None)
+    return dict(result=result, start_source=start_source, waypoint_count=len(points) if isinstance(points,list) else None,
                 fixed_depth_result=fixed.get('result') if isinstance(fixed,dict) else None,
                 certified_path_north_depth_m=[[p[0],p[2]] for p in points] if certified_plot else None,
                 execution='read_only_query_never_commands')
@@ -292,6 +358,7 @@ def run(args):
     pilot, query = JsonTail(args.pilot_log), JsonTail(args.query_log)
     hold, result, pipe = HoldStatus(), Stream(), KnownPipeStatus()
     clock_ns = None
+    demo_clock = DemoClock()
 
     def on_clock(msg):
         nonlocal clock_ns, hold, result, pipe
@@ -300,6 +367,7 @@ def run(args):
             streams.update({key:Stream() for key in names})
             hold, result, pipe = HoldStatus(), Stream(), KnownPipeStatus()
         clock_ns = sample
+        demo_clock.observe(sample,monotonic_ns())
 
     def bind(key, kind, values):
         def on_message(msg):
@@ -341,8 +409,7 @@ def run(args):
     node.create_subscription(Clock,'/clock',on_clock,qos)
     for key in ('left_camera','right_camera'):
         bind(key,CameraInfo,lambda m:dict(width=m.width,height=m.height,rate_scope='CameraInfo metadata, not decoded RGB'))
-    bind('imu',Imu,lambda m:dict(gyro_rad_s=vec3(m.angular_velocity),acceleration_m_s2=vec3(m.linear_acceleration),
-                               orientation_xyzw=[*vec3(m.orientation),finite(m.orientation.w)]))
+    bind('imu',Imu,imu_values)
     bind('bar30',FluidPressure,lambda m:dict(gauge_pa=finite(m.fluid_pressure),
         depth_m=finite(m.fluid_pressure/(args.water_density*9.81)),water_density_kg_m3=args.water_density))
     bind('ping360',LaserScan,lambda m:dict(angle_rad=finite(m.angle_min),bin_count=len(m.intensities) or len(m.ranges),
@@ -369,12 +436,13 @@ def run(args):
                 # Receipt time alone cannot certify a query on an old map.
                 result.observe(source_value(row.get('source_stamp_ns')),now,decision)
         data = dict(scope='read-only status; no truth topic or actuation subscription', clock_ns=clock_ns,
+                    clock=demo_clock.status(now,args.stale_after),
                     clock_state='no_messages' if clock_ns is None else 'seen', map_support=map_note,
                     streams={k:dict(topic=names[k], **v.status(now,clock_ns,args.stale_after)) for k,v in streams.items()},
                     three_d_query=result.status(now,clock_ns,args.stale_after),
                     known_pipe_tracking=pipe.status(now,clock_ns,args.stale_after),
                     hold=dict(input=str(args.pilot_log) if args.pilot_log else PILOT,
-                              **hold.latest.status(now,clock_ns,args.stale_after)),
+                              **hold.status(now,clock_ns,args.stale_after)),
                     trajectory_execution='not_verified_by_monitor')
         payload = json.dumps(data,allow_nan=False,separators=(',',':'))
         if args.json_out is not None:

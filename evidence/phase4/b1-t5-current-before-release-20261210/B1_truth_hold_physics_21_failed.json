@@ -1,0 +1,53 @@
+{
+  "run": "B1_truth_hold_physics_21_failed",
+  "case": "B1",
+  "feedback_source": "truth",
+  "truth_use": "explicit control comparison and independent bag motion audit",
+  "terminal_completed": false,
+  "carry_crossflow_integral": false,
+  "carry_crossflow_return": false,
+  "flow": {
+    "scope": "scripted already-flowing truth control comparison, not formal H3/SVIn2",
+    "terminal_failure": "brake_timeout",
+    "release_speed_mps": 0.24263606645481756,
+    "manual_sway_force_n": -30.507324669343312,
+    "release_sway_force_n": -9.92458267424774,
+    "brake_sample_span_s": 4.99,
+    "last_filtered_brake_speed_mps": 0.04950683190347814,
+    "applied_updates_before_joy_release": 0,
+    "applied_pre_release_speed_minmax_mps": null,
+    "applied_pre_release_bearing_minmax_deg": null,
+    "requested_updates": 0,
+    "applied_matched_updates": 0
+  },
+  "physical": {
+    "available": true,
+    "joy_release_matches_lock": true,
+    "complete_hold_window": false,
+    "reference": "independent simulator position at the bag Joy release source stamp, world NED, no trajectory fit",
+    "actual_sample_frames": "world_ned position and body FRD velocity rotated into world",
+    "joy_release_source_ns": 17001980020000,
+    "brake_source_ns": 17002000020000,
+    "lock_latch_source_ns": 17002000020000,
+    "return_source_ns": null,
+    "hold_source_ns": null,
+    "first_hold_end_source_ns": null,
+    "actual_xy_at_release_m": [
+      -4.537200315649567,
+      0.27366954858635634
+    ],
+    "actual_horizontal_speed_at_release_mps": 0.24293750546548987,
+    "max_horizontal_overshoot_before_return_m": null,
+    "horizontal_error_at_first_return_m": null,
+    "actual_hold_duration_s": 0.0,
+    "max_hold_horizontal_error_m": null,
+    "final_hold_horizontal_error_m": null,
+    "final_10_s_horizontal_error_below_0p10_m": false,
+    "truth_source_samples": 1565,
+    "truth_max_gap_ns": 40000000
+  },
+  "brake_to_return_transitions": [],
+  "final_control_mode": "brake",
+  "final_control_error_m": 0.30960073846827074,
+  "hold_sample_count": 0
+}

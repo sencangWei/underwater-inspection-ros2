@@ -133,6 +133,8 @@ def main():
                     help='also run the read-only actual-start query with this positive map freshness budget')
     ap.add_argument('--pipe-bay-observed-start', action='store_true',
                     help='after the original survey, approach the mapped corridor before the read-only handoff')
+    ap.add_argument('--pipe-bay-approach-brake', action='store_true',
+                    help='isolate forward-speed shaping during the observed-start approach')
     ap.add_argument('--pipe-camera-height', type=int, choices=(720,),
                     help='use native 1280x720 stereo in the live functional bay')
     ap.add_argument('--pipe-demo-estimator-budget', action='store_true',
@@ -173,6 +175,8 @@ def main():
             ap.error('--pipe-bay-live-actual-start-max-age-ms must be positive')
     if args.pipe_bay_observed_start and args.pipe_bay_live_actual_start_max_age_ms is None:
         ap.error('--pipe-bay-observed-start requires the actual-start read-only probe')
+    if args.pipe_bay_approach_brake and not args.pipe_bay_observed_start:
+        ap.error('--pipe-bay-approach-brake requires --pipe-bay-observed-start')
     if (args.pipe_camera_height or args.pipe_demo_estimator_budget or args.pipe_offscreen_core_build) and not args.pipe_bay_live_map:
         ap.error('720p, demo budget and offscreen options require --pipe-bay-live-map')
     if args.pipe_demo_estimator_budget and args.pipe_camera_height != 720:
@@ -229,6 +233,8 @@ def main():
     if args.pipe_bay_observed_start:
         task_s = BAY_OBSERVED_START_SECONDS
         route += ', then a scripted approach to the expected observed entrance; query stays read-only'
+    if args.pipe_bay_approach_brake:
+        route += ', with isolated forward-speed shaping'
     graphics_env = {}
     if args.pipe_timing:
         task_s = TIMING_SECONDS
@@ -356,6 +362,8 @@ def main():
             filenames.add('pipe_functional_bay.py')
         if args.pipe_bay_live_query:
             filenames.add('probe_live_bay_3d.py')
+        if args.pipe_bay_approach_brake:
+            filenames.add('bay_approach_brake.py')
         for filename in sorted(filenames):
             shutil.copy2(HERE / filename, conf / filename)
         demo = ''
@@ -418,6 +426,7 @@ def main():
         os.environ['STAGE3_CROSS_PIPE_FLOOR_LOOK']='1' if args.pipe_floor_look else '0'
         os.environ['STAGE3_CROSS_PIPE_FUNCTIONAL_BAY']='1' if args.pipe_functional_bay else '0'
         os.environ['STAGE3_CROSS_PIPE_OBSERVED_START']='1' if args.pipe_bay_observed_start else '0'
+        os.environ['STAGE3_CROSS_PIPE_APPROACH_BRAKE']='1' if args.pipe_bay_approach_brake else '0'
     sys.argv = [str(SOURCE), 'B0', 'svin2', str(args.sequence), '--domain', str(args.domain), *PROFILE]
     return runner.main()
 

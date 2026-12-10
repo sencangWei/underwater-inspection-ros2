@@ -7,8 +7,9 @@ import pytest
 import yaml
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from run_b0_hold_smoke import (apply_stereo_raster, main, prepare_current_step, scale_intrinsics,
-                               snapshot_extra, write_disturbance_score)
+from run_b0_hold_smoke import (ROOT, apply_stereo_raster, main, prepare_current_step, scale_intrinsics,
+                               snapshot_extra, write_disturbance_score, write_pre_release_flow_score)
+from station_hold import reset_velocity_integrators
 
 
 CAM = '''    image_dimension: [640, 480]
@@ -80,6 +81,60 @@ def test_physics_snapshot_has_no_estimator_configuration(tmp_path):
     assert 'camera_profile: disabled_physics_probe' in (tmp_path/'condition.yaml').read_text()
 
 
+def test_only_unchanged_sway_integral_is_carried_through_explicit_reset():
+    class Controller:
+        integral = [2.,-3.,4.,5.]
+        previous_error = [6.,7.,8.,9.]
+
+        def reset(self):
+            self.integral = [0.]*4
+            self.previous_error = [0.]*4
+
+    ctrl = Controller()
+    reset_velocity_integrators(ctrl,carry_sway=True)
+    assert ctrl.integral == [0.,-3.,0.,0.]
+    assert ctrl.previous_error == [0.]*4
+    reset_velocity_integrators(ctrl)
+    assert ctrl.integral == [0.]*4
+
+
+def test_t5_snapshot_preserves_joint_current_profile(tmp_path):
+    original = yaml.safe_load((ROOT/'stage1/config/T5.yaml').read_text())
+    (tmp_path/'condition.yaml').write_text(yaml.safe_dump({**original,'camera_profile':'480p'}))
+    render = dict(physics_only=True,camera_height=None,estimator_image_height=None)
+    snapshot_extra(tmp_path,'truth',None,1.,None,render,{},case='T5')
+    physics = json.loads((tmp_path/'hold_physics.json').read_text())
+    assert physics['variable_current'] == original['current']
+    assert physics['fixture_east_limit_m'] == 1.
+    assert (tmp_path/'stage1_current_profile.py').read_bytes()==(ROOT/'stage1/tools/current_profile.py').read_bytes()
+
+
+@pytest.mark.parametrize('args,reason',[(('--case','T5'),'physics-only probe'),
+    (('--case','B1','--physics-only','--current-after-hold','--carry-crossflow-integral'),'already-flowing'),
+    (('--case','B0','--physics-only','--carry-crossflow-integral'),'already-flowing'),
+    (('--case','B1','--physics-only','--carry-crossflow-integral','--carry-crossflow-return'),'requires the T5'),
+    (('--case','T5','--physics-only','--carry-crossflow-return'),'requires the T5')])
+def test_no_graphics_or_wrong_case_with_truth_only_diagnostics(monkeypatch,capsys,args,reason):
+    monkeypatch.setattr(sys,'argv',['hold','--sequence','1','--domain','215',*args])
+    with pytest.raises(SystemExit) as error:
+        main()
+    assert error.value.code==2
+    assert reason in capsys.readouterr().err
+
+
+def test_flow_score_requires_exact_ack_identity_strictly_before_joy_release(tmp_path):
+    rows = [dict(event='variable_current_requested',step=i,source_ns=t,velocity_ned_mps=[0.,.30,0.])
+            for i,t in enumerate((10,20,30))]
+    rows.extend([dict(event='variable_current_applied',step=i,source_ns=t+1,
+                      request_source_ns=t,velocity_ned_mps=[0.,v,0.])
+                 for i,t,v in ((0,10,.30),(1,20,.29),(2,30,.30))])
+    rows.append(dict(event='hold_sample',mode='brake',reason='locked_on_release',source_ns=35,
+                     lock_stamp_ns=30,velocity_ne_mps=[.30,0.],wrench_frd=[0.,-5.,0.,0.],filtered_speed_mps=.30))
+    (tmp_path/'pilot.jsonl').write_text(''.join(json.dumps(row)+'\n' for row in rows))
+    write_pre_release_flow_score(tmp_path)
+    result = json.loads((tmp_path/'pre_release_flow_score.json').read_text())
+    assert result['applied_matched_updates']==2
+    assert result['applied_updates_before_joy_release']==1
 def test_b1_disturbance_starts_at_zero_in_frozen_world(tmp_path):
     world = tmp_path/'world.scn'
     world.write_text('<world><current type="uniform"><velocity xyz="0.0 0.3 0.0"/>'

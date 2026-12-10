@@ -40,7 +40,7 @@ def within_corridor(anchor, pose):
     return -.35 <= fwd <= 1.14 and -3.15 <= right <= .35
 
 
-def main():
+def main(*, setup_position=None):
     ap = argparse.ArgumentParser(add_help=False)
     ap.add_argument('--feedback-source', choices=('svin2',), required=True)
     args, _ = ap.parse_known_args()
@@ -54,6 +54,8 @@ def main():
     class SurveyPilot(pilot.Pilot):
         def __init__(self, args, trace):
             super().__init__(args, trace)
+            if setup_position is not None:
+                setup_position(self)
             for obstacle in CONTACTS:
                 self.create_subscription(Marker, '/inspection/contact/'+obstacle, self.on_contact, 10)
 

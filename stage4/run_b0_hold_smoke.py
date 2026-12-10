@@ -5,7 +5,7 @@ import ast
 from contextlib import contextmanager
 from hashlib import sha256
 import json
-from math import dist
+from math import atan2, degrees, dist, hypot
 import os
 from pathlib import Path
 import re
@@ -161,6 +161,46 @@ def write_disturbance_score(run):
         stream.write('\n')
 
 
+def pre_release_flow_metrics(rows):
+    samples = [r for r in rows if r['event']=='hold_sample']
+    release = next((r for r in samples if r['reason']=='locked_on_release'),None)
+    prior = next((r for r in reversed(samples) if release and r['mode']=='manual'
+                  and r['source_ns']<release['source_ns']),None)
+    requested = {r['step']:r for r in rows if r['event']=='variable_current_requested'}
+    applied = [r for r in rows if r['event']=='variable_current_applied' and r['step'] in requested
+               and r['request_source_ns']==requested[r['step']]['source_ns']<=r['source_ns']
+               and r['velocity_ned_mps']==requested[r['step']]['velocity_ned_mps']]
+    before = [r for r in applied if release and r['source_ns']<release['lock_stamp_ns']]
+    before_speed = [hypot(*r['velocity_ned_mps'][:2]) for r in before]
+    before_bearing = [degrees(atan2(r['velocity_ned_mps'][1],r['velocity_ned_mps'][0])) % 360 for r in before]
+    failed = next((r for r in rows if r['event']=='run_failed'),None)
+    braking = [r for r in samples if r['mode']=='brake']
+    duration = ((braking[-1]['source_ns']-braking[0]['source_ns'])/1e9 if braking else None)
+    return dict(scope='scripted already-flowing truth control comparison, not formal H3/SVIn2',
+                  terminal_failure=failed.get('reason') if failed else None,
+                  release_speed_mps=hypot(*release['velocity_ne_mps']) if release else None,
+                  manual_sway_force_n=prior['wrench_frd'][1] if prior else None,
+                  release_sway_force_n=release['wrench_frd'][1] if release else None,
+                  brake_sample_span_s=duration,
+                  last_filtered_brake_speed_mps=braking[-1]['filtered_speed_mps'] if braking else None,
+                  applied_updates_before_joy_release=len(before),
+                  applied_pre_release_speed_minmax_mps=[min(before_speed),max(before_speed)] if before_speed else None,
+                  applied_pre_release_bearing_minmax_deg=[min(before_bearing),max(before_bearing)] if before_bearing else None,
+                  requested_updates=len(requested),applied_matched_updates=len(applied))
+
+
+def write_pre_release_flow_score(run):
+    """Retain applied current and release-transition evidence, including failures."""
+    trace = run/'pilot.jsonl'
+    if not trace.is_file():
+        return
+    result = pre_release_flow_metrics([json.loads(line) for line in trace.read_text().splitlines()])
+    with (run/'pre_release_flow_score.json').open('x') as stream:
+        json.dump(result,stream,indent=2,allow_nan=False)
+        stream.write('\n')
+    return result
+
+
 def snapshot_extra(config, source, build_manifest, pace, pace_build, render_config, probes, *, case='B0'):
     headless = render_config.get('physics_only', False)
     current_step = render_config.get('current_after_hold', False)
@@ -177,12 +217,22 @@ def snapshot_extra(config, source, build_manifest, pace, pace_build, render_conf
         limit_physics_workers(config/'world.scn', render_config['physics_workers'])
     if headless:
         physics = {
-            'case': case, 'fixture_east_limit_m': 1.0 if case == 'B1' else .32,
+            'case': case, 'fixture_east_limit_m': 1.0 if case in ('B1','T5') else .32,
             'fixture_spawn_world_ne_m': [-5.15, 0.],
             'joy_source': 'scripted', 'nominal_surge_mps': .30, 'formal_br_h': False,
         }
         if current_step:
             physics['current_after_hold'] = prepare_current_step(config)
+        if render_config.get('carry_crossflow_integral'):
+            physics['carry_crossflow_integral'] = True
+        if render_config.get('carry_crossflow_return'):
+            physics['carry_crossflow_return'] = True
+        if case == 'T5':
+            current = yaml.safe_load((config/'condition.yaml').read_text())['current']
+            if current.get('profile')!='varying_horizontal' or current.get('variation')!='both':
+                raise ValueError('T5 requires the canonical joint speed/bearing profile')
+            physics['variable_current'] = current
+            copy2(ROOT/'stage1/tools/current_profile.py',config/'stage1_current_profile.py')
         (config/'hold_physics.json').write_text(json.dumps(physics, indent=2)+'\n')
     for key,provenance in probes.items():
         copy2(provenance,config/f'{key}_provenance.json')
@@ -306,7 +356,7 @@ def main():
     cli.add_argument('--feedback-source', choices=('truth', 'svin2'), default='truth')
     cli.add_argument('--physics-only', action='store_true',
                      help='no OpenGL or optical/sonar sensors, truth control probe only')
-    cli.add_argument('--case', choices=('B0','B1'), default='B0')
+    cli.add_argument('--case', choices=('B0','B1','T5'), default='B0')
     cli.add_argument('--current-after-hold', action='store_true',
                      help='B1 physics-only truth probe: apply 0.30 m/s east after achieving hold')
     cli.add_argument('--thrust-clock-build', type=Path, help='isolated physics-only bridge stamp probe provenance')
@@ -331,6 +381,10 @@ def main():
                        help='isolated comparison with proportional horizontal braking')
     brake.add_argument('--limit-brake-integral', action='store_true',
                        help='isolated near-zero PI force guard')
+    brake.add_argument('--carry-crossflow-integral', action='store_true',
+                       help='preserve the unchanged zero-sway loop at release in B1/T5 truth comparison')
+    cli.add_argument('--carry-crossflow-return', action='store_true',
+                     help='T5-only comparison carrying sway integral at the first near-zero return step')
     cli.add_argument('--camera-height', type=int, choices=STEREO_RASTERS, default=480,
                      help='raw virtual stereo mode, preserving horizontal field of view and source rates')
     cli.add_argument('--estimator-image-height', type=int, choices=(360,480),
@@ -356,10 +410,15 @@ def main():
     args = cli.parse_args()
     if args.wall_timeout_s is not None and not 65 <= args.wall_timeout_s <= 300:
         cli.error('outer wall timeout must be in [65, 300] seconds')
-    if args.case == 'B1' and not args.physics_only:
-        cli.error('B1 currently supports only the isolated physics-only probe')
+    if args.case in ('B1','T5') and not args.physics_only:
+        cli.error('B1 and T5 currently support only the isolated physics-only probe')
     if args.current_after_hold and not (args.case == 'B1' and args.physics_only and args.feedback_source == 'truth'):
         cli.error('current-after-hold requires the B1 physics-only truth probe')
+    if args.carry_crossflow_integral and not (args.case in ('B1','T5') and args.physics_only
+            and args.feedback_source=='truth' and not args.current_after_hold):
+        cli.error('crossflow integral carry is for the already-flowing B1/T5 physics-only truth probe')
+    if args.carry_crossflow_return and not (args.case=='T5' and args.carry_crossflow_integral):
+        cli.error('crossflow return carry requires the T5 physics-only crossflow release probe')
     if args.thrust_clock_build is not None and not args.physics_only:
         cli.error('thrust-clock probe is isolated to the physics-only truth arm')
     if args.physics_only and (args.feedback_source != 'truth' or args.camera_height != 480
@@ -505,6 +564,8 @@ def main():
                          render_core_probe=bool(args.render_core_probe),
                          render_runtime_marker=render_runtime_marker,
                          current_after_hold=args.current_after_hold,
+                         carry_crossflow_integral=args.carry_crossflow_integral,
+                         carry_crossflow_return=args.carry_crossflow_return,
                          stereo_gpu_trace=bool(args.render_core_probe and not args.omit_stereo_gpu_trace),
                          wall_pace=args.wall_pace, wall_timeout_s=args.wall_timeout_s)
     if args.physics_only:
@@ -524,7 +585,7 @@ def main():
             output_dir=out,
             pilot_script=HERE / 'hold_smoke_pilot.py',
             extra_topics=(JOY_TOPIC, *(CONTACT_PREFIX + name for name in CONTACTS),
-                          *((CURRENT_REQUEST_TOPIC,) if args.current_after_hold else ())),
+                          *((CURRENT_REQUEST_TOPIC,) if args.current_after_hold or args.case=='T5' else ())),
             snapshot_extra=lambda config: snapshot_extra(
                 config, source, args.svin2_full_qr_build, args.wall_pace, args.paced_simulator_build,
                 render_config, probes, case=args.case),
@@ -532,8 +593,11 @@ def main():
             wall_timeout_s=args.wall_timeout_s or (65/args.wall_pace if args.paced_simulator_build else None),
             headless_truth=args.physics_only,
         )
+    flow_result = None
     if args.current_after_hold:
         write_disturbance_score(out if out.exists() else out.with_name(out.name + '_failed'))
+    elif args.case in ('B1','T5'):
+        flow_result = write_pre_release_flow_score(out if out.exists() else out.with_name(out.name + '_failed'))
     if capture_exit:
         return capture_exit
     try:
@@ -558,6 +622,11 @@ def main():
             raise ValueError('requested stereo timeline is missing')
         if args.paced_simulator_build is not None and f'STAGE4_SIM_WALL_PACE={args.wall_pace:.3f}' not in log:
             raise ValueError('requested wall-pace runtime proof missing')
+        if args.case=='T5' and (flow_result is None or any(
+                v is None or v[0]>=v[1] for v in (
+                    flow_result['applied_pre_release_speed_minmax_mps'],
+                    flow_result['applied_pre_release_bearing_minmax_deg']))):
+            raise ValueError('no proof that T5 speed and bearing both varied before Joy release')
         result = score(out, feedback_source=source)
         result['case'] = args.case
         result['requested_sim_seconds_per_wall_second'] = args.wall_pace

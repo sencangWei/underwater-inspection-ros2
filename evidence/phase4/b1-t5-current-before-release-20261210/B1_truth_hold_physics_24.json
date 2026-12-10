@@ -1,0 +1,60 @@
+{
+  "run": "B1_truth_hold_physics_24",
+  "case": "B1",
+  "feedback_source": "truth",
+  "truth_use": "explicit control comparison and independent bag motion audit",
+  "terminal_completed": true,
+  "carry_crossflow_integral": true,
+  "carry_crossflow_return": false,
+  "flow": {
+    "scope": "scripted already-flowing truth control comparison, not formal H3/SVIn2",
+    "terminal_failure": null,
+    "release_speed_mps": 0.2423458210964535,
+    "manual_sway_force_n": -30.655428056526596,
+    "release_sway_force_n": -30.64038342159136,
+    "brake_sample_span_s": 1.98,
+    "last_filtered_brake_speed_mps": 0.01600963213040026,
+    "applied_updates_before_joy_release": 0,
+    "applied_pre_release_speed_minmax_mps": null,
+    "applied_pre_release_bearing_minmax_deg": null,
+    "requested_updates": 0,
+    "applied_matched_updates": 0
+  },
+  "physical": {
+    "available": true,
+    "joy_release_matches_lock": true,
+    "complete_hold_window": true,
+    "reference": "independent simulator position at the bag Joy release source stamp, world NED, no trajectory fit",
+    "actual_sample_frames": "world_ned position and body FRD velocity rotated into world",
+    "joy_release_source_ns": 17212737314000,
+    "brake_source_ns": 17212757314000,
+    "lock_latch_source_ns": 17212757314000,
+    "return_source_ns": 17214757314000,
+    "hold_source_ns": 17220277314000,
+    "first_hold_end_source_ns": 17230277314000,
+    "actual_xy_at_release_m": [
+      -4.532561064293974,
+      0.2749136767929331
+    ],
+    "actual_horizontal_speed_at_release_mps": 0.24272318711678725,
+    "max_horizontal_overshoot_before_return_m": 0.20905337108580752,
+    "horizontal_error_at_first_return_m": 0.20693100156285407,
+    "actual_hold_duration_s": 10.0,
+    "max_hold_horizontal_error_m": 0.04916181432754332,
+    "final_hold_horizontal_error_m": 0.010855831449474726,
+    "final_10_s_horizontal_error_below_0p10_m": true,
+    "truth_source_samples": 3347,
+    "truth_max_gap_ns": 40000000
+  },
+  "brake_to_return_transitions": [
+    {
+      "source_ns": 17214757314000,
+      "prior_sway_force_n": -24.69748899831812,
+      "first_return_sway_force_n": 0.20527667479383485,
+      "first_return_sway_reference_mps": -0.001406887197753327
+    }
+  ],
+  "final_control_mode": "hold",
+  "final_control_error_m": 0.010937407671147764,
+  "hold_sample_count": 501
+}

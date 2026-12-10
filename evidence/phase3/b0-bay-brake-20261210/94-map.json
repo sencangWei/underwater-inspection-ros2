@@ -1,0 +1,94 @@
+{
+  "run": "B0_svin2_cross_pipe_survey_94",
+  "native_map_unique_stamp_and_hash": 82,
+  "logs": {
+    "live_3d_actual_start.jsonl": {
+      "counts": {
+        "STOP": 2,
+        "planned": 2,
+        "reject:map_missing_stale_or_unbound": 1
+      },
+      "planned": [
+        {
+          "task_s": 66.029999997,
+          "map_stamp_ns": 19856387053551004,
+          "pose_stamp_ns": 19856387943551000,
+          "start_ned_m": [
+            0.5148299623755039,
+            -0.10359841552671975,
+            3.2243423074995023
+          ],
+          "length_m": 2.4134326867271674,
+          "fixed_depth_result": "STOP"
+        },
+        {
+          "task_s": 69.329999998,
+          "map_stamp_ns": 19856391053551004,
+          "pose_stamp_ns": 19856391253551004,
+          "start_ned_m": [
+            0.6265369652869519,
+            -0.12436910981266652,
+            3.13147474507619
+          ],
+          "length_m": 2.4676419537957073,
+          "fixed_depth_result": "not_comparable_native_layer"
+        }
+      ]
+    },
+    "live_3d_queries.jsonl": {
+      "counts": {
+        "planned": 4
+      },
+      "planned": [
+        {
+          "task_s": 60.23,
+          "map_stamp_ns": 19856381953551000,
+          "pose_stamp_ns": null,
+          "start_ned_m": [
+            0.85,
+            -0.15,
+            3.25
+          ],
+          "length_m": 2.3322069871433473,
+          "fixed_depth_result": "STOP"
+        },
+        {
+          "task_s": 63.129999999,
+          "map_stamp_ns": 19856384053551004,
+          "pose_stamp_ns": null,
+          "start_ned_m": [
+            0.85,
+            -0.15,
+            3.25
+          ],
+          "length_m": 2.3322069871433473,
+          "fixed_depth_result": "STOP"
+        },
+        {
+          "task_s": 66.029999997,
+          "map_stamp_ns": 19856387053551004,
+          "pose_stamp_ns": null,
+          "start_ned_m": [
+            0.85,
+            -0.15,
+            3.25
+          ],
+          "length_m": 2.3322069871433473,
+          "fixed_depth_result": "STOP"
+        },
+        {
+          "task_s": 69.029999997,
+          "map_stamp_ns": 19856389553551004,
+          "pose_stamp_ns": null,
+          "start_ned_m": [
+            0.85,
+            -0.15,
+            3.25
+          ],
+          "length_m": 2.3322069871433473,
+          "fixed_depth_result": "STOP"
+        }
+      ]
+    }
+  }
+}

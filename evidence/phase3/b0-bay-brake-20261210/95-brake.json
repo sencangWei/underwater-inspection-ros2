@@ -1,0 +1,45 @@
+{
+  "run": "B0_svin2_cross_pipe_survey_95",
+  "feedback_source": "svin2",
+  "truth_role": "offline evaluation only",
+  "completed": true,
+  "stop": {
+    "event": "task_finished",
+    "source_ns": 19856286147843000,
+    "feedback_source": "svin2",
+    "loss_count": 0,
+    "recovery_count": 0,
+    "task_reference_completed": true,
+    "paused_ns": 0,
+    "target_local": [
+      0.7109250707295461,
+      -0.15532099553587284,
+      3.2485635417997623,
+      0.030612896875641192
+    ]
+  },
+  "target_forward_m": 0.69,
+  "metrics": {
+    "truth": {
+      "peak_forward_m": 0.6111809906262727,
+      "peak_forward_task_s": 67.0,
+      "overshoot_m": 0.0,
+      "last_forward_m": 0.6111809906262727,
+      "last_forward_speed_mps": 0.040893224006849554,
+      "max_forward_speed_mps": 0.07250589463681177,
+      "sample_count": 2301
+    },
+    "estimated": {
+      "peak_forward_m": 0.56044683907961,
+      "peak_forward_task_s": 66.99,
+      "overshoot_m": 0.0,
+      "last_forward_m": 0.56044683907961,
+      "last_forward_speed_mps": 0.04967641585622525,
+      "max_forward_speed_mps": 0.07305265317968486,
+      "sample_count": 230
+    }
+  },
+  "approach_wrench_samples": 1912,
+  "guard_diagnostic_samples": 92,
+  "first_reverse_instead_of_forward": null
+}

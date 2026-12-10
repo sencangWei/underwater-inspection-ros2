@@ -123,7 +123,7 @@ def spawn(log,processes,label,argv,extra_env=None):
 def main(argv=None, *, output_dir=None, pilot_script=None, extra_topics=(), snapshot_extra=None,
          full_qr_native=None, wall_timeout_s=None, headless_truth=False):
     cli=argparse.ArgumentParser(description=__doc__)
-    cli.add_argument('case',choices=('B0','B1') if headless_truth else ('B0','T2'))
+    cli.add_argument('case',choices=('B0','B1','T5') if headless_truth else ('B0','T2'))
     cli.add_argument('feedback_source',choices=('truth','svin2'))
     cli.add_argument('sequence',type=int)
     cli.add_argument('--domain',type=int,required=True)

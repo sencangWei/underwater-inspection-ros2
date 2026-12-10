@@ -1,0 +1,18 @@
+{
+  "run": "B0_svin2_cross_pipe_survey_96_failed",
+  "native_map_unique_stamp_and_hash": 82,
+  "logs": {
+    "live_3d_actual_start.jsonl": {
+      "counts": {
+        "STOP": 2
+      },
+      "planned": []
+    },
+    "live_3d_queries.jsonl": {
+      "counts": {
+        "STOP": 1
+      },
+      "planned": []
+    }
+  }
+}

@@ -17,7 +17,7 @@ from scipy.ndimage import label
 from guarded_stereo_rays import DEPTH_LIMIT_M, STEP_M, RayGrid, free_depth, reserve_voxel_end
 from local_mapping_odom import FLIP, ODOM
 from reconstruct_stereo_surface import (
-    PATCH_STEP_PX, cloud_xyz, eligible_pair, read_poses, read_views, view_support,
+    PATCH_STEP_PX, STEREO_ORIENTATION_GATE_MIN, cloud_xyz, eligible_pair, read_poses, read_views, view_support,
 )
 from score_surface_reconstruction import (
     camera_snapshots, observable, score, surface_targets, truth_at, truth_poses,
@@ -287,7 +287,7 @@ def main():
         cv2.setNumThreads(2)
         t = perf_counter()
         counts = Counter()
-        orientation_min = .65 if a.orientation_gate else 0.
+        orientation_min = STEREO_ORIENTATION_GATE_MIN if a.orientation_gate else 0.
         with sqlite3.connect(raw.as_uri()+'?mode=ro',uri=True) as db:
             poses = read_poses(db)
             if stop_tick is not None:

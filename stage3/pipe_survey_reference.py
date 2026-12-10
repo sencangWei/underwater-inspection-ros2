@@ -172,8 +172,11 @@ def main():
     floor_look = os.environ.get('STAGE3_CROSS_PIPE_FLOOR_LOOK') == '1'
     functional_bay = os.environ.get('STAGE3_CROSS_PIPE_FUNCTIONAL_BAY') == '1'
     observed_start = os.environ.get('STAGE3_CROSS_PIPE_OBSERVED_START') == '1'
+    approach_brake = os.environ.get('STAGE3_CROSS_PIPE_APPROACH_BRAKE') == '1'
     if observed_start and not functional_bay:
         raise SystemExit('observed-start approach requires the functional bay')
+    if approach_brake and not observed_start:
+        raise SystemExit('approach brake requires the observed-start approach')
     if functional_bay:
         pilot.qualified_pilot.CONTACTS += (BAY_CONTACT,)
     if sum((early,revisit,oblique,timing,stations,floor_look,functional_bay))>1:
@@ -186,6 +189,10 @@ def main():
     pilot.within_corridor = lambda anchor, pose: within_corridor(
         anchor, pose, upstream=revisit or oblique or stations or floor_look or functional_bay, oblique=oblique)
     pilot.TASK_SECONDS = TIMING_SECONDS if timing else float(knots[-1,0])
+    if approach_brake:
+        from bay_approach_brake import attach_approach_brake
+
+        return pilot.main(setup_position=attach_approach_brake)
     return pilot.main()
 
 
