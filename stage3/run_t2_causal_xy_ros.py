@@ -5,6 +5,7 @@ import csv
 import json
 import os
 from pathlib import Path
+import shutil
 import time
 
 from nav_msgs.msg import Odometry
@@ -22,7 +23,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("capture", type=Path)
     parser.add_argument("out", type=Path)
-    parser.add_argument("--startup-build", type=Path)
+    build = parser.add_mutually_exclusive_group()
+    build.add_argument("--startup-build", type=Path, help="reproduce the original 24-frame startup probe")
+    build.add_argument("--full-qr-sonar-shadow", type=Path,
+                       help="use the frozen 20-frame QR attitude with native sonar disabled")
     args = parser.parse_args()
     source, out = args.capture.resolve(), args.out.resolve()
     events = [json.loads(line) for line in (source / "pilot.jsonl").read_text().splitlines()]
@@ -31,9 +35,20 @@ def main():
     end = int(next(e["source_ns"] for e in events if e["event"] == "task_finished"))
     if not 0 <= start - release <= 100_000_000:
         parser.error("requires a supported stationary release")
+    if args.full_qr_sonar_shadow:
+        proof = json.loads(args.full_qr_sonar_shadow.read_text())
+        if (proof.get("passed") is not True
+                or proof.get("only_replaced_archive_members") != ["Map.cpp.o"]
+                or proof.get("environment", {}).get("STAGE2_SQRT_FULL_TARGET_QR") != "1"):
+            parser.error("requires a verified isolated full-target-QR build")
     if out.exists() or out.with_name(out.name + "_failed").exists():
         parser.error("use a new evidence path")
     out.mkdir(parents=True)
+    snapshot = out / "config_snapshot"
+    snapshot.mkdir()
+    shutil.copy2(__file__, snapshot)
+    if args.full_qr_sonar_shadow:
+        shutil.copy2(args.full_qr_sonar_shadow, snapshot / "full-target-qr-build.json")
     for key in list(os.environ):
         if key.startswith("STAGE2_"):
             del os.environ[key]
@@ -75,12 +90,19 @@ def main():
         node.create_subscription(Odometry, ODOM, attitude, qos)
         node.create_subscription(String, SONAR, acoustic, 32)
 
-    rc = native.replay(source, out / "native-replay", 24, solver_trace=True,
-                       reprojection_build=args.startup_build, observer_setup=setup)
+    if args.full_qr_sonar_shadow:
+        rc = native.replay(source, out / "native-replay", 20, relative_mode="off",
+                           paired_marginals="full-target-qr", paired_sonar_ab=True,
+                           paired_sha=proof["candidate_sha256"],
+                           paired_binary=Path(proof["candidate"]).resolve(), observer_setup=setup)
+    else:
+        rc = native.replay(source, out / "native-replay", 24, solver_trace=True,
+                           reprojection_build=args.startup_build, observer_setup=setup)
     for name, header, rows in [
         ("arrival.csv", ("topic", "source_ns", "observer_monotonic_receipt_ns"), arrivals),
-        ("xy.csv", ("source_ns", "x_m", "y_m", "vx_mps", "vy_mps", "recent_acoustic", "control_valid"),
-         ((s.tick, *s.position, *s.velocity, s.recent_acoustic, False) for s in samples)),
+        ("xy.csv", ("source_ns", "x_m", "y_m", "vx_mps", "vy_mps", "recent_acoustic", "control_valid",
+                    "imu_only_x_m", "imu_only_y_m"),
+         ((s.tick, *s.position, *s.velocity, s.recent_acoustic, False, *s.imu_only_position) for s in samples)),
     ]:
         with (out / name).open("x", newline="") as log:
             writer = csv.writer(log)
@@ -94,6 +116,8 @@ def main():
     report = dict(passed=not rc and continuous and bool(fresh), native_replay_exit=rc,
                   continuous_to_end=continuous, samples=len(samples), fresh_samples=len(fresh),
                   accepted_acoustic=engine.updates, control_valid=False, truth_or_actuation_replayed=False,
+                  native_sonar_factors_active=not bool(args.full_qr_sonar_shadow),
+                  attitude_assumption="native orientation plus gyro, stationary supported release",
                   unsupported_tail_s=(end - fresh[-1].tick) / NS if fresh else None)
     (out / "summary.json").write_text(json.dumps(report, indent=2) + "\n")
     print(json.dumps(report, indent=2))

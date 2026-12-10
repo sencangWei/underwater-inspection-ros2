@@ -45,6 +45,11 @@ def score(capture, run, out):
         native = list(csv.DictReader(f))
     if any(r["control_valid"] != "False" for r in stream):
         raise ValueError("expected diagnostic-only outputs")
+    sonar_off = info.get("native_sonar_factors_active") is False
+    if sonar_off and not (base_command.get("paired_sonar_ab") is True
+                          and base_command.get("paired_marginals") == "full-target-qr"
+                          and base_command["environment"]["STAGE2_RELATIVE_XY_MODE"] == "off"):
+        raise ValueError("shadow must hold native sonar off through the frozen QR replay")
     bag, = (capture/"raw").glob("*.db3")
     with sqlite3.connect(bag.as_uri()+"?mode=ro", uri=True) as db:
         truth = [m for _, m in load_rows(db, "/bluerov2/odometry", Odometry)]
@@ -59,10 +64,16 @@ def score(capture, run, out):
     ref, base, corrected = aligned_errors(ticks, xy, native_times, native_poses, truth_times, truth_poses)
     fresh = np.array([r["recent_acoustic"] == "True" for r in stream])
     base_error, xy_error = [np.linalg.norm(p-ref, axis=1) for p in (base, corrected)]
-    summary = dict(samples=len(ticks), fresh_samples=int(fresh.sum()), truth_used_only_for_scoring=True)
+    estimate_errors = dict(native_rms_m=base_error,causal_xy_rms_m=xy_error)
+    if stream and "imu_only_x_m" in stream[0]:
+        shadow_imu = np.array([[float(r["imu_only_x_m"]),float(r["imu_only_y_m"])] for r in stream])
+        _, _, imu = aligned_errors(ticks, shadow_imu, native_times, native_poses, truth_times, truth_poses)
+        estimate_errors["attitude_aided_imu_only_rms_m"] = np.linalg.norm(imu-ref,axis=1)
+    summary = dict(samples=len(ticks), fresh_samples=int(fresh.sum()), truth_used_only_for_scoring=True,
+                   native_sonar_factors_active=info.get("native_sonar_factors_active"))
     for label, mask in (("entire_task", np.ones(len(ticks), dtype=bool)), ("fresh_only", fresh)):
         summary[label] = {name: round(float(np.sqrt(np.mean(err[mask]**2))), 6)
-                          for name, err in (("native_rms_m", base_error), ("causal_xy_rms_m", xy_error))}
+                          for name, err in estimate_errors.items()}
     out.mkdir(parents=True, exist_ok=False)
     with (out/"error.csv").open("x", newline="") as log:
         writer = csv.writer(log)
