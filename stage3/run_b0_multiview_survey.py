@@ -286,6 +286,7 @@ def main():
                                      '--pilot', str(result/'pilot.jsonl'),
                                      '--output', str(result/'live_3d_queries.jsonl'),
                                      '--task-seconds', str(BAY_SECONDS),
+                                     *(['--observe-demo-tail'] if args.pipe_demo_paced_build else []),
                                      '--ros-args','-p','use_sim_time:=true']
         return {label: placed_command(label, argv) for label, argv in jobs.items()}
 
@@ -335,6 +336,8 @@ def main():
             demo += f'offscreen_runtime_marker={OFFSCREEN_MARKER}\n'
         if paced_simulator:
             demo += f'demo_wall_pace={DEMO_PACE:.2f}\nrealtime_performance=false\n'
+            if args.pipe_bay_live_query:
+                demo += 'demo_query_passive_tail_s=4\n'
         (conf / 'survey-profile.txt').write_text(
             f'feedback=svin2\nseconds={task_s}\nwall_timeout_s={timeout_s}\n'
             f'route={route}\nflags={" ".join(PROFILE)}\n{demo}')

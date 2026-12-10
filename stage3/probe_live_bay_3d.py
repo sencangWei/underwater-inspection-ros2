@@ -35,6 +35,7 @@ PERIOD_NS = 1_000_000_000
 BRACKET_NS = 100_000_000
 TASK_LEAD_NS = 8_000_000_000
 TAIL_NS = 2_000_000_000
+DEMO_TAIL_NS = 4_000_000_000
 
 
 def stable_alignment(transforms, stamp):
@@ -102,6 +103,7 @@ class Observer(Node):
         super().__init__('stage3_live_bay_3d_probe')
         self.pilot=args.pilot
         self.task_ns=round(args.task_seconds*1e9)
+        self.tail_ns=DEMO_TAIL_NS if args.observe_demo_tail else TAIL_NS
         self.decoder,self.output=decoder,output
         self.maps=deque(maxlen=12)
         self.transform={}
@@ -164,13 +166,13 @@ class Observer(Node):
         if start is None:
             return
         now=self.get_clock().now().nanoseconds
-        if finish is not None and now>finish+TAIL_NS:
+        if finish is not None and now>finish+self.tail_ns:
             return
         eligibility=start+max(0,self.task_ns-TASK_LEAD_NS)
         for stamp,msg in sorted(self.maps,key=lambda ref:ref[0],reverse=True):
             if not (stamp>=eligibility and stamp>=self.last_job+PERIOD_NS
                     and stamp<=now and stamp in self.admitted and stamp in self.poses
-                    and (finish is None or stamp<=finish+TAIL_NS)):
+                    and (finish is None or stamp<=finish+self.tail_ns)):
                 continue
             alignment=stable_alignment(self.transform,stamp)
             if alignment is None:
@@ -189,6 +191,8 @@ def main():
     parser.add_argument('--pilot',type=Path,required=True)
     parser.add_argument('--output',type=Path,required=True)
     parser.add_argument('--task-seconds',type=float,required=True)
+    parser.add_argument('--observe-demo-tail', action='store_true',
+                        help='query through 4 s of the existing 5.25 s passive capture tail')
     args,ros_args=parser.parse_known_args()
     if not math.isfinite(args.task_seconds) or args.task_seconds<=8.:
         parser.error('nominal task must exceed 8 seconds')

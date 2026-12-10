@@ -1,6 +1,44 @@
-# 现场演示 · 一次实时闭环
+# 现场演示 · 云端分段排练与整场验收
 
-演示默认现场启动 Stonefish，使用原生 720p 双目和同一仿真时钟，在同一趟运行依次演示下列功能。视频、历史录包与旧图仅作备份说明，不能替代实时证据。
+## 2026-12-10 云端分段演示
+
+这场演示由云服务器直接发程序手柄，不依赖远程桌面或操作员网络来执行松杆。三个片段都是现场仿真，反馈源和速度不能混报。
+
+| 片段 | 现场看什么 | 已验证边界 |
+|---|---|---|
+| B0 原生 720p 建图 | 实时相机、IMU、Bar30、逐束 Ping360，原生 3D OctoMap、占据图俯视投影、三维查询剖面 | 采用明确标注的 0.60 倍墙钟节奏。ROV 按采集航线运动，在线查询只读，不驱动推进器。灰色是未知，不能通行。 |
+| P01 绕管跟踪 | 同深路线被挡，规划器生成下潜绕行路线，Stonefish 中的艇跟随，计划与实际轨迹并排显示 | 已知地图和真值位置反馈，专测控制，不是在线建图闭环。云端 #01 无碰撞，最小艇体净距 0.235 m，到达误差 0.118 m。 |
+| B1 锁点后抗流 | 前推、松杆、刹车、拉回、保持。确认锁点后向东注入 0.30 m/s 水流 | 真值反馈对照。云端 #11/#12 从水流确认后均保持至少 10 仿真秒，峰值偏移 12.10 ± 0.02 cm，10 秒偏移 1.24 ± 0.01 cm（n=2，样本标准差）。 |
+| B0 SVIn2 锁点 | 原生 720p、同一程序手柄，显示控制状态和估计新鲜度，末尾对照独立真值审计 | 云端 #102，0.60 倍墙钟，真值仅录包供离线评测。10 仿真秒保持窗口峰值 5.06 cm，末值 1.43 cm；单次功能演示。 |
+
+浏览器只读。当前桌面 SSH 转发端口为 **8768**（建图）、**8767**（绕管）、**8765**（B1 抗流）。没有新消息时显示陈旧状态，不能拿旧画面冒充正在运行。原始双目 1280×720；浏览器预览为减轻传输单独缩小，不影响录包和 SVIn2。
+
+用云端仓库根目录和已部署的 `activate-720p.sh`，换未占用的序号逐段跑。不要并发运行重载的建图和锁点。监视器的 `--pilot-log` 与 `--query-log` 必须指向当次目录，ROS 域亦需对应。原速 720p 的反馈过期问题仍未通过，不通过放宽 250 ms 准入或切换真值掩盖。
+
+```bash
+source /root/autodl-tmp/stage4/activate-720p.sh
+qr=evidence/phase3/T2_svin2_full_target_qr_build_01/summary.json
+off=.local/stage4-offscreen-loading-02/build_provenance.json
+pace=.local/stage4-hold-pace-probe-01/build_provenance.json
+
+# 分别运行，替换 SEQ, PIDSEQ, HOLDSEQ, ESTSEQ 为各自未用的序号
+python3 stage3/run_b0_multiview_survey.py --cross-pipe --pipe-functional-bay \
+  --pipe-bay-floor-look --pipe-bay-live-map --pipe-bay-live-query --pipe-camera-height 720 \
+  --pipe-demo-estimator-budget --pipe-demo-paced-build "$pace" --pipe-offscreen-core-build "$off" \
+  --pipe-full-qr-build "$qr" --pipe-native-cpus 2,3,4,5,6,7 \
+  --pipe-aux-cpus 12,13,14,15,16,17,18,19,20,21 --pipe-dispatch-on-pair --sequence SEQ --domain 212
+python3 stage4/run_known_pipe_tracking.py --sequence PIDSEQ --domain 215
+python3 stage4/run_b0_hold_smoke.py --physics-only --case B1 --current-after-hold \
+  --sequence HOLDSEQ --domain 210
+python3 stage4/run_b0_hold_smoke.py --case B0 --feedback-source svin2 --camera-height 720 \
+  --demo-estimator-budget --dispatch-on-pair --trace-visual-support --svin2-full-qr-build "$qr" \
+  --render-core-probe "$off" --omit-stereo-gpu-trace --wall-timeout-s 180 \
+  --wall-pace .60 --paced-simulator-build "$pace" --sequence ESTSEQ --domain 214
+```
+
+## 整场原速验收目标
+
+整场目标是现场启动 Stonefish，使用原生 720p 双目和同一仿真时钟，在同一趟原速运行依次演示下列功能。视频、历史录包与旧图仅作备份说明，不能替代实时证据。
 
 | 顺序 | 操作员看到什么 | 必须在现场核对 |
 |---|---|---|
@@ -16,7 +54,7 @@
 
 1. 4090D 原速 720p B0 的反馈源、时效、四路传感器、松杆控制状态和 GPU 都通过独立检查。2026-12-10 #94 已确认采集与渲染，尚未通过估计反馈时效，不能标作闭环。
 2. 在同一云端部署并核对现有 Stage 3 功能湾和 Nav2。既有 #18 证明地图实时更新及只读三维查询，艇实际由采集脚本移动，因此尚需把安全的路径跟踪接入并验证接管／STOP。不要把历史 480p 结果变更标签为 720p。
-3. B1 先完成真实的恒流松杆保持再谈 DOB 开关和 T5。现有 B1 真值预检在刹车超时，没有守点结果可展示为达标。
+3. B1 的锁后阶跃对照已通过。还要验证来流中松杆、DOB 开关对照及速度和方向都变化的 T5，不把锁后阶跃当作这些工况的结果。
 4. 接只读实时评测页并和封包后审计对账。保存本次 run ID、各路状态、时间戳、截图、原始包与最终指标，不混用不同试次。整场成功至少一次完整排练，无录包替换、无静默降分辨率、无真值控制。
 
 相关证据与入口见[原生 720p 启动](720p_gpu_handoff.md)、[本机真值预检](local_truth_validation.md)和[阶段三运行说明](../stage3/README.md)。
