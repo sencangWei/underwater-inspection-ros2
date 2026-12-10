@@ -17,6 +17,18 @@ build=evidence/phase3/T2_svin2_full_target_qr_build_01/summary.json
 python3 stage4/preflight_hold_720p.py --require-nvidia --qr-build "$build"
 ```
 
+### 无桌面容器
+
+桌面 GLX 不是唯一可用路径。AutoDL 4090D 已验证独立 SDL 2.32.10 的 EGL `offscreen` 后端。系统没有 `DISPLAY` 时，不要用软件渲染代替。在已经安装的容器使用 `source /root/autodl-tmp/stage4/activate-720p.sh`，或在另一容器先加载 `/opt/ros/humble/setup.bash`、本仓库 `install/local_setup.bash` 与源钟桥，再配置如下。
+
+```bash
+export SDL_VIDEODRIVER=offscreen
+export LD_LIBRARY_PATH="${STAGE4_SDL_LIBRARY_DIR:?set the tested SDL2 library directory}:$LD_LIBRARY_PATH"
+python3 stage4/preflight_hold_720p.py --renderer-probe sdl --require-nvidia --qr-build "$build"
+```
+
+Ubuntu 22.04 的源码安装使用 `install/local_setup.bash`，不链载其他本机工作区。若从 colcon 的开发链接安装迁移，除解引用 `install/`，还要带上 `build/{stonefish_control,stonefish_thruster_manager,underwater_inspection}` 下的 Python 包、egg 元数据和 `pythonpath_develop.dsv`。本次复用的是同绝对路径下的冻结二进制与着色器、模型资产，未上传凭据或录包。SDL 取自 [官方 2.32.10 发布](https://github.com/libsdl-org/SDL/releases/tag/release-2.32.10)，在兼容 Jammy 上启用 `SDL_OFFSCREEN`、`SDL_OPENGL`、`SDL_OPENGLES` 的共享构建，未替换容器系统驱动。
+
 ## 原速跑法与证据
 
 预查通过后，换未用的序号和空闲 DDS 域。保持原速，不传 `--wall-pace` 或 `--estimator-image-height`。这是 `svin2` 反馈的程序手柄冒烟，真值只用于离线评测。
@@ -30,6 +42,8 @@ run=evidence/phase4/B0_svin2_hold_smoke_91  # 未完成时使用实际生成的 
 python3 stage4/audit_hold_stereo_profile.py "$run" --require-native-raster --out "$run/stereo_audit.json"
 python3 stage4/audit_hold_visual_support.py "$run" --window whole --out "$run/visual_audit.json"
 ```
+
+新 GPU 的第一次着色器和场景初始化可能超过默认 65 秒外部进程看门狗。AutoDL #91 在场景加载时被该看门狗收尾，未进入 `/clock`。复跑用 `--wall-timeout-s 180` 给启动过程留时间，不更改 250 ms 准入、控制周期、10 秒保持或仿真墙钟速度。
 
 若进入任务，用 `audit_hold_latency.py --window task` 和 `audit_hold_visual_support.py --window task` 分别保存延迟与控制器所用位姿的特征统计。未进入任务改看 `--window prefix`；不要把启动阶段的特征数当作定点期间的证据。只有闭环完成才用 `audit_hold_smoke_truth.py` 计算真实误差。主要比对原生分辨率、配对率与断帧间隔、端到端反馈年龄与超时次数、以及刹车／回拉／保持是否完成。视觉审计报告的是每目关联到已初始化地标的观测数，不是几何内点数或达标门槛。B0 跑通后再到浑浊度和流场工况验证，不能用 B0 特征数承诺浑水可用。
 

@@ -243,7 +243,11 @@ def main():
                      help='record native per-eye feature and initialized-landmark observations')
     cli.add_argument('--wall-pace', type=float, default=1., help='diagnostic simulated seconds per wall second')
     cli.add_argument('--paced-simulator-build', type=Path, help='required build provenance for wall pace below 1')
+    cli.add_argument('--wall-timeout-s', type=int, default=None,
+                     help='outer process watchdog, including graphics initialization, without changing source-time gates')
     args = cli.parse_args()
+    if args.wall_timeout_s is not None and not 65 <= args.wall_timeout_s <= 300:
+        cli.error('outer wall timeout must be in [65, 300] seconds')
     if args.case == 'B1' and not args.physics_only:
         cli.error('B1 currently supports only the isolated physics-only probe')
     if args.thrust_clock_build is not None and not args.physics_only:
@@ -365,7 +369,7 @@ def main():
                          trace_visual_support=args.trace_visual_support,
                          render_core_probe=bool(args.render_core_probe),
                          stereo_gpu_trace=bool(args.render_core_probe and not args.omit_stereo_gpu_trace),
-                         wall_pace=args.wall_pace)
+                         wall_pace=args.wall_pace, wall_timeout_s=args.wall_timeout_s)
     if args.physics_only:
         render_config.update(physics_only=True, profile='none_physics_only', msis_stereo_coschedule=False,
                              camera_height=None, raw_stereo_width_height=None,
@@ -387,7 +391,7 @@ def main():
                 config, source, args.svin2_full_qr_build, args.wall_pace, args.paced_simulator_build,
                 render_config, probes, case=args.case),
             full_qr_native=native,
-            wall_timeout_s=65/args.wall_pace if args.paced_simulator_build is not None else None,
+            wall_timeout_s=args.wall_timeout_s or (65/args.wall_pace if args.paced_simulator_build else None),
             headless_truth=args.physics_only,
         )
     if capture_exit:

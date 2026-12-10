@@ -83,6 +83,7 @@ def test_physics_snapshot_has_no_estimator_configuration(tmp_path):
     ['--physics-only', '--camera-height', '720'],
     ['--case', 'B1'],
     ['--thrust-clock-build', 'outside-physics.json'],
+    ['--wall-timeout-s', '301'],
 ])
 def test_control_only_options_cannot_change_estimator_or_rendered_lane(monkeypatch, options):
     monkeypatch.setattr(sys, 'argv', ['runner', '--sequence', '1', '--domain', '209', *options])
