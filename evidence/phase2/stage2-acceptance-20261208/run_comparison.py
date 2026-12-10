@@ -57,12 +57,18 @@ def config_snapshot(out,args):
     install_support(scene)
     robot=directory/'robot.scn'
     doc=ET.parse(robot)
-    sonar_sensor=doc.find('.//sensor[@name="msis"]')
-    sonar=sonar_sensor.find('settings')
-    lo,hi=args.msis_sector_bins
-    sonar.set('rotation_min',f'{lo*.9:.1f}'); sonar.set('rotation_max',f'{hi*.9:.1f}')
-    if args.msis_beam_rate_hz is not None:
-        sonar_sensor.set('rate',str(args.msis_beam_rate_hz))
+    if args.headless_truth:
+        for parent in doc.getroot().iter():
+            for child in parent.findall('sensor'):
+                if child.get('name') in ('camera_left','camera_right','msis'):
+                    parent.remove(child)
+    else:
+        sonar_sensor=doc.find('.//sensor[@name="msis"]')
+        sonar=sonar_sensor.find('settings')
+        lo,hi=args.msis_sector_bins
+        sonar.set('rotation_min',f'{lo*.9:.1f}'); sonar.set('rotation_max',f'{hi*.9:.1f}')
+        if args.msis_beam_rate_hz is not None:
+            sonar_sensor.set('rate',str(args.msis_beam_rate_hz))
     if args.imu_noise_vectors:
         # Stonefish 1.6 ParseVector requires three components. Preserve each
         # intended scalar as its original independent per-axis standard deviation.
@@ -80,6 +86,8 @@ def config_snapshot(out,args):
     for f in [ROOT/'install/share/stonefish_control/config/bluerov2/hybrid_controller.yaml',
               assets/'data/robots/bluerov2/config/dynamics_params.yaml',ROOT/'stage1/config/fastdds.xml', HERE/'pilot.py']:
         shutil.copy2(f,directory/f.name)
+    if args.headless_truth:
+        return scene,assets,directory  # No SVIn2 configuration or inputs in this truth-only lane.
     # Live B0 and T2 use the same 480p camera mount and source stamps. Retain
     # both optical sets defined by the original condition files in the scene.
     params=(HERE/'sim-intended-imu-density.yaml' if args.sim_imu_density else
@@ -113,9 +121,9 @@ def spawn(log,processes,label,argv,extra_env=None):
 
 
 def main(argv=None, *, output_dir=None, pilot_script=None, extra_topics=(), snapshot_extra=None,
-         full_qr_native=None, wall_timeout_s=None):
+         full_qr_native=None, wall_timeout_s=None, headless_truth=False):
     cli=argparse.ArgumentParser(description=__doc__)
-    cli.add_argument('case',choices=('B0','T2'))
+    cli.add_argument('case',choices=('B0','B1') if headless_truth else ('B0','T2'))
     cli.add_argument('feedback_source',choices=('truth','svin2'))
     cli.add_argument('sequence',type=int)
     cli.add_argument('--domain',type=int,required=True)
@@ -146,6 +154,9 @@ def main(argv=None, *, output_dir=None, pilot_script=None, extra_topics=(), snap
                      help='one Ping360 measurement path, avoiding correlated native range residuals')
     cli.add_argument('--visual-ransac-budget-gate',action='store_true')
     args=cli.parse_args(argv)
+    args.headless_truth=headless_truth
+    if headless_truth and args.feedback_source!='truth':
+        cli.error('the simulator without camera and sonar accepts only explicit truth feedback')
     args.msis_sector_bins=(0,35) if args.msis_sector=='right' else (-32,16)
     if (args.sequence<=0 or not 1<=args.domain<=232 or args.domain==73 or
         Path(os.environ.get('STAGE1_BRIDGE_BUILD_ROOT','')).resolve()!=CLOCK):
@@ -209,19 +220,25 @@ def main(argv=None, *, output_dir=None, pilot_script=None, extra_topics=(), snap
                  sim_imu_density=args.sim_imu_density,sim_static_bias_diagnostic=args.sim_static_bias_diagnostic,
                  preserve_rotation_only_translation=args.preserve_rotation_only_translation,
                  injected_fault='withhold_left_sensor_for_4s_at_task_plus_3s' if args.fault_left_camera else None)
+    if headless_truth:
+        summary.update(physics_only=True, disabled_sensors=['camera_left','camera_right','msis'])
     try:
         scene,assets,cfg=config_snapshot(out,args)
         if snapshot_extra is not None:
             snapshot_extra(cfg)
         bridge=CLOCK/'bridge-install'
-        sim=bridge/'lib/stonefish_ros2/stonefish_simulator'
+        binary='stonefish_simulator_nogpu' if headless_truth else 'stonefish_simulator'
+        sim=bridge/'lib/stonefish_ros2'/binary
         os.environ['LD_LIBRARY_PATH']=f'{bridge}/lib:{os.environ.get("LD_LIBRARY_PATH","")}'
         with (out/'run.log').open('x',buffering=1) as log:
             launch=lambda name,argv,env=None: spawn(log,processes,name,[str(x) for x in argv],env)
             fault_topics=['/stage2/fault/left_image'] if args.fault_left_camera else []
             if args.ping360_relative:
                 fault_topics.append('/stage2_acoustic/relative_xy')
-            launch('bag',['ros2','bag','record','--storage','sqlite3','-o',out/'raw',*TOPICS,*fault_topics,*extra_topics])
+            topics=([topic for topic in TOPICS if not topic.startswith(('/bluerov2/stereo/', '/bluerov2/msis/',
+                                                                      '/stage2_vio/'))]
+                    if headless_truth else TOPICS)
+            launch('bag',['ros2','bag','record','--storage','sqlite3','-o',out/'raw',*topics,*fault_topics,*extra_topics])
             if args.ping360_relative:
                 front=[sys.executable,ROOT/'stage2/ping360_stream.py',out,out/'ping360.jsonl',
                        '--sector',*args.msis_sector_bins]
@@ -295,7 +312,8 @@ def main(argv=None, *, output_dir=None, pilot_script=None, extra_topics=(), snap
             pilot=launch('pilot',[sys.executable,pilot_script or HERE/'pilot.py','--feedback-source',args.feedback_source,
                                   '--config',cfg,'--trace',out/'pilot.jsonl',
                                   *(['--resume-bench-task'] if args.resume_bench_task else [])])
-            launch('stonefish',[sim,assets,scene,'100.0','640','480','low','--ros-args','-r','__ns:=/stage1_sim',
+            graphics=[] if headless_truth else ['640','480','low']
+            launch('stonefish',[sim,assets,scene,'100.0',*graphics,'--ros-args','-r','__ns:=/stage1_sim',
                                 '-p','use_sim_time:=true'])
             launch('graph',[sys.executable,HERE/'capture_graph.py',out/'graph.json'])
             end=time.monotonic()+65

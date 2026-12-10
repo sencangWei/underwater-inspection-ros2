@@ -1,4 +1,4 @@
-"""Run the free-body B0 station hold smoke in an isolated local ROS domain."""
+"""Run a free-body station hold smoke in an isolated local ROS domain."""
 
 import argparse
 import ast
@@ -12,6 +12,8 @@ from shutil import copy2
 import sys
 from xml.etree import ElementTree as ET
 
+from build_hold_thrust_clock import (BASELINE as THRUST_BASELINE,
+                                     LIBRARY as THRUST_LIBRARY, MARKER as THRUST_MARKER)
 from hold_smoke_topics import CONTACTS, CONTACT_PREFIX, JOY_TOPIC
 from score_hold_smoke import score
 
@@ -80,17 +82,32 @@ def apply_stereo_raster(config, height):
     application.write_text(revised)
 
 
-def snapshot_extra(config, source, build_manifest, pace, pace_build, render_config, probes):
+def snapshot_extra(config, source, build_manifest, pace, pace_build, render_config, probes, *, case='B0'):
+    headless = render_config.get('physics_only', False)
     (config / 'station_hold_scope.txt').write_text(
-        f'B0 free-body, scripted Joy, feedback={source}, not formal BR/H.\n'
+        f'{case} free-body, scripted Joy, feedback={source}, not formal BR/H.\n'
         + (f'Wall-pace diagnostic: {pace:.3f}; not realtime.\n' if pace_build else 'Nominal wall pace.\n')
+        + ('Physics-only truth lane; camera and MSIS disabled.\n' if headless else '')
         + ('Truth recorded for offline evaluation only.\n' if source == 'svin2' else ''),
         encoding='utf-8',
     )
     (config/'render_lane.json').write_text(json.dumps(render_config, indent=2)+'\n')
+    if headless:
+        (config/'hold_physics.json').write_text(json.dumps({
+            'case': case, 'fixture_east_limit_m': 1.0 if case == 'B1' else .32,
+            'fixture_spawn_world_ne_m': [-5.15, 0.],
+            'joy_source': 'scripted', 'nominal_surge_mps': .30, 'formal_br_h': False,
+        }, indent=2)+'\n')
     for key,provenance in probes.items():
         copy2(provenance,config/f'{key}_provenance.json')
-    if render_config['camera_height'] != 480:
+    if headless:
+        condition = config/'condition.yaml'
+        revised, count = re.subn(r'^camera_profile: 480p$', 'camera_profile: disabled_physics_probe',
+                                 condition.read_text(), flags=re.MULTILINE)
+        if count != 1:
+            raise ValueError('expected the known virtual camera profile before disabling it')
+        condition.write_text(revised)
+    elif render_config['camera_height'] != 480:
         apply_stereo_raster(config,render_config['camera_height'])
         condition = config/'condition.yaml'
         raster_profile = '720p' if render_config['camera_height'] == 720 else '360p_diagnostic'
@@ -116,6 +133,8 @@ def snapshot_extra(config, source, build_manifest, pace, pace_build, render_conf
         sources += ('audit_hold_smoke_truth.py',)
     if pace_build is not None:
         sources += ('build_hold_paced_sim.py',)
+    if 'thrust_clock' in probes:
+        sources += ('build_hold_thrust_clock.py',)
     for name in sources:
         copy2(HERE / name, config / name)
     for name in ('run_comparison.py', 'pilot.py'):
@@ -132,6 +151,16 @@ def verified_full_qr(manifest, baseline):
             or sha256(candidate.read_bytes()).hexdigest() != info.get('candidate_sha256')):
         raise ValueError('full QR provenance does not match the built baseline and candidate')
     return candidate
+
+
+def verified_thrust_clock(manifest, baseline=THRUST_BASELINE):
+    info = json.loads(manifest.read_text())
+    library = Path(info['library']).resolve()
+    if (info.get('runtime_marker') != THRUST_MARKER or library.name != THRUST_LIBRARY
+            or sha256(baseline.read_bytes()).hexdigest() != info.get('baseline_library_sha256')
+            or sha256(library.read_bytes()).hexdigest() != info.get('library_sha256')):
+        raise ValueError('thrust-clock provenance does not match the frozen bridge and candidate')
+    return library
 
 
 def cpu_mask(value):
@@ -181,6 +210,10 @@ def main():
     cli.add_argument('--sequence', required=True, type=int)
     cli.add_argument('--domain', required=True, type=int)
     cli.add_argument('--feedback-source', choices=('truth', 'svin2'), default='truth')
+    cli.add_argument('--physics-only', action='store_true',
+                     help='no OpenGL or optical/sonar sensors, truth control probe only')
+    cli.add_argument('--case', choices=('B0','B1'), default='B0')
+    cli.add_argument('--thrust-clock-build', type=Path, help='isolated physics-only bridge stamp probe provenance')
     cli.add_argument('--svin2-full-qr-build', type=Path,
                      help='verified full-state QR build summary from Stage 3')
     cli.add_argument('--svin2-native-timing-build', type=Path,
@@ -211,6 +244,14 @@ def main():
     cli.add_argument('--wall-pace', type=float, default=1., help='diagnostic simulated seconds per wall second')
     cli.add_argument('--paced-simulator-build', type=Path, help='required build provenance for wall pace below 1')
     args = cli.parse_args()
+    if args.case == 'B1' and not args.physics_only:
+        cli.error('B1 currently supports only the isolated physics-only probe')
+    if args.thrust_clock_build is not None and not args.physics_only:
+        cli.error('thrust-clock probe is isolated to the physics-only truth arm')
+    if args.physics_only and (args.feedback_source != 'truth' or args.camera_height != 480
+                              or args.render_profile != 'baseline' or args.render_core_probe is not None
+                              or args.stereo_poll_build is not None or args.paced_simulator_build is not None):
+        cli.error('physics-only requires truth feedback, without cameras, render probes or wall pacing')
     if args.trace_visual_support and args.feedback_source != 'svin2':
         cli.error('visual-support trace requires SVIn2')
     if (args.estimator_image_height is not None
@@ -240,7 +281,8 @@ def main():
 
     source = args.feedback_source
     profile = SVIN2_PROFILE if source == 'svin2' else ()
-    out = ROOT / 'evidence/phase4' / f'B0_{source}_hold_smoke_{args.sequence:02d}'
+    lane = 'hold_physics' if args.physics_only else 'hold_smoke'
+    out = ROOT / 'evidence/phase4' / f'{args.case}_{source}_{lane}_{args.sequence:02d}'
     try:
         native = (verified_full_qr(args.svin2_full_qr_build, run_comparison.NATIVE)
                   if args.svin2_full_qr_build is not None else None)
@@ -299,6 +341,14 @@ def main():
             probes['stereo_poll'] = args.stereo_poll_build
     except (OSError, KeyError, ValueError, TypeError) as error:
         cli.error(str(error))
+    if args.thrust_clock_build is not None:
+        try:
+            library = verified_thrust_clock(args.thrust_clock_build)
+        except (OSError, KeyError, ValueError, TypeError) as error:
+            cli.error(str(error))
+        bridge = run_comparison.CLOCK/'bridge-install/lib'
+        render_env['LD_LIBRARY_PATH'] = f'{library.parent}:{bridge}:{os.environ.get("LD_LIBRARY_PATH","")}'
+        probes['thrust_clock'] = args.thrust_clock_build
     render_config = dict(profile=args.render_profile,
                          msis_stereo_coschedule=args.render_profile!='separate-stereo-sonar',
                          stereo_first=args.render_profile=='stereo-first',
@@ -316,6 +366,11 @@ def main():
                          render_core_probe=bool(args.render_core_probe),
                          stereo_gpu_trace=bool(args.render_core_probe and not args.omit_stereo_gpu_trace),
                          wall_pace=args.wall_pace)
+    if args.physics_only:
+        render_config.update(physics_only=True, profile='none_physics_only', msis_stereo_coschedule=False,
+                             camera_height=None, raw_stereo_width_height=None,
+                             estimator_image_height=None, estimator_width_height=None,
+                             thrust_clock_probe=bool(args.thrust_clock_build))
     os.environ['STAGE4_B0_HOLD_SMOKE'] = '1'
     os.environ.pop('STAGE4_SIM_WALL_PACE', None)
     if args.paced_simulator_build is not None:
@@ -324,15 +379,16 @@ def main():
                    args.dispatch_on_pair, args.svin2_native_timing_build is not None,
                    args.proportional_brake,args.limit_brake_integral,args.trace_visual_support):
         capture_exit = run_comparison.main(
-            ['B0', source, str(args.sequence), '--domain', str(args.domain), *profile],
+            [args.case, source, str(args.sequence), '--domain', str(args.domain), *profile],
             output_dir=out,
             pilot_script=HERE / 'hold_smoke_pilot.py',
             extra_topics=(JOY_TOPIC, *(CONTACT_PREFIX + name for name in CONTACTS)),
             snapshot_extra=lambda config: snapshot_extra(
                 config, source, args.svin2_full_qr_build, args.wall_pace, args.paced_simulator_build,
-                render_config, probes),
+                render_config, probes, case=args.case),
             full_qr_native=native,
             wall_timeout_s=65/args.wall_pace if args.paced_simulator_build is not None else None,
+            headless_truth=args.physics_only,
         )
     if capture_exit:
         return capture_exit
@@ -340,6 +396,8 @@ def main():
         log = (out/'run.log').read_text()
         if args.trace_visual_support and '[STAGE2_VIO_STATE]' not in log:
             raise ValueError('requested native visual-support trace missing')
+        if args.thrust_clock_build and THRUST_MARKER not in log:
+            raise ValueError('requested native thruster source clock marker missing')
         if args.stereo_poll_build and args.stereo_poll_hz and f'STAGE4_STEREO_POLL_HZ={args.stereo_poll_hz}' not in log:
             raise ValueError('requested stereo poll rate proof missing')
         if args.render_tick_hz is not None and f'STAGE4_RENDER_TICK_HZ={args.render_tick_hz}' not in log:
@@ -352,9 +410,10 @@ def main():
         if args.paced_simulator_build is not None and f'STAGE4_SIM_WALL_PACE={args.wall_pace:.3f}' not in log:
             raise ValueError('requested wall-pace runtime proof missing')
         result = score(out, feedback_source=source)
+        result['case'] = args.case
         result['requested_sim_seconds_per_wall_second'] = args.wall_pace
     except (OSError, ValueError) as error:
-        result = dict(case='B0', feedback_source=source, passed=False, error=str(error))
+        result = dict(case=args.case, feedback_source=source, passed=False, error=str(error))
     with (out / 'hold_score.json').open('x', encoding='utf-8') as stream:
         json.dump(result, stream, indent=2, allow_nan=False)
         stream.write('\n')

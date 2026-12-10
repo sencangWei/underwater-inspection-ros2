@@ -14,6 +14,8 @@
 
 阶段四双目验证使用[原生 720p 独显复跑手册](720p_gpu_handoff.md)。下方未显式指定分辨率的命令保留历史 480p 对照口径。
 
+没有独显时可并行做[无渲染真值验证与评测](local_truth_validation.md)，它不改变 SVIn2 或 720p 的输入和默认配置。
+
 ```bash
 source scripts/env.sh
 export STAGE1_BRIDGE_BUILD_ROOT="$PWD/.local/stage2-sample-clock"

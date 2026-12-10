@@ -1,6 +1,7 @@
 """Simulation-only standardized Joy stimulus and B0 station-hold probe."""
 
 from collections import OrderedDict
+import json
 from math import atan2, cos, sin
 import os
 from pathlib import Path
@@ -65,6 +66,8 @@ class HoldSmoke(base.Pilot):
             dyn['mass'],dyn['inertial']['izz'],vel['max_force'],vel['max_torque'],
             inner['integral_safety_factor'],control_mode='velocity')
         self.hold=StationHold()
+        physics = self.args.config/'hold_physics.json'
+        self.fixture_east_limit = json.loads(physics.read_text())['fixture_east_limit_m'] if physics.exists() else .32
         self.joy_pub=self.create_publisher(Joy,JOY_TOPIC,20)
         self.create_subscription(Joy,JOY_TOPIC,self.on_joy,20)
         self.joys=OrderedDict()
@@ -215,8 +218,11 @@ class HoldSmoke(base.Pilot):
         p=PoseSample(stamp,epoch,tuple(pose[:2]),depth[1],pose[5])
         v=VelocitySample(stamp,epoch,world_xy(pose[5],vel[:2]))
 
-        if self.contact or not self.in_open_b0(p.ne_m,p.depth_m):
-            return self.fail('b0_contact_or_fixture_corridor')
+        if self.contact:
+            return self.fail('fixture_contact', contact=self.contact)
+        if not self.in_open_b0(p.ne_m,p.depth_m):
+            return self.fail('fixture_corridor', ne_m=p.ne_m, depth_m=p.depth_m,
+                             east_limit_m=self.fixture_east_limit)
         if self.args.feedback_source == 'svin2':
             next_joy=next(reversed(self.joys.values()),None)
             if next_joy is None:
@@ -313,11 +319,11 @@ class HoldSmoke(base.Pilot):
             self.report('task_finished',loss_count=0,recovery_count=0,task_reference_completed=True,paused_ns=0)
 
     def in_open_b0(self, ne, depth):
-        # Purpose-built geometry boundary for this straight, clear-water
-        # smoke only (known surveyed simulation space, no claim of live sensing).
+        # Surveyed simulation corridor for this fixture only, not live sensing.
+        # The B1 physics probe has more surveyed lateral room for cross-current.
         d=np.asarray(ne)-self.anchor[:2]
         x,y=world_xy(-self.anchor[3],d)
-        return -.45<=x<=1.85 and abs(y)<=.32 and 2.12<=depth<=2.93
+        return -.45<=x<=1.85 and abs(y)<=self.fixture_east_limit and 2.12<=depth<=2.93
 
 
 if __name__=='__main__':
