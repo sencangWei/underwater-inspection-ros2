@@ -4,9 +4,11 @@ import sys
 from xml.etree import ElementTree as ET
 
 import pytest
+import yaml
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from run_b0_hold_smoke import apply_stereo_raster, main, scale_intrinsics, snapshot_extra
+from run_b0_hold_smoke import (apply_stereo_raster, main, prepare_current_step, scale_intrinsics,
+                               snapshot_extra, write_disturbance_score)
 
 
 CAM = '''    image_dimension: [640, 480]
@@ -78,12 +80,54 @@ def test_physics_snapshot_has_no_estimator_configuration(tmp_path):
     assert 'camera_profile: disabled_physics_probe' in (tmp_path/'condition.yaml').read_text()
 
 
+def test_b1_disturbance_starts_at_zero_in_frozen_world(tmp_path):
+    world = tmp_path/'world.scn'
+    world.write_text('<world><current type="uniform"><velocity xyz="0.0 0.3 0.0"/>'
+                     '<ros_subscriber velocity="/stage1/current/velocity"/></current></world>')
+    condition = tmp_path/'condition.yaml'
+    condition.write_text('case: B1\ncamera_profile: 480p\ncurrent:\n  ned_mps: [0.0, 0.3, 0.0]\n')
+    render = dict(physics_only=True, camera_height=None, estimator_image_height=None, current_after_hold=True)
+    snapshot_extra(tmp_path,'truth',None,1.,None,render,{},case='B1')
+    model = ET.parse(world)
+    assert model.find('.//velocity').get('xyz') == '0.0 0.0 0.0'
+    assert model.find('.//ros_subscriber').get('velocity') == '/stage1/current/velocity'
+    config = yaml.safe_load(condition.read_text())
+    assert config['current']['ned_mps'] == [0.,0.,0.]
+    assert config['camera_profile'] == 'disabled_physics_probe'
+    physics = json.loads((tmp_path/'hold_physics.json').read_text())
+    assert physics['fixture_east_limit_m'] == 1.
+    assert physics['current_after_hold'] == dict(target_ned_mps=[0.,.3,0.],
+                                                 trigger='first_eligible_hold_tick',formal_h3=False)
+    with pytest.raises(ValueError, match='existing surveyed B1 current'):
+        prepare_current_step(tmp_path)
+
+
+def test_disturbance_reports_actual_rebrake_without_claiming_pass(tmp_path):
+    request = dict(event='disturbance_requested',source_ns=20,mode='hold',lock_stamp_ns=10,
+                   velocity_ned_mps=[0.,.3,0.])
+    applied = dict(event='disturbance_observed',source_ns=25,request_source_ns=20,lock_stamp_ns=10,
+                   velocity_ned_mps=[0.,.3,0.])
+    samples = [dict(event='hold_sample',source_ns=n,mode=mode,lock_stamp_ns=10,ne_m=[0.,e],
+                    lock_ne_m=[0.,0.]) for n,mode,e in ((21,'hold',.5),(28,'hold',.1),(30,'brake',.2))]
+    rows = [request,*samples[:1],applied,*samples[1:],dict(event='run_failed',reason='brake_timeout')]
+    (tmp_path/'pilot.jsonl').write_text(''.join(json.dumps(row)+'\n' for row in rows))
+    write_disturbance_score(tmp_path)
+    result = json.loads((tmp_path/'disturbance_score.json').read_text())
+    assert result['bridge_applied_confirmed'] is True
+    assert result['post_application_modes'] == ['hold','brake']
+    assert result['peak_horizontal_error_m'] == pytest.approx(.2)
+    assert result['failure_reason'] == 'brake_timeout'
+
+
 @pytest.mark.parametrize('options', [
     ['--physics-only', '--feedback-source', 'svin2'],
     ['--physics-only', '--camera-height', '720'],
     ['--case', 'B1'],
     ['--thrust-clock-build', 'outside-physics.json'],
     ['--wall-timeout-s', '301'],
+    ['--physics-only', '--case', 'B0', '--current-after-hold'],
+    ['--physics-only', '--case', 'B1', '--feedback-source', 'svin2', '--current-after-hold'],
+    ['--feedback-source', 'svin2', '--camera-height', '480', '--demo-estimator-budget'],
 ])
 def test_control_only_options_cannot_change_estimator_or_rendered_lane(monkeypatch, options):
     monkeypatch.setattr(sys, 'argv', ['runner', '--sequence', '1', '--domain', '209', *options])

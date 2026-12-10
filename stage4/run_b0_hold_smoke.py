@@ -5,12 +5,15 @@ import ast
 from contextlib import contextmanager
 from hashlib import sha256
 import json
+from math import dist
 import os
 from pathlib import Path
 import re
 from shutil import copy2
 import sys
 from xml.etree import ElementTree as ET
+
+import yaml
 
 from build_hold_thrust_clock import (BASELINE as THRUST_BASELINE,
                                      LIBRARY as THRUST_LIBRARY, MARKER as THRUST_MARKER)
@@ -31,6 +34,8 @@ RENDER_PROFILES = {
 SVIN2_PROFILE = ('--square-root', '--backward-rank', '--imu-noise-vectors', '--sim-imu-density')
 STEREO_RASTERS = {360: (480,360), 480: (640,480), 720: (1280,720)}
 BASE_STEREO = STEREO_RASTERS[480]
+CURRENT_REQUEST_TOPIC = '/stage1/current/velocity'
+CURRENT_AFTER_HOLD = (0., .30, 0.)
 
 
 def scale_intrinsics(text, height, *, estimator_resize=False):
@@ -82,22 +87,85 @@ def apply_stereo_raster(config, height):
     application.write_text(revised)
 
 
+def prepare_current_step(config):
+    """Freeze the no-current approach and the existing B1 surveyed scene."""
+    world = config/'world.scn'
+    model = ET.parse(world)
+    currents = model.getroot().findall('.//current')
+    if len(currents) != 1 or currents[0].get('type') != 'uniform':
+        raise ValueError('the disturbance trial requires exactly one uniform B1 current')
+    current = currents[0]
+    velocity = current.find('velocity')
+    subscriber = current.find('ros_subscriber')
+    if (velocity is None or tuple(map(float, velocity.get('xyz', '').split())) != CURRENT_AFTER_HOLD
+            or subscriber is None or subscriber.get('velocity') != CURRENT_REQUEST_TOPIC):
+        raise ValueError('expected the existing surveyed B1 current and ROS input')
+    condition = config/'condition.yaml'
+    data = yaml.safe_load(condition.read_text())
+    if data.get('case') != 'B1' or tuple(data['current']['ned_mps']) != CURRENT_AFTER_HOLD:
+        raise ValueError('expected the nominal B1 condition before disturbance setup')
+    velocity.set('xyz', '0.0 0.0 0.0')
+    model.write(world, encoding='utf-8', xml_declaration=True)
+    data['current']['ned_mps'] = [0., 0., 0.]
+    data['current_after_hold'] = dict(target_ned_mps=list(CURRENT_AFTER_HOLD),
+                                      trigger='first_eligible_hold_tick', formal_h3=False)
+    condition.write_text(yaml.safe_dump(data, sort_keys=False))
+    return data['current_after_hold']
+
+
+def write_disturbance_score(run):
+    """Keep response metrics even when the ordinary hold acceptance fails."""
+    trace = run/'pilot.jsonl'
+    if not trace.is_file():
+        return
+    rows = [json.loads(line) for line in trace.read_text().splitlines()]
+    request = next((r for r in rows if r['event']=='disturbance_requested'), None)
+    applied = next((r for r in rows if r['event']=='disturbance_observed' and request
+                    and request['mode']=='hold' and r['request_source_ns']==request['source_ns']
+                    and r['source_ns']>=request['source_ns'] and r['lock_stamp_ns']==request['lock_stamp_ns']
+                    and tuple(r['velocity_ned_mps'])==tuple(request['velocity_ned_mps'])==CURRENT_AFTER_HOLD), None)
+    after = [r for r in rows if applied and r['event']=='hold_sample'
+             and r['source_ns']>=applied['source_ns'] and r['lock_stamp_ns']==applied['lock_stamp_ns']]
+    phases = []
+    for sample in after:
+        if not phases or sample['mode'] != phases[-1]:
+            phases.append(sample['mode'])
+    errors = [dist(r['ne_m'], r['lock_ne_m']) for r in after]
+    failed = next((r for r in rows if r['event']=='run_failed'), None)
+    result = dict(scope='scripted truth-control disturbance step after latch, not H3 or SVIn2',
+                  current_target_ned_mps=CURRENT_AFTER_HOLD, request=request, applied=applied,
+                  bridge_applied_confirmed=applied is not None,
+                  post_application_source_s=(after[-1]['source_ns']-applied['source_ns'])/1e9 if after else 0.,
+                  post_application_samples=len(after), post_application_modes=phases,
+                  peak_horizontal_error_m=max(errors) if errors else None,
+                  last_horizontal_error_m=errors[-1] if errors else None,
+                  failure_reason=failed.get('reason') if failed else None)
+    with (run/'disturbance_score.json').open('x') as stream:
+        json.dump(result, stream, indent=2, allow_nan=False)
+        stream.write('\n')
+
+
 def snapshot_extra(config, source, build_manifest, pace, pace_build, render_config, probes, *, case='B0'):
     headless = render_config.get('physics_only', False)
+    current_step = render_config.get('current_after_hold', False)
     (config / 'station_hold_scope.txt').write_text(
         f'{case} free-body, scripted Joy, feedback={source}, not formal BR/H.\n'
         + (f'Wall-pace diagnostic: {pace:.3f}; not realtime.\n' if pace_build else 'Nominal wall pace.\n')
         + ('Physics-only truth lane; camera and MSIS disabled.\n' if headless else '')
+        + ('Zero-current approach; east current first requested in HOLD, not formal H3.\n' if current_step else '')
         + ('Truth recorded for offline evaluation only.\n' if source == 'svin2' else ''),
         encoding='utf-8',
     )
     (config/'render_lane.json').write_text(json.dumps(render_config, indent=2)+'\n')
     if headless:
-        (config/'hold_physics.json').write_text(json.dumps({
+        physics = {
             'case': case, 'fixture_east_limit_m': 1.0 if case == 'B1' else .32,
             'fixture_spawn_world_ne_m': [-5.15, 0.],
             'joy_source': 'scripted', 'nominal_surge_mps': .30, 'formal_br_h': False,
-        }, indent=2)+'\n')
+        }
+        if current_step:
+            physics['current_after_hold'] = prepare_current_step(config)
+        (config/'hold_physics.json').write_text(json.dumps(physics, indent=2)+'\n')
     for key,provenance in probes.items():
         copy2(provenance,config/f'{key}_provenance.json')
     if headless:
@@ -123,6 +191,9 @@ def snapshot_extra(config, source, build_manifest, pace, pace_build, render_conf
     if render_config['camera_height'] == 720 and not re.search(
             r'^resizeFactor: 1\.0$',(config/'svin2-application.yaml').read_text(),flags=re.MULTILINE):
         raise ValueError('native 720p control requires resizeFactor=1.0')
+    if render_config.get('demo_estimator_budget'):
+        from demo_svin2_profile import apply_svin2_demo_budget
+        apply_svin2_demo_budget(config)
     if build_manifest is not None:
         copy2(build_manifest, config / 'svin2_build_provenance.json')
     if pace_build is not None:
@@ -131,6 +202,8 @@ def snapshot_extra(config, source, build_manifest, pace, pace_build, render_conf
                'run_b0_hold_smoke.py', 'score_hold_smoke.py')
     if source == 'svin2':
         sources += ('audit_hold_smoke_truth.py',)
+    if render_config.get('demo_estimator_budget'):
+        sources += ('demo_svin2_profile.py',)
     if pace_build is not None:
         sources += ('build_hold_paced_sim.py',)
     if 'thrust_clock' in probes:
@@ -213,6 +286,8 @@ def main():
     cli.add_argument('--physics-only', action='store_true',
                      help='no OpenGL or optical/sonar sensors, truth control probe only')
     cli.add_argument('--case', choices=('B0','B1'), default='B0')
+    cli.add_argument('--current-after-hold', action='store_true',
+                     help='B1 physics-only truth probe: apply 0.30 m/s east after achieving hold')
     cli.add_argument('--thrust-clock-build', type=Path, help='isolated physics-only bridge stamp probe provenance')
     cli.add_argument('--svin2-full-qr-build', type=Path,
                      help='verified full-state QR build summary from Stage 3')
@@ -239,6 +314,8 @@ def main():
                      help='raw virtual stereo mode, preserving horizontal field of view and source rates')
     cli.add_argument('--estimator-image-height', type=int, choices=(360,480),
                      help='optional internal SVIn2 resize, preserving the raw stereo raster')
+    cli.add_argument('--demo-estimator-budget', action='store_true',
+                     help='isolated estimator-budget profile for native 720p, without internal resizing')
     cli.add_argument('--trace-visual-support', action='store_true',
                      help='record native per-eye feature and initialized-landmark observations')
     cli.add_argument('--wall-pace', type=float, default=1., help='diagnostic simulated seconds per wall second')
@@ -250,6 +327,8 @@ def main():
         cli.error('outer wall timeout must be in [65, 300] seconds')
     if args.case == 'B1' and not args.physics_only:
         cli.error('B1 currently supports only the isolated physics-only probe')
+    if args.current_after_hold and not (args.case == 'B1' and args.physics_only and args.feedback_source == 'truth'):
+        cli.error('current-after-hold requires the B1 physics-only truth probe')
     if args.thrust_clock_build is not None and not args.physics_only:
         cli.error('thrust-clock probe is isolated to the physics-only truth arm')
     if args.physics_only and (args.feedback_source != 'truth' or args.camera_height != 480
@@ -258,6 +337,9 @@ def main():
         cli.error('physics-only requires truth feedback, without cameras, render probes or wall pacing')
     if args.trace_visual_support and args.feedback_source != 'svin2':
         cli.error('visual-support trace requires SVIn2')
+    if args.demo_estimator_budget and not (args.feedback_source == 'svin2' and args.camera_height == 720
+                                           and args.estimator_image_height is None and not args.physics_only):
+        cli.error('demo-estimator-budget requires native 720p SVIn2 without internal resize')
     if (args.estimator_image_height is not None
             and (args.feedback_source != 'svin2' or args.camera_height != 480)):
         cli.error('internal estimator resize is the separate 480p raw stereo experiment')
@@ -285,7 +367,8 @@ def main():
 
     source = args.feedback_source
     profile = SVIN2_PROFILE if source == 'svin2' else ()
-    lane = 'hold_physics' if args.physics_only else 'hold_smoke'
+    lane = ('hold_disturbance' if args.current_after_hold else
+            'hold_physics' if args.physics_only else 'hold_smoke')
     out = ROOT / 'evidence/phase4' / f'{args.case}_{source}_{lane}_{args.sequence:02d}'
     try:
         native = (verified_full_qr(args.svin2_full_qr_build, run_comparison.NATIVE)
@@ -371,9 +454,11 @@ def main():
                          raw_stereo_width_height=STEREO_RASTERS[args.camera_height],
                          estimator_image_height=args.estimator_image_height or args.camera_height,
                          estimator_width_height=STEREO_RASTERS[args.estimator_image_height or args.camera_height],
+                         demo_estimator_budget=args.demo_estimator_budget,
                          trace_visual_support=args.trace_visual_support,
                          render_core_probe=bool(args.render_core_probe),
                          render_runtime_marker=render_runtime_marker,
+                         current_after_hold=args.current_after_hold,
                          stereo_gpu_trace=bool(args.render_core_probe and not args.omit_stereo_gpu_trace),
                          wall_pace=args.wall_pace, wall_timeout_s=args.wall_timeout_s)
     if args.physics_only:
@@ -392,7 +477,8 @@ def main():
             [args.case, source, str(args.sequence), '--domain', str(args.domain), *profile],
             output_dir=out,
             pilot_script=HERE / 'hold_smoke_pilot.py',
-            extra_topics=(JOY_TOPIC, *(CONTACT_PREFIX + name for name in CONTACTS)),
+            extra_topics=(JOY_TOPIC, *(CONTACT_PREFIX + name for name in CONTACTS),
+                          *((CURRENT_REQUEST_TOPIC,) if args.current_after_hold else ())),
             snapshot_extra=lambda config: snapshot_extra(
                 config, source, args.svin2_full_qr_build, args.wall_pace, args.paced_simulator_build,
                 render_config, probes, case=args.case),
@@ -400,6 +486,8 @@ def main():
             wall_timeout_s=args.wall_timeout_s or (65/args.wall_pace if args.paced_simulator_build else None),
             headless_truth=args.physics_only,
         )
+    if args.current_after_hold:
+        write_disturbance_score(out if out.exists() else out.with_name(out.name + '_failed'))
     if capture_exit:
         return capture_exit
     try:

@@ -9,6 +9,7 @@ import sys
 import time
 
 import numpy as np
+from geometry_msgs.msg import Vector3
 from sensor_msgs.msg import Joy
 from scipy.spatial.transform import Rotation
 from stonefish_control.controllers.position_controller import PositionController
@@ -29,6 +30,7 @@ RELEASE_S=4.5
 NOMINAL_PUSH_SPEED_MPS=.30
 HOLD_NS=10_000_000_000
 RUN_LIMIT_NS=24_000_000_000
+CURRENT_ACK_NS=1_000_000_000
 RELEASE_SETTLE_LIMIT_NS=4_000_000_000
 RELEASE_SETTLE_NS=600_000_000
 # B0 native SVIn2 has nominal 100 ms keyframes with 90–110 ms observed spacing.
@@ -67,7 +69,18 @@ class HoldSmoke(base.Pilot):
             inner['integral_safety_factor'],control_mode='velocity')
         self.hold=StationHold()
         physics = self.args.config/'hold_physics.json'
-        self.fixture_east_limit = json.loads(physics.read_text())['fixture_east_limit_m'] if physics.exists() else .32
+        profile = json.loads(physics.read_text()) if physics.exists() else {}
+        self.fixture_east_limit = profile.get('fixture_east_limit_m', .32)
+        self.disturbance = profile.get('current_after_hold')
+        self.disturbance_requested = None
+        self.disturbance_observed = None
+        if self.disturbance is not None:
+            if (self.args.feedback_source != 'truth' or profile.get('case') != 'B1'
+                    or self.disturbance['target_ned_mps'] != [0., .30, 0.]):
+                raise ValueError('expected the B1 scripted truth disturbance profile')
+            self.current_pub = self.create_publisher(Vector3,'/stage1/current/velocity',10)
+            self.current_observer = self.create_subscription(Vector3,'/stage1_sim/current_velocity_applied',
+                                                             self.on_current_applied,10)
         self.joy_pub=self.create_publisher(Joy,JOY_TOPIC,20)
         self.create_subscription(Joy,JOY_TOPIC,self.on_joy,20)
         self.joys=OrderedDict()
@@ -86,6 +99,34 @@ class HoldSmoke(base.Pilot):
 
     def on_contact(self,msg):
         self.contact=msg.ns or 'unlabelled_contact'
+
+    def on_current_applied(self,msg):
+        if self.disturbance_requested is None or self.disturbance_observed is not None:
+            return
+        target = tuple(self.disturbance['target_ned_mps'])
+        if (msg.x,msg.y,msg.z) == target:
+            request_ns,lock_ns = self.disturbance_requested
+            self.disturbance_observed=self.tick
+            self.report('disturbance_observed', velocity_ned_mps=target, lock_stamp_ns=lock_ns,
+                        request_source_ns=request_ns, source_time_basis='pilot clock at matching bridge callback')
+
+    def step_disturbance(self, planned):
+        if self.disturbance is None or self.disturbance_observed is not None:
+            return True
+        if self.disturbance_requested is None:
+            if planned.mode=='hold' and planned.translation_permitted and planned.target is not None:
+                if not self.current_pub.get_subscription_count():
+                    self.fail('disturbance_input_not_connected')
+                    return False
+                target = tuple(self.disturbance['target_ned_mps'])
+                self.disturbance_requested=(self.tick,planned.target.stamp_ns)
+                self.current_pub.publish(Vector3(x=target[0],y=target[1],z=target[2]))
+                self.report('disturbance_requested',velocity_ned_mps=target, mode=planned.mode,
+                            lock_stamp_ns=planned.target.stamp_ns)
+        elif self.tick-self.disturbance_requested[0]>CURRENT_ACK_NS:
+            self.fail('disturbance_bridge_ack_timeout')
+            return False
+        return True
 
     def on_joy(self,msg):
         if len(msg.axes)==4:
@@ -314,7 +355,13 @@ class HoldSmoke(base.Pilot):
                 self.hold_since=self.tick
         else:
             self.hold_since=None
-        if self.hold_since is not None and self.tick-self.hold_since>=HOLD_NS:
+        if not self.step_disturbance(planned):
+            return
+        observation_begin = self.hold_since
+        if self.disturbance is not None:
+            observation_begin = (max(self.hold_since,self.disturbance_observed)
+                                 if self.hold_since is not None and self.disturbance_observed is not None else None)
+        if observation_begin is not None and self.tick-observation_begin>=HOLD_NS:
             self.finished=self.tick
             self.report('task_finished',loss_count=0,recovery_count=0,task_reference_completed=True,paused_ns=0)
 
