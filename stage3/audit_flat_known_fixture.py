@@ -31,6 +31,9 @@ from online_plan_handoff import LivePose, MapKey, live_input_rejection
 
 CAMERAS = tuple(f'/stage3/stereo/{eye}/camera_info' for eye in ('left', 'right'))
 STATUS = '/stage2/feedback/status'
+FIDUCIAL_POSE = '/stage3/b1_fiducial/odometry'
+FIDUCIAL_QUALITY = '/stage3/b1_fiducial/quality'
+FIDUCIAL_SOURCE = 'b1_surveyed_apriltag_stereo'
 PROVENANCE = 'declared_sim_fixture'
 NS = 1_000_000_000
 MAX_MAP_AGE_NS = 1_500_000_000
@@ -69,6 +72,7 @@ def read_streams(parts):
     kinds={MAP_TOPIC:Octomap, KNOWN_GRID_TOPIC:OccupancyGrid, PLAN_TOPIC:RosPath,
            REQUEST_TOPIC:Vector3, APPLIED_TOPIC:Vector3,
            LEASE_TOPIC:String, STATUS:String, POSE:Odometry, TRUTH:Odometry,
+           FIDUCIAL_POSE:Odometry, FIDUCIAL_QUALITY:String,
            TF_TOPIC:TFMessage, **dict.fromkeys(CAMERAS,CameraInfo)}
     records,contact_count,topics=defaultdict(list),Counter(),set()
     for part in parts:
@@ -91,6 +95,51 @@ def read_streams(parts):
 
 def vec(msg, attrs=('x','y','z')):
     return tuple(getattr(msg,n) for n in attrs)
+
+
+def surveyed_source_evidence(records,pilot,graph):
+    # Snapshot versions without the aid topics still carry the original
+    # selected odometry, source quality and independently recorded truth graph.
+    def signature(msg):
+        p,t=msg.pose.pose,msg.twist.twist
+        return (msg.header.frame_id,msg.child_frame_id,vec(p.position),vec(p.orientation,('x','y','z','w')),
+                vec(t.linear),vec(t.angular))
+
+    original={ns(m.header.stamp):signature(m) for _,m in records[FIDUCIAL_POSE]}
+    selected={ns(m.header.stamp):signature(m) for _,m in records[POSE]}
+    quality={}
+    for _,message in records[FIDUCIAL_QUALITY]:
+        status=json.loads(message.data)
+        if (status.get('estimator_source')==FIDUCIAL_SOURCE and status.get('truth_comparison') is False
+                and status.get('horizontal_valid') is True and status.get('reason') in (
+                    'fiducial_stereo_admitted','fiducial_imu_propagated_valid')):
+            quality[status['source_ns']]=status['reason']
+    used={r['source_pose_ns'] for r in pilot if r['event'] in (
+        'live_bay_tracking_sample','live_bay_station_sample','live_bay_route_hold_sample')}
+    shared=original.keys()&selected.keys()&quality.keys()
+    linked=set()
+    if shared:
+        first=min(shared)
+        a,b=original[first],selected[first]
+        heading=Rotation.from_quat(b[3])*Rotation.from_quat(a[3]).inv()
+        translation=np.asarray(b[2])-heading.apply(a[2])
+        # FeedbackContract anchors the initial XY/yaw once and leaves depth
+        # and body-frame twist untouched. Verify this exact fixed-gauge rule
+        # against every control epoch rather than comparing unaligned poses.
+        if np.linalg.norm(heading.apply([0.,0.,1.])-[0.,0.,1.])<=1e-9 and abs(translation[2])<=1e-9:
+            for t in used&shared:
+                a,b=original[t],selected[t]
+                if (a[:2]==b[:2]==('local_ned','bluerov2/base_link') and a[4:]==b[4:]
+                        and np.linalg.norm(heading.apply(a[2])+translation-b[2])<=1e-9
+                        and ((heading*Rotation.from_quat(a[3])).inv()*Rotation.from_quat(b[3])).magnitude()<=1e-9):
+                    linked.add(t)
+    expected_node={'stage3_b1_fiducial_aid'}
+    publishers={k:sorted({r['node'] for r in graph[k].get('publishers',[])})
+                for k in (FIDUCIAL_POSE,FIDUCIAL_QUALITY) if k in graph}
+    return dict(passed=bool(used and used==linked and all(set(nodes)==expected_node for nodes in publishers.values())),
+                controller_pose_epochs=len(used),exact_paired_nontruth_epochs=len(linked),
+                matched_quality=dict(Counter(quality[t] for t in linked)),recorded_graph_publishers=publishers,
+                graph_aid_topics_listed=bool(publishers))
 
 
 def interval(t, begin, end):
@@ -551,11 +600,11 @@ def audit(run,plot=None,*,case='B0',feedback='svin2',weak_current_demo=False):
                           offline_actual_station_speed_within_limit=bool(motion and (
                               motion['terminal_hold'].get('truth_peak_speed_mps',math.inf)<=SETTLED_SPEED_MPS)))
         if feedback=='fusion':
-            fiducial_topics = ('/stage3/b1_fiducial/odometry','/stage3/b1_fiducial/quality')
-            pass_flags['fiducial_source_present_not_truth']=bool(
-                all(t in topics and graph.get(t,{}).get('publishers') for t in fiducial_topics)
-                and (run/'config_snapshot/b1-tag-board.json').is_file())
+            proof=surveyed_source_evidence(records,pilot,graph)
+            pass_flags['fiducial_source_present_not_truth']=bool(proof['passed'] and truth_graph_isolated
+                                                               and (run/'config_snapshot/b1-tag-board.json').is_file())
             diagnostics['estimator_source']=summary['estimator_source']
+            diagnostics['surveyed_source_exact_reconciliation']=proof
     if plot is not None and motion:
         figure(plot,track,radius,motion,aligned_samples(track,poses,anchor),case=case,feedback=feedback)
     return dict(passed=all(pass_flags.values()),checks=pass_flags,run=run.name,

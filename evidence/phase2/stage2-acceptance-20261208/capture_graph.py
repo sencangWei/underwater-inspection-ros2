@@ -9,7 +9,8 @@ import rclpy
 
 TOPICS=('/bluerov2/odometry','/stage2_vio/okvis_odometry','/stage2/feedback/odometry',
         '/stage2/feedback/status','/stage2/feedback/depth','/stage2/feedback/svin2_pressure',
-        '/bluerov2/pressure','/bluerov2/thruster_manager/input_stamped','/clock','/tf','/tf_static')
+        '/bluerov2/pressure','/bluerov2/thruster_manager/input_stamped','/clock','/tf','/tf_static',
+        '/stage3/b1_fiducial/odometry','/stage3/b1_fiducial/quality')
 
 
 def main():

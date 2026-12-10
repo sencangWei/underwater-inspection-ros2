@@ -205,3 +205,28 @@ def test_floating_geometry_and_cdr_links_distinguish_no_truth_path_control(tmp_p
     assert report['physical_truth']['forward_post_axis_crossings'][0]['east_m']>.75
     assert report['physical_truth']['terminal_hold']['truth_samples']>=500
     assert report['contacts'][probe.CONTACT_PREFIX+probe.KNOWN_CONTACT]==0
+def test_surveyed_source_checks_fixed_yaw_transform_and_raw_twist():
+    import json
+    from nav_msgs.msg import Odometry
+    from std_msgs.msg import String
+
+    def pose(n,xy,q,velocity):
+        m=Odometry()
+        m.header.stamp.sec=n
+        m.header.frame_id,m.child_frame_id='local_ned','bluerov2/base_link'
+        m.pose.pose.position.x,m.pose.pose.position.y,m.pose.pose.position.z=(*xy,2.5)
+        m.pose.pose.orientation.x,m.pose.pose.orientation.y,m.pose.pose.orientation.z,m.pose.pose.orientation.w=q
+        m.twist.twist.linear.x=velocity
+        return (0,m)
+
+    yaw=probe.Rotation.from_euler('z',.12)
+    base_twist=.02
+    a=[pose(i,(float(i),.15),(0.,0.,0.,1.),base_twist) for i in (1,2)]
+    b=[pose(i,tuple(yaw.apply([float(i)-1.,0.,0.])[:2]),tuple(yaw.as_quat()),base_twist) for i in (1,2)]
+    q=[(0,String(data=json.dumps(dict(source_ns=i*probe.NS,estimator_source=probe.FIDUCIAL_SOURCE,
+             horizontal_valid=True,truth_comparison=False,reason='fiducial_stereo_admitted')))) for i in (1,2)]
+    rows=[dict(event='live_bay_station_sample',source_pose_ns=2*probe.NS)]
+    streams={probe.FIDUCIAL_POSE:a,probe.POSE:b,probe.FIDUCIAL_QUALITY:q}
+    assert probe.surveyed_source_evidence(streams,rows,{})['passed']
+    b[1][1].twist.twist.linear.x=.03
+    assert not probe.surveyed_source_evidence(streams,rows,{})['passed']
