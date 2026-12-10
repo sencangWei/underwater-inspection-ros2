@@ -8,19 +8,24 @@ from pathlib import Path
 LIMITS = {'numKeyframes': (5, 3), 'maxIterations': (10, 4), 'maxNoKeypoints': (400, 160)}
 
 
-def apply_svin2_demo_budget(config: Path):
+def apply_svin2_demo_budget(config: Path, *, iteration_limit: int = 4):
+    if iteration_limit not in (2, 4):
+        raise ValueError('expected the B0 demo budget of 2 or 4 optimization iterations')
+    limits = dict(LIMITS)
+    if iteration_limit == 2:
+        limits.update(minIterations=(3, 2), maxIterations=(10, 2))
     path = config / 'svin2-application.yaml'
     text = path.read_text()
     if (len(re.findall(r'^\s*image_dimension:\s*\[1280, 720\]\s*$', text, re.M)) != 2
             or not re.search(r'^resizeFactor: 1\.0$', text, re.M)):
         raise ValueError('the demo budget requires native 1280x720 stereo on both eyes')
-    for key, (before, after) in LIMITS.items():
+    for key, (before, after) in limits.items():
         text, count = re.subn(rf'^( *{key}: *){before}( *)$', rf'\g<1>{after}\2', text, flags=re.M)
         if count != 1:
             raise ValueError(f'locked SVIn2 B0 setting has changed: {key}')
     record = {'scope': 'B0 clear-water demo profiling only, not formal Table B',
               'raster': [1280, 720], 'resize_factor': 1.0,
-              'changes': {k: {'baseline': a, 'demo': b} for k, (a,b) in LIMITS.items()},
+              'changes': {k: {'baseline': a, 'demo': b} for k, (a,b) in limits.items()},
               'reason': 'cloud native trace identified solve, marginalization and covariance above one 100ms frame budget'}
     with (config / 'demo_estimator_budget.json').open('x') as stream:
         json.dump(record, stream, indent=2)

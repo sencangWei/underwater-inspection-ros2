@@ -30,3 +30,12 @@ def test_cannot_silently_apply_to_480p(tmp_path):
     with pytest.raises(ValueError, match='1280x720'):
         apply_svin2_demo_budget(tmp_path)
     assert cfg.read_text() == text
+
+
+def test_two_iterations_explicitly_freeze_minimum_and_maximum(tmp_path):
+    cfg = tmp_path / 'svin2-application.yaml'
+    cfg.write_text(scale_intrinsics((PHASE2/'sim-intended-imu-density.yaml').read_text(),720))
+    apply_svin2_demo_budget(tmp_path, iteration_limit=2)
+    text = cfg.read_text()
+    assert 'minIterations: 2' in text and 'maxIterations: 2' in text
+    assert 'timeLimit: 0.035' in text
