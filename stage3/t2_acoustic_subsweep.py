@@ -83,7 +83,12 @@ def acoustic_freshness(rows, start, end, age_ns, minimum_updates):
                 intervals_ns=spans)
 
 
-def replay(capture, baseline, out, *, rolling=False, whole_task=False):
+def stale_recovery_due(accepted, ready_ns, age_ns):
+    """Recover an expired measurement, not startup or a still-supported track."""
+    return bool(accepted and ready_ns-accepted[-1]['moving_ns'] > age_ns)
+
+
+def replay(capture, baseline, out, *, rolling=False, whole_task=False, stale_recovery=False):
     from rosgraph_msgs.msg import Clock
     from sensor_msgs.msg import FluidPressure, Imu, LaserScan
 
@@ -94,6 +99,8 @@ def replay(capture, baseline, out, *, rolling=False, whole_task=False):
 
     if whole_task and not rolling:
         raise ValueError('whole-task prefixes require rolling mode')
+    if stale_recovery and not whole_task:
+        raise ValueError('stale recovery requires whole-task rolling prefixes')
     if out.exists():
         raise ValueError("use a new output directory")
     settings = json.loads((capture/'acquisition.json').read_text())
@@ -196,6 +203,9 @@ def replay(capture, baseline, out, *, rolling=False, whole_task=False):
                     or any(clock < stamp <= ready and item=='full' for stamp,item,_ in events)):
                 attempts.append(dict(status='rejected', reason='full_result_already_due', decision_clock_ns=ready))
                 continue
+            if stale_recovery and not stale_recovery_due(result,ready,MAX_ACOUSTIC_AGE):
+                attempts.append(dict(status='not_emitted', reason='acoustic_recovery_not_due', decision_clock_ns=ready))
+                continue
             def damped(data, dt, yaw, **options):
                 return damping_retry(fit, fit.fit(data, dt, yaw, **options), data, dt, yaw, **options)
             answer = evaluate((*pair, consumed),lever,basis,sector=sector,fast_surfels=True,velocity_fitter=damped)
@@ -223,6 +233,8 @@ def replay(capture, baseline, out, *, rolling=False, whole_task=False):
                'beam_grid':'short_range_native' if is_short_range else 'frozen_native',
                'start_ns':start, 'end_ns':end, 'baseline':metrics(unmodified), 'candidate':metrics(result),
                'attempts':attempts, 'packets':result}
+    if stale_recovery:
+        summary['stale_recovery_age_ns'] = MAX_ACOUSTIC_AGE
     out.mkdir(parents=True)
     (out/'summary.json').write_text(json.dumps(summary, indent=2, allow_nan=False)+'\n')
     return summary
@@ -234,8 +246,12 @@ if __name__=='__main__':
         cli.add_argument(arg,type=Path)
     cli.add_argument('--rolling', action='store_true', help='also test middle-interval measured reversing prefixes')
     cli.add_argument('--whole-task', action='store_true', help='test rolling prefixes outside the middle interval too')
+    cli.add_argument('--stale-recovery', action='store_true', help='try measured prefixes only after acoustic support expires')
     a=cli.parse_args()
     if a.whole_task and not a.rolling:
         cli.error('--whole-task requires --rolling')
-    s=replay(a.capture.resolve(),a.baseline.resolve(),a.out.resolve(),rolling=a.rolling,whole_task=a.whole_task)
+    if a.stale_recovery and not a.whole_task:
+        cli.error('--stale-recovery requires --whole-task')
+    s=replay(a.capture.resolve(),a.baseline.resolve(),a.out.resolve(),rolling=a.rolling,whole_task=a.whole_task,
+             stale_recovery=a.stale_recovery)
     print(json.dumps({key:s[key] for key in ('baseline','candidate')}, indent=2))

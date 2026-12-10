@@ -1,0 +1,103 @@
+{
+  "bag": "/var/tmp/rov-b0-prediction121.FU1pVc/B0_svin2_hold_smoke_121_failed/raw",
+  "scope": "non-commanding native IMU shadow; not controller admission or independent accuracy",
+  "control_qualified": false,
+  "time_basis": "ROS source clock at publisher sampling, not DDS arrival at a controller",
+  "prediction_rows": 336,
+  "decoded_unique": 336,
+  "qualified_shadow_samples": 330,
+  "rejection_reasons": {
+    "anchor_age_exceeds_250_ms": 6
+  },
+  "input_evidence": {
+    "raw_imu_unique": 398,
+    "optimized_odometry_unique": 70,
+    "optimized_quality_valid_native_pairs": 69
+  },
+  "limits_ms": {
+    "imu_age": 40.0,
+    "optimized_anchor_age": 250.0,
+    "consecutive_update_gap": 50.0
+  },
+  "predicted_source_hz": 49.703264109704236,
+  "imu_age_at_publish_ms": {
+    "n": 336,
+    "median_ms": 10.000001,
+    "p95_ms": 10.000002,
+    "min_ms": 0.0,
+    "max_ms": 10.000002,
+    "negative": 0
+  },
+  "anchor_age_at_publish_ms": {
+    "n": 336,
+    "median_ms": 190.000002,
+    "p95_ms": 240.000001,
+    "min_ms": 110.0,
+    "max_ms": 260.000001,
+    "negative": 0
+  },
+  "propagation_horizon_ms": {
+    "n": 336,
+    "median_ms": 180.0,
+    "p95_ms": 230.000001,
+    "min_ms": 99.999999,
+    "max_ms": 249.999999,
+    "negative": 0
+  },
+  "predicted_source_interval_ms": {
+    "n": 335,
+    "median_ms": 20.0,
+    "p95_ms": 20.000003,
+    "min_ms": 19.999999,
+    "max_ms": 39.999999,
+    "negative": 0
+  },
+  "qualified_update_interval_ms": {
+    "n": 323,
+    "median_ms": 20.0,
+    "p95_ms": 20.000003,
+    "min_ms": 19.999999,
+    "max_ms": 39.999999,
+    "negative": 0
+  },
+  "qualified_ages_at_replacement_ms": {
+    "n": 323,
+    "median_ms": 30.000001,
+    "p95_ms": 30.000002,
+    "min_ms": 19.999999,
+    "max_ms": 50.000001,
+    "negative": 0
+  },
+  "qualified_gaps_above_50_ms": 0,
+  "max_gap_between_qualified_ms": 40.000003,
+  "first_to_last_qualified_span_s": 6.739999998,
+  "longest_consecutive_qualified_span_s": 1.66,
+  "raw_imu_without_prediction_between_first_and_last": 2,
+  "native_correction_comparison": {
+    "scope": "exact stamp later optimized native estimate, not truth",
+    "position_difference_m": {
+      "n": 6,
+      "median": 0.0002956734943190406,
+      "p95": 0.0006311013904070459,
+      "min": 7.881553530501152e-14,
+      "max": 0.0006379469673370224,
+      "negative": 0
+    },
+    "velocity_difference_mps": {
+      "n": 6,
+      "median": 0.0006020062873065494,
+      "p95": 0.002974507950124054,
+      "min": 2.1672720685342548e-13,
+      "max": 0.0034609106473150186,
+      "negative": 0
+    },
+    "attitude_difference_deg": {
+      "n": 6,
+      "median": 0.005033553749160239,
+      "p95": 0.024920926331278452,
+      "min": 0.0,
+      "max": 0.02922535944095327,
+      "negative": 0
+    }
+  }
+}

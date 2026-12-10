@@ -4,6 +4,7 @@ import argparse
 import ast
 from hashlib import sha256
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -21,6 +22,7 @@ from run_b0_vio_smoke import CAMERAS, FORBIDDEN, IMU, stop
 TOPICS = (*CAMERAS, IMU, '/stage2/feedback/svin2_pressure', '/bluerov2/msis/last_beam', '/clock')
 ODOM = '/stage2_vio/okvis_odometry'
 QUALITY = '/stage2_vio/stage2_state_quality'
+PREDICTION = '/stage2_vio/imu_prediction_shadow'
 ENV = dict(ROS_LOCALHOST_ONLY='1',RMW_IMPLEMENTATION='rmw_fastrtps_cpp',
            OPENBLAS_NUM_THREADS='1',OMP_NUM_THREADS='1',STAGE2_PUBLISH_COVARIANCE='1',
            STAGE2_VIO_STARTUP_MODE='supported_stationary',STAGE2_DEPTH_FACTOR_TRACE='1',
@@ -59,9 +61,11 @@ def peak_rss_kib(process):
 
 
 def replay(source,out,binary,digest,domain,trace_flags,terminated_diagnostic=False,
-           record_state=False,experiment_flags=()):
+           record_state=False,experiment_flags=(),record_prediction=False,playback_rate=1.):
     import rclpy
 
+    if not math.isfinite(playback_rate) or not .5<=playback_rate<=2.:
+        raise ValueError('diagnostic playback rate must be in [0.5, 2]')
     if sha256(binary.read_bytes()).hexdigest()!=digest:
         raise ValueError('expected exact timing candidate hash')
     captured = json.loads((source/'summary.json').read_text())
@@ -73,9 +77,15 @@ def replay(source,out,binary,digest,domain,trace_flags,terminated_diagnostic=Fal
         raise ValueError('requires B0 original full-QR source with the declared acquisition status')
     old = next(r for r in (source/'run.log').read_text().splitlines() if r.startswith('START svin2 '))
     cmd = ast.literal_eval(old.removeprefix('START svin2 '))
+    # Affinity identifiers in captures are host-local, not part of the binary
+    # input contract. Replay with the candidate on this host's own CPU set.
+    if cmd[:2]==['taskset','--cpu-list'] and len(cmd)>3 and re.fullmatch(r'[0-9,-]+',cmd[2]):
+        cmd=cmd[3:]
     if sha256(Path(cmd[0]).read_bytes()).hexdigest()!=captured['svin2_sha256']:
         raise ValueError('source native binary no longer matches its manifest')
     diagnostic = diagnostic_environment(trace_flags,experiment_flags)
+    if record_prediction:
+        diagnostic['STAGE2_IMU_PREDICTION_SHADOW']='1'
     out.mkdir()
     snapshot = out/'config_snapshot'
     snapshot.mkdir()
@@ -83,8 +93,11 @@ def replay(source,out,binary,digest,domain,trace_flags,terminated_diagnostic=Fal
     shutil.copy2(source/'config_snapshot'/'svin2-application.yaml',cfg)
     shutil.copy2(source/'config_snapshot'/'fastdds.xml',snapshot/'fastdds.xml')
     cmd = [str(binary),*(f'config_filename:={cfg}' if a.startswith('config_filename:=') else a for a in cmd[1:])]
-    player = ['ros2','bag','play',str(source/'raw'),'--delay','1',
+    player = ['ros2','bag','play',str(source/'raw'),'--delay','1','--rate',str(playback_rate),
               '--disable-keyboard-controls','--topics',*TOPICS]
+    pred_bag=out/'prediction_raw'
+    recorder=['ros2','bag','record','-s','sqlite3','-o',str(pred_bag),
+              '/clock',IMU,ODOM,QUALITY,PREDICTION] if record_prediction else None
     libs = [ROOT/'.local/stage2-svin2-acceptance/build',
             ROOT/'.local/stage2-svin2-main/install-vendored-apps-metis-link/okvis_ros/lib']
     env = {k:v for k,v in os.environ.items() if not k.startswith('STAGE2_')}
@@ -95,7 +108,8 @@ def replay(source,out,binary,digest,domain,trace_flags,terminated_diagnostic=Fal
     expected = dict(source=str(source),original_sha256=captured['svin2_sha256'],candidate_sha256=digest,
                     native=cmd,player=player,env={**ENV,**diagnostic},domain=domain,record_state=record_state,
                     config_sha256=sha256(cfg.read_bytes()).hexdigest(),experiment_flags=list(experiment_flags),
-                    truth_or_actuation_replayed=False,terminated_diagnostic=terminated_diagnostic)
+                    truth_or_actuation_replayed=False,terminated_diagnostic=terminated_diagnostic,
+                    prediction_recorder=recorder)
     (out/'command.json').write_text(json.dumps(expected,indent=2)+'\n')
     initial = subprocess.run(['ros2','node','list','--no-daemon','--spin-time','1'],
                              capture_output=True,text=True,env=env,check=True,timeout=7)
@@ -112,7 +126,7 @@ def replay(source,out,binary,digest,domain,trace_flags,terminated_diagnostic=Fal
         from std_msgs.msg import String
         observer.create_subscription(Odometry,ODOM,lambda m:state.append(state_row(m)),qos_profile_sensor_data)
         observer.create_subscription(String,QUALITY,lambda m:quality.append(json.loads(m.data)),64)
-    estimator = bag = None
+    estimator = bag = recording = None
     issue = None
     peak = None
     with (out/'native.log').open('x') as nl, (out/'player.log').open('x') as pl:
@@ -127,6 +141,15 @@ def replay(source,out,binary,digest,domain,trace_flags,terminated_diagnostic=Fal
                 if time.monotonic()>=deadline:
                     raise RuntimeError('camera/IMU subscriptions did not become ready')
                 rclpy.spin_once(observer,timeout_sec=.05)
+            if recorder:
+                with (out/'recorder.log').open('x') as rl:
+                    recording=subprocess.Popen(recorder,env=env,stdout=rl,stderr=subprocess.STDOUT,start_new_session=True)
+                deadline=time.monotonic()+8
+                while not observer.count_subscribers(PREDICTION):
+                    check()
+                    if recording.poll() is not None or time.monotonic()>=deadline:
+                        raise RuntimeError('prediction recorder did not discover the native topic')
+                    rclpy.spin_once(observer,timeout_sec=.05)
             bag = subprocess.Popen(player,env=env,stdout=pl,stderr=subprocess.STDOUT,start_new_session=True)
             deadline = time.monotonic()+(115 if terminated_diagnostic else 65)
             while bag.poll() is None:
@@ -144,7 +167,7 @@ def replay(source,out,binary,digest,domain,trace_flags,terminated_diagnostic=Fal
             issue = str(error)
         finally:
             peak = peak_rss_kib(estimator)
-            for p in (bag,estimator):
+            for p in (bag,estimator,recording):
                 if p is not None:
                     stop(p)
             observer.destroy_node()
@@ -160,6 +183,10 @@ def replay(source,out,binary,digest,domain,trace_flags,terminated_diagnostic=Fal
         result['state_count'],result['quality_count'] = len(state),len(quality)
         if not state or not quality:
             result.update(completed=False,issue=issue or 'missing recorded state or quality')
+    if record_prediction:
+        result['process_exit']['prediction_recorder']=recording.returncode if recording else None
+        if not (pred_bag/'metadata.yaml').is_file() or not recording or recording.returncode!=0:
+            result.update(completed=False,issue=issue or 'prediction bag did not seal cleanly')
     (out/'summary.json').write_text(json.dumps(result,indent=2)+'\n')
     return result['completed']
 
@@ -172,6 +199,8 @@ if __name__=='__main__':
     p.add_argument('--sha256',required=True)
     p.add_argument('--trace-flag',action='append',required=True)
     p.add_argument('--record-state',action='store_true',help='also record original-stamp native pose and quality')
+    p.add_argument('--record-prediction',action='store_true',help='record the isolated native IMU prediction probe')
+    p.add_argument('--playback-rate',type=float,default=1.,help='scale recorder wall time, not ROS source stamps')
     p.add_argument('--experiment-flag',action='append',default=[],help='isolated marginal experiment switch')
     p.add_argument('--terminated-diagnostic',action='store_true',
                    help='use a sealed aborted cross-pipe source for diagnosis only')
@@ -184,7 +213,7 @@ if __name__=='__main__':
     ok = False
     try:
         ok = replay(args.source.resolve(),out,args.binary.resolve(),args.sha256,args.domain,args.trace_flag,
-                    args.terminated_diagnostic,args.record_state,args.experiment_flag)
+                    args.terminated_diagnostic,args.record_state,args.experiment_flag,args.record_prediction,args.playback_rate)
     finally:
         if not ok and out.exists():
             out.rename(failed)

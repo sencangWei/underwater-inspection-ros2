@@ -30,6 +30,11 @@ MAP_UPDATE_PROFILES = {
     'linear-half': {'RGBD/LinearUpdate': '0.05'},
     'linear-half-2hz': {'RGBD/LinearUpdate': '0.05', 'Rtabmap/DetectionRate': '2'},
 }
+# Preserve the graph keyframe policy. RTAB-Map can assemble fresh observations
+# rejected as graph nodes via the temporary, source-stamped local grid (id 0).
+MAP_UPDATE_PROFILES['linear-half-2hz-latest'] = {
+    **MAP_UPDATE_PROFILES['linear-half-2hz'], 'map_always_update': True,
+}
 
 
 def map_config_for(profile):

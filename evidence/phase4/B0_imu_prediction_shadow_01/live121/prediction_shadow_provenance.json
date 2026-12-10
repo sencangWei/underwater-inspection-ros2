@@ -1,0 +1,15 @@
+{
+  "passed": true,
+  "candidate": "/home/awei/underwater-inspection-ros2/.local/stage2-imu-gyro-shadow-01/okvis_node",
+  "candidate_sha256": "4e831db3705c76da1007a2bcb89e1ace3c6b83545cb6ebbdf17ada4d57431beb",
+  "parent_sha256": "401a87cadadf82b3320e45469aa708fcfb1c188c7ed02d89507785aacac7959d",
+  "only_replaced_node_object": "CMakeFiles/okvis_node.dir/src/okvis_node.cpp.o",
+  "environment": {
+    "STAGE2_SQRT_FULL_TARGET_QR": "1",
+    "STAGE2_SQUARE_ROOT_COVARIANCE": "1",
+    "STAGE2_SQRT_BACKWARD_RANK": "1",
+    "STAGE2_IMU_PREDICTION_SHADOW": "1"
+  },
+  "header_sha256": "d800eed6eb3545ca2825e4b7380f6cedd292f4d80afea563323e1ce10a57ff35",
+  "scope": "native IMU propagation shadow, never available for control"
+}

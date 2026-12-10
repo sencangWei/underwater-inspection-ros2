@@ -1,0 +1,12 @@
+{
+  "completed": true,
+  "issue": null,
+  "native_peak_rss_kib": 270784,
+  "process_exit": {
+    "native": 0,
+    "player": 0,
+    "prediction_recorder": 0
+  },
+  "state_count": 311,
+  "quality_count": 311
+}

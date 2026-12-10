@@ -45,6 +45,25 @@ def test_stationary_map_refresh_needs_new_observations_not_new_stamps():
     assert after['Rtabmap/DetectionRate']=='2' and after['Grid/RayTracing']=='true'
 
 
+def test_latest_observation_keeps_graph_motion_gates_and_ray_tracing():
+    baseline = bay_map_config(False)['/**']['ros__parameters']
+    with_latest = bay_map_config(False,latest_observation=True)['/**']['ros__parameters']
+    assert with_latest == {**baseline, 'map_always_update': True}
+
+
+def test_latest_observation_rejects_incompatible_profiles(monkeypatch,capsys):
+    monkeypatch.setattr(sys,'argv',['run','--pipe-bay-latest-observation'])
+    with pytest.raises(SystemExit) as error:
+        main()
+    assert error.value.code == 2
+    assert 'requires --pipe-bay-live-map' in capsys.readouterr().err
+    monkeypatch.setattr(sys,'argv',['run','--pipe-bay-latest-observation','--pipe-bay-refresh-stationary-map'])
+    with pytest.raises(SystemExit) as error:
+        main()
+    assert error.value.code == 2
+    assert 'not allowed with argument' in capsys.readouterr().err
+
+
 def test_stereo_snapshot_keeps_native_raster(tmp_path):
     condition = tmp_path / 'condition.yaml'
     condition.write_text('camera_profile: 480p\nother_setting: unchanged\n')

@@ -188,6 +188,7 @@ class Observer(Node):
         self.tail_ns=DEMO_TAIL_NS if args.observe_demo_tail else TAIL_NS
         self.actual_start=args.start_from_admitted_pose
         self.tracking=getattr(args,'tracking_guidance',False)
+        self.replan_on_native_map=args.replan_on_native_map
         self.max_map_age_ns=(args.live_map_max_age_ms or 0)*1_000_000
         self.decoder,self.output=decoder,output
         self.maps=deque(maxlen=12)
@@ -304,10 +305,12 @@ class Observer(Node):
             self.track_attempt=(now,pos)
             self.track_job_started=(stamp,perf_counter())
             self.track_cache=None
-            self.track_event(now,'job_dispatched',stamp,pose_source_ns=pose_ns,start_ned_m=pos)
+            seed_path=() if self.replan_on_native_map else self.track_path
+            self.track_event(now,'job_dispatched',stamp,pose_source_ns=pose_ns,start_ned_m=pos,
+                             reused_path_candidate=bool(seed_path))
             task=(stamp,now,start,finish,status,self.max_map_age_ns)
             self.track_running=self.track_pool.submit(certify_tracking_map,self.decoder,msg,alignment,task,request,
-                                                       self.track_path)
+                                                       seed_path)
             return
         if target is None:
             self.track_event(now,'waiting',stamp,reason='job_running' if self.track_running else 'no_certified_target')
@@ -442,6 +445,8 @@ def main():
     parser.add_argument('--live-map-max-age-ms', type=int,
                         help='explicit map freshness budget for the actual-start diagnostic')
     parser.add_argument('--tracking-guidance',action='store_true',help='issue guarded leases after fallback survey')
+    parser.add_argument('--replan-on-native-map',action='store_true',
+                        help='search from the current estimated pose on each new certified snapshot')
     args,ros_args=parser.parse_known_args()
     if not math.isfinite(args.task_seconds) or args.task_seconds<=8.:
         parser.error('nominal task must exceed 8 seconds')
@@ -450,6 +455,8 @@ def main():
         parser.error('actual-start query requires an explicit positive --live-map-max-age-ms')
     if args.tracking_guidance and (not args.start_from_admitted_pose or args.live_map_max_age_ms>1500):
         parser.error('tracking requires actual start and at most 1500 ms map age')
+    if args.replan_on_native_map and not args.tracking_guidance:
+        parser.error('native-map replanning requires tracking')
     with args.output.open('x') as output, TemporaryDirectory(prefix='b0-live-3d-decoder-') as loc:
         with args.output.with_suffix('.build.log').open('x') as log:
             decoder=compile_decoder(Path(loc),RUNTIME,log)

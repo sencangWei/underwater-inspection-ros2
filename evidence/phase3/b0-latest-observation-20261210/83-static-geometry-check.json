@@ -1,0 +1,734 @@
+{
+  "scope": "evaluation only, compare sealed occupied voxel centers to modeled geometry via the contemporaneous estimate/truth pose pair; not a control input or clearance override",
+  "cases": [
+    {
+      "task_s": 67.389999999,
+      "checked_map_sha256": "067802784cbc6f2f5c6eba512d5e0c4820e92e26ec8d9ac575c3e0c3a9d319d6",
+      "truth_eval_pair_difference_ns": -1,
+      "truth_eval_origin_ned_m": [
+        -5.15102584894494,
+        -0.02046869337813928,
+        0.033756469904369535
+      ],
+      "blocked_voxels": []
+    },
+    {
+      "task_s": 70.490000003,
+      "checked_map_sha256": "5906d432778cffa913cfd4201a14c50c1eae8546ea819933ece7cfafd11522db",
+      "truth_eval_pair_difference_ns": 1,
+      "truth_eval_origin_ned_m": [
+        -5.145912116522294,
+        -0.017754721384040398,
+        0.03760498532148482
+      ],
+      "blocked_voxels": [
+        {
+          "local_ned_m": [
+            2.5474276688804918,
+            0.35420503498830314,
+            3.343555948154202
+          ],
+          "truth_evaluation_world_ned_m": [
+            -2.602572788691658,
+            0.3605603753380585,
+            3.3816322077777365
+          ],
+          "nearest_modeled_static": "pillar_main",
+          "distance_m": 0.6015545324195708,
+          "nearest_two": [
+            [
+              "pillar_main",
+              0.6015545324195708
+            ],
+            [
+              "pipe_bay_backdrop",
+              1.002572788691658
+            ]
+          ],
+          "distance_to_bay_backdrop_m": 1.002572788691658,
+          "occupied_component_26neighbor_voxels": 1
+        }
+      ]
+    },
+    {
+      "task_s": 73.490000003,
+      "checked_map_sha256": "12ddf6a06fb4ea9bbf8250682ed624329da68f56f705fd5ee93eaeae3d979c82",
+      "truth_eval_pair_difference_ns": 1,
+      "truth_eval_origin_ned_m": [
+        -5.14302529709753,
+        -0.0035023080744723267,
+        0.04192176187170649
+      ],
+      "blocked_voxels": [
+        {
+          "local_ned_m": [
+            2.447427819491265,
+            0.3543794389011186,
+            3.3435578002965065
+          ],
+          "truth_evaluation_world_ned_m": [
+            -2.6994649579276864,
+            0.3761034876438096,
+            3.3855393821974085
+          ],
+          "nearest_modeled_static": "pillar_main",
+          "distance_m": 0.6991224937476397,
+          "nearest_two": [
+            [
+              "pillar_main",
+              0.6991224937476397
+            ],
+            [
+              "pipeline",
+              1.081805565996179
+            ]
+          ],
+          "distance_to_bay_backdrop_m": 1.0994649579276863,
+          "occupied_component_26neighbor_voxels": 4
+        },
+        {
+          "local_ned_m": [
+            2.5474276688804918,
+            0.35420503498830314,
+            3.343555948154202
+          ],
+          "truth_evaluation_world_ned_m": [
+            -2.599469146235001,
+            0.3770188619440226,
+            3.3855337399581993
+          ],
+          "nearest_modeled_static": "pillar_main",
+          "distance_m": 0.6030570144226326,
+          "nearest_two": [
+            [
+              "pillar_main",
+              0.6030570144226326
+            ],
+            [
+              "pipe_bay_backdrop",
+              0.9994691462350009
+            ]
+          ],
+          "distance_to_bay_backdrop_m": 0.9994691462350009,
+          "occupied_component_26neighbor_voxels": 4
+        },
+        {
+          "local_ned_m": [
+            2.7476017726957878,
+            0.4538560570188027,
+            3.3436147710739896
+          ],
+          "truth_evaluation_world_ned_m": [
+            -2.4003928907127507,
+            0.4788453671712071,
+            3.3856276046143052
+          ],
+          "nearest_modeled_static": "pillar_main",
+          "distance_m": 0.4500655813714898,
+          "nearest_two": [
+            [
+              "pillar_main",
+              0.4500655813714898
+            ],
+            [
+              "pipe_bay_backdrop",
+              0.8003928907127507
+            ]
+          ],
+          "distance_to_bay_backdrop_m": 0.8003928907127507,
+          "occupied_component_26neighbor_voxels": 2
+        }
+      ]
+    },
+    {
+      "task_s": 77.990000003,
+      "checked_map_sha256": "ea91e2ac1e21b1c45f69bb36f6bba346a6107a0168ded45b7a7ebe85e1d19d29",
+      "truth_eval_pair_difference_ns": 1,
+      "truth_eval_origin_ned_m": [
+        -5.137121507836034,
+        -0.028043195413110067,
+        0.03869361997275389
+      ],
+      "blocked_voxels": [
+        {
+          "local_ned_m": [
+            2.447427819491265,
+            0.3543794389011186,
+            3.3435578002965065
+          ],
+          "truth_evaluation_world_ned_m": [
+            -2.6925664080524037,
+            0.3533729150000725,
+            3.3813779600052336
+          ],
+          "nearest_modeled_static": "pillar_main",
+          "distance_m": 0.6867023414373701,
+          "nearest_two": [
+            [
+              "pillar_main",
+              0.6867023414373701
+            ],
+            [
+              "pipeline",
+              1.083186504299207
+            ]
+          ],
+          "distance_to_bay_backdrop_m": 1.0925664080524036,
+          "occupied_component_26neighbor_voxels": 4
+        },
+        {
+          "local_ned_m": [
+            2.5474276688804918,
+            0.35420503498830314,
+            3.343555948154202
+          ],
+          "truth_evaluation_world_ned_m": [
+            -2.5925709838247584,
+            0.3543288501963615,
+            3.381337717527364
+          ],
+          "nearest_modeled_static": "pillar_main",
+          "distance_m": 0.590256946375276,
+          "nearest_two": [
+            [
+              "pillar_main",
+              0.590256946375276
+            ],
+            [
+              "pipe_bay_backdrop",
+              0.9925709838247583
+            ]
+          ],
+          "distance_to_bay_backdrop_m": 0.9925709838247583,
+          "occupied_component_26neighbor_voxels": 4
+        },
+        {
+          "local_ned_m": [
+            2.7476017726957878,
+            0.4538560570188027,
+            3.3436147710739896
+          ],
+          "truth_evaluation_world_ned_m": [
+            -2.3935360377428965,
+            0.4562361204377986,
+            3.3813382124609603
+          ],
+          "nearest_modeled_static": "pillar_main",
+          "distance_m": 0.43489343969597827,
+          "nearest_two": [
+            [
+              "pillar_main",
+              0.43489343969597827
+            ],
+            [
+              "pipe_bay_backdrop",
+              0.7935360377428964
+            ]
+          ],
+          "distance_to_bay_backdrop_m": 0.7935360377428964,
+          "occupied_component_26neighbor_voxels": 2
+        }
+      ]
+    },
+    {
+      "task_s": 80.490000003,
+      "checked_map_sha256": "8dd5ddb49231d9a6ada82b6dae44330b66f46c11b133df5f20f5cca14a51c253",
+      "truth_eval_pair_difference_ns": 1,
+      "truth_eval_origin_ned_m": [
+        -5.1347744653694605,
+        -0.03370599286297968,
+        0.04129983790414915
+      ],
+      "blocked_voxels": [
+        {
+          "local_ned_m": [
+            2.447427819491265,
+            0.3543794389011186,
+            3.3435578002965065
+          ],
+          "truth_evaluation_world_ned_m": [
+            -2.6895965600963714,
+            0.35009915918815915,
+            3.3832551187364004
+          ],
+          "nearest_modeled_static": "pillar_main",
+          "distance_m": 0.6830205933956164,
+          "nearest_two": [
+            [
+              "pillar_main",
+              0.6830205933956164
+            ],
+            [
+              "pipeline",
+              1.0865545177766984
+            ]
+          ],
+          "distance_to_bay_backdrop_m": 1.0895965600963713,
+          "occupied_component_26neighbor_voxels": 10
+        },
+        {
+          "local_ned_m": [
+            2.5474276688804918,
+            0.35420503498830314,
+            3.343555948154202
+          ],
+          "truth_evaluation_world_ned_m": [
+            -2.589601747128985,
+            0.3511156782708347,
+            3.383189038517551
+          ],
+          "nearest_modeled_static": "pillar_main",
+          "distance_m": 0.5865458786460414,
+          "nearest_two": [
+            [
+              "pillar_main",
+              0.5865458786460414
+            ],
+            [
+              "pipe_bay_backdrop",
+              0.9896017471289849
+            ]
+          ],
+          "distance_to_bay_backdrop_m": 0.9896017471289849,
+          "occupied_component_26neighbor_voxels": 10
+        },
+        {
+          "local_ned_m": [
+            2.647603666395797,
+            0.45396793059209795,
+            3.4436166051409995
+          ],
+          "truth_evaluation_world_ned_m": [
+            -2.4905567910116297,
+            0.45207360843915,
+            3.4831770072833494
+          ],
+          "nearest_modeled_static": "pillar_main",
+          "distance_m": 0.5234975540106479,
+          "nearest_two": [
+            [
+              "pillar_main",
+              0.5234975540106479
+            ],
+            [
+              "pipe_bay_backdrop",
+              0.8905567910116297
+            ]
+          ],
+          "distance_to_bay_backdrop_m": 0.8905567910116297,
+          "occupied_component_26neighbor_voxels": 10
+        },
+        {
+          "local_ned_m": [
+            2.647605409485033,
+            0.45390540025257764,
+            3.5436165870657055
+          ],
+          "truth_evaluation_world_ned_m": [
+            -2.490490164442672,
+            0.45202019898688306,
+            3.583176972315113
+          ],
+          "nearest_modeled_static": "pillar_main",
+          "distance_m": 0.5234163073900384,
+          "nearest_two": [
+            [
+              "pillar_main",
+              0.5234163073900384
+            ],
+            [
+              "pipe_bay_backdrop",
+              0.8904901644426717
+            ]
+          ],
+          "distance_to_bay_backdrop_m": 0.8904901644426717,
+          "occupied_component_26neighbor_voxels": 10
+        },
+        {
+          "local_ned_m": [
+            2.7476017726957878,
+            0.4538560570188027,
+            3.3436147710739896
+          ],
+          "truth_evaluation_world_ned_m": [
+            -2.3906286046132013,
+            0.45314353697409226,
+            3.3831109620327373
+          ],
+          "nearest_modeled_static": "pillar_main",
+          "distance_m": 0.4310206680248778,
+          "nearest_two": [
+            [
+              "pillar_main",
+              0.4310206680248778
+            ],
+            [
+              "pipe_bay_backdrop",
+              0.7906286046132012
+            ]
+          ],
+          "distance_to_bay_backdrop_m": 0.7906286046132012,
+          "occupied_component_26neighbor_voxels": 10
+        },
+        {
+          "local_ned_m": [
+            2.7476035157850234,
+            0.45379352667928247,
+            3.4436147529986956
+          ],
+          "truth_evaluation_world_ned_m": [
+            -2.3905619780442438,
+            0.4530901275218254,
+            3.4831109270645007
+          ],
+          "nearest_modeled_static": "pillar_main",
+          "distance_m": 0.4309386485391684,
+          "nearest_two": [
+            [
+              "pillar_main",
+              0.4309386485391684
+            ],
+            [
+              "pipe_bay_backdrop",
+              0.7905619780442437
+            ]
+          ],
+          "distance_to_bay_backdrop_m": 0.7905619780442437,
+          "occupied_component_26neighbor_voxels": 10
+        }
+      ]
+    },
+    {
+      "task_s": 84.690000003,
+      "checked_map_sha256": "4fc9fd358029d07df4b2cb2413bfe51b5e7a2b36487f30949003d239f781cdb3",
+      "truth_eval_pair_difference_ns": 2,
+      "truth_eval_origin_ned_m": [
+        -5.132586281730339,
+        -0.038466455321088264,
+        0.04362124104173848
+      ],
+      "blocked_voxels": [
+        {
+          "local_ned_m": [
+            2.444389461784283,
+            0.3556808598059609,
+            3.3433196795361306
+          ],
+          "truth_evaluation_world_ned_m": [
+            -2.691675431342892,
+            0.3476254654340267,
+            3.3861087045449905
+          ],
+          "nearest_modeled_static": "pillar_main",
+          "distance_m": 0.6844350701309727,
+          "nearest_two": [
+            [
+              "pillar_main",
+              0.6844350701309727
+            ],
+            [
+              "pipeline",
+              1.0873375395601423
+            ]
+          ],
+          "distance_to_bay_backdrop_m": 1.091675431342892,
+          "occupied_component_26neighbor_voxels": 3
+        },
+        {
+          "local_ned_m": [
+            2.5443893066376306,
+            0.3555039322453979,
+            3.3433147838298636
+          ],
+          "truth_evaluation_world_ned_m": [
+            -2.591680829330614,
+            0.34866401527199686,
+            3.3860729181872617
+          ],
+          "nearest_modeled_static": "pillar_main",
+          "distance_m": 0.5879110435323474,
+          "nearest_two": [
+            [
+              "pillar_main",
+              0.5879110435323474
+            ],
+            [
+              "pipe_bay_backdrop",
+              0.9916808293306141
+            ]
+          ],
+          "distance_to_bay_backdrop_m": 0.9916808293306141,
+          "occupied_component_26neighbor_voxels": 3
+        },
+        {
+          "local_ned_m": [
+            2.744565927084033,
+            0.45514990050050635,
+            3.3433707058745226
+          ],
+          "truth_evaluation_world_ned_m": [
+            -2.392730159255927,
+            0.45073571371567583,
+            3.386045646003708
+          ],
+          "nearest_modeled_static": "pillar_main",
+          "distance_m": 0.4320414056056847,
+          "nearest_two": [
+            [
+              "pillar_main",
+              0.4320414056056847
+            ],
+            [
+              "pipe_bay_backdrop",
+              0.7927301592559268
+            ]
+          ],
+          "distance_to_bay_backdrop_m": 0.7927301592559268,
+          "occupied_component_26neighbor_voxels": 3
+        }
+      ]
+    },
+    {
+      "task_s": 89.190000003,
+      "checked_map_sha256": "e47973b3c6ca186a2e29dd93039fbf9bcc34bc092dd0f9073ae47d13a43af057",
+      "truth_eval_pair_difference_ns": 2,
+      "truth_eval_origin_ned_m": [
+        -5.138600363799856,
+        -0.03771140698294828,
+        0.04385441697816672
+      ],
+      "blocked_voxels": [
+        {
+          "local_ned_m": [
+            2.5413370053757176,
+            0.3591236253458832,
+            3.343492110941348
+          ],
+          "truth_evaluation_world_ned_m": [
+            -2.5992441201004968,
+            0.3522685599529379,
+            3.385394262928591
+          ],
+          "nearest_modeled_static": "pillar_main",
+          "distance_m": 0.5961531940856621,
+          "nearest_two": [
+            [
+              "pillar_main",
+              0.5961531940856621
+            ],
+            [
+              "pipe_bay_backdrop",
+              0.9992441201004967
+            ]
+          ],
+          "distance_to_bay_backdrop_m": 0.9992441201004967,
+          "occupied_component_26neighbor_voxels": 1
+        },
+        {
+          "local_ned_m": [
+            2.7415172882768437,
+            0.4587622338523839,
+            3.3435514626851166
+          ],
+          "truth_evaluation_world_ned_m": [
+            -2.400315673971149,
+            0.4543835365946022,
+            3.3853145374507934
+          ],
+          "nearest_modeled_static": "pillar_main",
+          "distance_m": 0.44044486672621774,
+          "nearest_two": [
+            [
+              "pillar_main",
+              0.44044486672621774
+            ],
+            [
+              "pipe_bay_backdrop",
+              0.800315673971149
+            ]
+          ],
+          "distance_to_bay_backdrop_m": 0.800315673971149,
+          "occupied_component_26neighbor_voxels": 1
+        }
+      ]
+    },
+    {
+      "task_s": 90.690000003,
+      "checked_map_sha256": "54a5562b5391232510347596ac2cfddb05b41fc3513cec25e10c6680ff63ce99",
+      "truth_eval_pair_difference_ns": 2,
+      "truth_eval_origin_ned_m": [
+        -5.139382804645159,
+        -0.03820428921790897,
+        0.04433988671942357
+      ],
+      "blocked_voxels": [
+        {
+          "local_ned_m": [
+            2.5413370053757176,
+            0.3591236253458832,
+            3.343492110941348
+          ],
+          "truth_evaluation_world_ned_m": [
+            -2.5998928801321735,
+            0.35302916128938655,
+            3.3856316069380887
+          ],
+          "nearest_modeled_static": "pillar_main",
+          "distance_m": 0.596978503369302,
+          "nearest_two": [
+            [
+              "pillar_main",
+              0.596978503369302
+            ],
+            [
+              "pipe_bay_backdrop",
+              0.9998928801321734
+            ]
+          ],
+          "distance_to_bay_backdrop_m": 0.9998928801321734,
+          "occupied_component_26neighbor_voxels": 1
+        },
+        {
+          "local_ned_m": [
+            2.7415172882768437,
+            0.4587622338523839,
+            3.3435514626851166
+          ],
+          "truth_evaluation_world_ned_m": [
+            -2.400986761484858,
+            0.45518758939072107,
+            3.3855174901522136
+          ],
+          "nearest_modeled_static": "pillar_main",
+          "distance_m": 0.44137214609888,
+          "nearest_two": [
+            [
+              "pillar_main",
+              0.44137214609888
+            ],
+            [
+              "pipe_bay_backdrop",
+              0.8009867614848578
+            ]
+          ],
+          "distance_to_bay_backdrop_m": 0.8009867614848578,
+          "occupied_component_26neighbor_voxels": 1
+        }
+      ]
+    },
+    {
+      "task_s": 92.789999999,
+      "checked_map_sha256": "fe65b7ea5c41cf4deed1d8a3e40280c145570550407b10e4d7fec099f06a4b35",
+      "truth_eval_pair_difference_ns": 0,
+      "truth_eval_origin_ned_m": [
+        -5.136775192211496,
+        -0.03863644856385001,
+        0.045238449522332136
+      ],
+      "blocked_voxels": [
+        {
+          "local_ned_m": [
+            2.5413370053757176,
+            0.3591236253458832,
+            3.343492110941348
+          ],
+          "truth_evaluation_world_ned_m": [
+            -2.5982015458742382,
+            0.3541494928459651,
+            3.3870442630688635
+          ],
+          "nearest_modeled_static": "pillar_main",
+          "distance_m": 0.5956407830447603,
+          "nearest_two": [
+            [
+              "pillar_main",
+              0.5956407830447603
+            ],
+            [
+              "pipe_bay_backdrop",
+              0.9982015458742381
+            ]
+          ],
+          "distance_to_bay_backdrop_m": 0.9982015458742381,
+          "occupied_component_26neighbor_voxels": 1
+        }
+      ]
+    },
+    {
+      "task_s": 96.889999999,
+      "checked_map_sha256": "b969972dbfdd00966a2c49865ca800a64a3375daa28f398de8d3729cb25d064f",
+      "truth_eval_pair_difference_ns": -1,
+      "truth_eval_origin_ned_m": [
+        -5.138782209310542,
+        -0.040887405681072964,
+        0.05063803116686261
+      ],
+      "blocked_voxels": [
+        {
+          "local_ned_m": [
+            2.5413370053757176,
+            0.3591236253458832,
+            3.343492110941348
+          ],
+          "truth_evaluation_world_ned_m": [
+            -2.600690158898692,
+            0.351242984998691,
+            3.392886608014809
+          ],
+          "nearest_modeled_static": "pillar_main",
+          "distance_m": 0.5972811599538885,
+          "nearest_two": [
+            [
+              "pillar_main",
+              0.5972811599538885
+            ],
+            [
+              "pipe_bay_backdrop",
+              1.000690158898692
+            ]
+          ],
+          "distance_to_bay_backdrop_m": 1.000690158898692,
+          "occupied_component_26neighbor_voxels": 1
+        }
+      ]
+    },
+    {
+      "task_s": 104.690000003,
+      "checked_map_sha256": "2aefaec6cb9bb0d6a381320883600637103d0b4ad025edec4f0a875ba4870405",
+      "truth_eval_pair_difference_ns": 2,
+      "truth_eval_origin_ned_m": [
+        -5.076269076538084,
+        -0.03223351194716512,
+        0.05814272614697691
+      ],
+      "blocked_voxels": [
+        {
+          "local_ned_m": [
+            2.5413370053757176,
+            0.3591236253458832,
+            3.343492110941348
+          ],
+          "truth_evaluation_world_ned_m": [
+            -2.5376461221136295,
+            0.3606158514665312,
+            3.3999036275334493
+          ],
+          "nearest_modeled_static": "pillar_main",
+          "distance_m": 0.5391127630707238,
+          "nearest_two": [
+            [
+              "pillar_main",
+              0.5391127630707238
+            ],
+            [
+              "pipe_bay_backdrop",
+              0.9376461221136294
+            ]
+          ],
+          "distance_to_bay_backdrop_m": 0.9376461221136294,
+          "occupied_component_26neighbor_voxels": 1
+        }
+      ]
+    }
+  ]
+}

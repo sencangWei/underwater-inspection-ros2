@@ -1,0 +1,3 @@
+[INFO] [1796887552.401545520] [stage3.map.rtabmap]: Setting RTAB-Map parameter "Grid/NoiseFilteringMinNeighbors"="4" (rosparam)
+[INFO] [1796887552.401555978] [stage3.map.rtabmap]: Setting RTAB-Map parameter "Grid/NoiseFilteringRadius"="0.20" (rosparam)
+rtabmap: Saving database/long-term memory...done! (located at /tmp/b0-latest-observation-replay.qJnHEK/linear-half-2hz-latest-radius-diagnostic/rtabmap.db, 33 MB)

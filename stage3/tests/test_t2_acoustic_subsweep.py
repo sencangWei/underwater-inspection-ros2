@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from score_t2_sector_capture import replay_phase
-from t2_acoustic_subsweep import contiguous_capture_pair, measured_prefix_events
+from t2_acoustic_subsweep import contiguous_capture_pair, measured_prefix_events, stale_recovery_due
 
 
 def beam_rows(bins, at=0):
@@ -43,6 +43,17 @@ def test_prefix_events_use_only_seen_rays_and_do_not_duplicate_full_leg():
     assert tick == rows[-1]['stamp_ns'] == 118
     assert kind == 'partial'
     assert rows == moving[:8]
+
+
+def test_recovery_requires_expired_source_support_not_delayed_arrival():
+    age = 3_500_000_000
+    moving = 12_000_000_000
+    accepted = [dict(moving_ns=moving, decision_clock_ns=moving+800_000_000)]
+    assert not stale_recovery_due([], moving+age+1, age)
+    assert not stale_recovery_due(accepted, moving+age, age)
+    assert stale_recovery_due(accepted, moving+age+1, age)
+    accepted.append(dict(moving_ns=moving+age, decision_clock_ns=moving+age+1))
+    assert not stale_recovery_due(accepted, moving+age+2, age)
 
 
 def test_task_only_scoring_does_not_spend_rejected_startup_support():

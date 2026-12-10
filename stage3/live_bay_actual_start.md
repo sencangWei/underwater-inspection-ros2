@@ -53,3 +53,5 @@ B0 #18 本机原速回放，固定点 5 条规划路线、1 次 STOP。实际起
 接管期间只使用三维路线跟踪的独立限推，不再叠加原入口的纵向制动。旧入口目标并非规划终点。OctoMap 的批量解析保持原始体素、未知区和碰撞判据一致。可用 `--pipe-bay-refresh-stationary-map` 独立试验，让 RTAB-Map 以原 2 Hz 上限处理艇近乎静止时的新观测。两项运动门设为零仅适用于这个选项，下游不对缓存重打时间戳。逐次记录见 [在线接管时序对照](../evidence/phase3/b0-pipe-online-timing-20261210/README.md)。
 
 `--pipe-bay-entry-coverage` 是独立的 93 秒补扫试验，需要已有的向下双目安装和入口制动。它在管道上游增加两个不同位置的观测站，回到同一个交接目标。它没有改变净空、限推、实际估计起步和碰撞核验。 [最新分段与补扫试次](../evidence/phase4/segmented-demo-20261210/README.md)
+
+`--pipe-bay-latest-observation` 是另一条选配。它沿用原 RTAB-Map 关键帧运动门和 2 Hz 处理上限，只允许最新的实际立体观测作为临时占据图输入，而不把旧地图盖上新时间戳。同一密封录包测试中，最长地图空档从 9.19 秒降到 1.30 秒。旧录包真实艇位仍未满足起点证书。选项不与 `--pipe-bay-refresh-stationary-map` 混用，只有实测当前地图和位姿满足原条件才可推进。 [同包与占据体素对账](../evidence/phase3/b0-latest-observation-20261210/README.md)

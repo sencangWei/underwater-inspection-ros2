@@ -34,10 +34,11 @@ def tracking_record_topics(topics, light):
     return [topic for topic in topics if not light or topic not in RAW_STEREO_IMAGES]
 
 
-def bay_map_config(refresh_stationary):
+def bay_map_config(refresh_stationary, *, latest_observation=False):
     from run_b0_rtab_rate_replay import config_for
 
-    config = config_for('linear-half-2hz',octomap_raytrace=True)
+    profile = 'linear-half-2hz-latest' if latest_observation else 'linear-half-2hz'
+    config = config_for(profile,octomap_raytrace=True)
     if refresh_stationary:
         parameters=config['/**']['ros__parameters']
         # Use new sensor observations even without vehicle motion. Keep the
@@ -69,7 +70,7 @@ def demo_command(label, argv, native_cpus, aux_cpus, dispatch_on_pair):
 
 
 def bay_live_query_jobs(result, *, actual_start_max_age_ms=None, observe_demo_tail=False,
-                        task_seconds=BAY_SECONDS, tracking=False):
+                        task_seconds=BAY_SECONDS, tracking=False, replan_on_native_map=False):
     common = [sys.executable, str(HERE/'probe_live_bay_3d.py'), '--pilot', str(result/'pilot.jsonl')]
     window = ['--task-seconds', str(task_seconds), *(['--observe-demo-tail'] if observe_demo_tail else [])]
     ros = ['--ros-args', '-p', 'use_sim_time:=true']
@@ -77,7 +78,8 @@ def bay_live_query_jobs(result, *, actual_start_max_age_ms=None, observe_demo_ta
     if actual_start_max_age_ms is not None:
         jobs['pipe_3d_actual_start'] = [*common, '--output', str(result/'live_3d_actual_start.jsonl'), *window,
                                        '--start-from-admitted-pose', '--live-map-max-age-ms',
-                                       str(actual_start_max_age_ms), *(['--tracking-guidance'] if tracking else []), *ros,
+                                       str(actual_start_max_age_ms), *(['--tracking-guidance'] if tracking else []),
+                                       *(['--replan-on-native-map'] if replan_on_native_map else []), *ros,
                                        '-r', '__node:=stage3_live_bay_3d_actual_start']
     return jobs
 
@@ -158,10 +160,15 @@ def main():
                     help='experimental, paced simulation only: hand fresh native-map setpoints to the survey pilot')
     ap.add_argument('--pipe-bay-track-seconds',type=int,
                     help='tracking-only source-time budget, 5 to 30 s (default 30)')
+    ap.add_argument('--pipe-bay-replan-on-native-map',action='store_true',
+                    help='replan from the current admitted pose instead of reusing the old route on a new map')
     ap.add_argument('--pipe-track-light-recording','--pipe-bay-light-recording',action='store_true',
                     help='omit only raw stereo image payloads from the live bay bag, not from live acquisition')
-    ap.add_argument('--pipe-bay-refresh-stationary-map',action='store_true',
-                    help='try fresh RTAB-Map observations while stopped, still at 2 Hz')
+    refresh = ap.add_mutually_exclusive_group()
+    refresh.add_argument('--pipe-bay-refresh-stationary-map',action='store_true',
+                         help='try fresh RTAB-Map observations while stopped, still at 2 Hz')
+    refresh.add_argument('--pipe-bay-latest-observation',action='store_true',
+                         help='assemble fresh stereo observations even when not selected as graph nodes')
     ap.add_argument('--pipe-camera-height', type=int, choices=(720,),
                     help='use native 1280x720 stereo in the live functional bay')
     ap.add_argument('--pipe-demo-estimator-budget', action='store_true',
@@ -217,10 +224,14 @@ def main():
         ap.error('tracking requires the paced guarded approach and a map age of at most 1500 ms')
     if args.pipe_bay_track_seconds is not None and (not args.pipe_bay_track or not 5<=args.pipe_bay_track_seconds<=30):
         ap.error('--pipe-bay-track-seconds requires tracking and a duration of 5 to 30 source seconds')
+    if args.pipe_bay_replan_on_native_map and not args.pipe_bay_track:
+        ap.error('--pipe-bay-replan-on-native-map requires tracking')
     if args.pipe_track_light_recording and not args.pipe_bay_live_map:
         ap.error('--pipe-bay-light-recording requires --pipe-bay-live-map')
     if args.pipe_bay_refresh_stationary_map and not args.pipe_bay_track:
         ap.error('--pipe-bay-refresh-stationary-map requires the tracker proof lane')
+    if args.pipe_bay_latest_observation and not args.pipe_bay_live_map:
+        ap.error('--pipe-bay-latest-observation requires --pipe-bay-live-map')
     tracking_s=args.pipe_bay_track_seconds or 30
     split_cpus = args.pipe_native_cpus is not None or args.pipe_aux_cpus is not None
     explicit_dispatch = split_cpus or args.pipe_dispatch_on_pair
@@ -371,7 +382,8 @@ def main():
         if args.pipe_bay_live_query:
             jobs.update(bay_live_query_jobs(result, actual_start_max_age_ms=args.pipe_bay_live_actual_start_max_age_ms,
                                            observe_demo_tail=bool(args.pipe_demo_paced_build),task_seconds=task_s,
-                                           tracking=args.pipe_bay_track))
+                                           tracking=args.pipe_bay_track,
+                                           replan_on_native_map=args.pipe_bay_replan_on_native_map))
         return {label: placed_command(label, argv) for label, argv in jobs.items()}
 
     def config_snapshot(result, options):
@@ -385,7 +397,8 @@ def main():
         if args.pipe_functional_bay:
             install_bay(scene)
         if args.pipe_bay_live_map:
-            (conf/'rtabmap.yaml').write_text(yaml.safe_dump(bay_map_config(args.pipe_bay_refresh_stationary_map)))
+            (conf/'rtabmap.yaml').write_text(yaml.safe_dump(bay_map_config(
+                args.pipe_bay_refresh_stationary_map, latest_observation=args.pipe_bay_latest_observation)))
             (result/'stage3_observer').mkdir()
             (conf/'rtabmap_commands.json').write_text(json.dumps(live_jobs(result,conf),indent=2)+'\n')
             (conf/'map_source.txt').write_text('Stonefish live stereo and SVIn2 only; no replay or known-map feed\n')

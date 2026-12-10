@@ -1,14 +1,17 @@
 from pathlib import Path
+from hashlib import sha256
 import json
 import sys
+from types import SimpleNamespace
 from xml.etree import ElementTree as ET
 
 import pytest
 import yaml
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from run_b0_hold_smoke import (ROOT, apply_stereo_raster, main, prepare_current_step, scale_intrinsics,
-                               snapshot_extra, write_disturbance_score, write_pre_release_flow_score)
+from run_b0_hold_smoke import (RAW_STEREO_TOPICS, ROOT, apply_stereo_raster, main, placement,
+                               prepare_current_step, scale_intrinsics, snapshot_extra, verified_prediction_shadow,
+                               write_disturbance_score, write_pre_release_flow_score)
 from station_hold import reset_velocity_integrators
 
 
@@ -21,6 +24,30 @@ MODEL = '''<robot>
 <sensor name="camera_left" rate="10"><specs resolution_x="640" resolution_y="480" horizontal_fov="75"/><origin xyz="0 -.06 0"/></sensor>
 <sensor name="camera_right" rate="10"><specs resolution_x="640" resolution_y="480" horizontal_fov="75"/><origin xyz="0 .06 0"/></sensor>
 </robot>'''
+
+
+def test_prediction_shadow_keeps_ordinary_feedback_and_limits_only_recording(tmp_path):
+    parent=tmp_path/'verified'; parent.write_bytes(b'parent')
+    candidate=tmp_path/'shadow'; candidate.write_bytes(b'shadow')
+    manifest=tmp_path/'manifest.json'
+    proof=dict(passed=True,candidate=str(candidate),parent_sha256=sha256(b'parent').hexdigest(),
+               candidate_sha256=sha256(b'shadow').hexdigest(),environment={'STAGE2_IMU_PREDICTION_SHADOW':'1'},
+               only_replaced_node_object='CMakeFiles/okvis_node.dir/src/okvis_node.cpp.o')
+    manifest.write_text(json.dumps(proof))
+    assert verified_prediction_shadow(manifest,parent)==candidate
+    candidate.write_bytes(b'wrong')
+    with pytest.raises(ValueError,match='does not verify'):
+        verified_prediction_shadow(manifest,parent)
+    calls=[]
+    original_topics=[*RAW_STEREO_TOPICS,'/bluerov2/imu','/stage2/feedback/odometry']
+    runner=SimpleNamespace(TOPICS=original_topics,spawn=lambda *x: calls.append(x))
+    with placement(runner,None,None,prediction_shadow=True):
+        assert runner.TOPICS==original_topics[2:]
+        for label in ('svin2','router'):
+            runner.spawn(None,{},label,['unchanged'],{})
+    assert runner.TOPICS is original_topics
+    assert calls[0][-2:]==(['unchanged'],{'STAGE2_IMU_PREDICTION_SHADOW':'1'})
+    assert calls[1][-2:]==(['unchanged'],{})
 
 
 def test_raster_only_scales_pixel_quantities(tmp_path):

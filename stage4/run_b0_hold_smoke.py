@@ -37,6 +37,8 @@ BASE_STEREO = STEREO_RASTERS[480]
 ESTIMATOR_RESIZE = {(480,360):(480,360), (720,360):(640,360)}
 CURRENT_REQUEST_TOPIC = '/stage1/current/velocity'
 CURRENT_AFTER_HOLD = (0., .30, 0.)
+PREDICTION_SHADOW_TOPIC = '/stage2_vio/imu_prediction_shadow'
+RAW_STEREO_TOPICS = ('/bluerov2/stereo/left/image_color','/bluerov2/stereo/right/image_color')
 
 
 def scale_intrinsics(text, height, *, estimator_resize=False, raw_height=480):
@@ -305,6 +307,18 @@ def verified_full_qr(manifest, baseline):
     return candidate
 
 
+def verified_prediction_shadow(manifest, parent):
+    info=json.loads(manifest.read_text())
+    candidate=Path(info['candidate']).resolve()
+    if (info.get('passed') is not True or
+            info.get('only_replaced_node_object')!='CMakeFiles/okvis_node.dir/src/okvis_node.cpp.o' or
+            info.get('environment',{}).get('STAGE2_IMU_PREDICTION_SHADOW')!='1' or
+            sha256(parent.read_bytes()).hexdigest()!=info.get('parent_sha256') or
+            sha256(candidate.read_bytes()).hexdigest()!=info.get('candidate_sha256')):
+        raise ValueError('shadow build does not verify against the full-QR parent and ROS node probe')
+    return candidate
+
+
 def verified_thrust_clock(manifest, baseline=THRUST_BASELINE):
     info = json.loads(manifest.read_text())
     library = Path(info['library']).resolve()
@@ -329,8 +343,9 @@ def cpu_mask(value):
 def placement(runner, native_cpus, aux_cpus, simulator=None, render_env=None, dispatch=False,
               native_trace=False, proportional_brake=False, limit_brake_integral=False,
               trace_visual_support=False, demo_pair_neutral=False, projection_prefilter=False,
-              demo_pose_gap_neutral=False):
+              demo_pose_gap_neutral=False, prediction_shadow=False):
     original = runner.spawn
+    original_topics = runner.TOPICS if prediction_shadow else None
 
     def spawn(log, jobs, label, argv, extra_env=None):
         if label == 'stonefish':
@@ -345,6 +360,8 @@ def placement(runner, native_cpus, aux_cpus, simulator=None, render_env=None, di
             extra_env = {**(extra_env or {}), 'STAGE2_B0_PROJECTION_PREFILTER':'1'}
         if label == 'svin2' and trace_visual_support:
             extra_env = {**(extra_env or {}), 'STAGE2_VIO_STATE_TRACE':'1'}
+        if label == 'svin2' and prediction_shadow:
+            extra_env = {**(extra_env or {}), 'STAGE2_IMU_PREDICTION_SHADOW':'1'}
         if label == 'pilot':
             extra_env = {**(extra_env or {}), 'STAGE4_PROPORTIONAL_BRAKE': str(int(proportional_brake)),
                          'STAGE4_LIMIT_BRAKE_INTEGRAL': str(int(limit_brake_integral)),
@@ -356,10 +373,14 @@ def placement(runner, native_cpus, aux_cpus, simulator=None, render_env=None, di
         return original(log, jobs, label, argv, extra_env)
 
     runner.spawn = spawn
+    if prediction_shadow:
+        runner.TOPICS=[t for t in original_topics if t not in RAW_STEREO_TOPICS]
     try:
         yield
     finally:
         runner.spawn = original
+        if prediction_shadow:
+            runner.TOPICS=original_topics
 
 
 def main():
@@ -379,6 +400,8 @@ def main():
                      help='verified full-state QR build summary from Stage 3')
     cli.add_argument('--svin2-native-timing-build', type=Path,
                      help='Stage 3 instrumented derivative of the verified full QR build')
+    cli.add_argument('--prediction-shadow-build',type=Path,
+                     help='B0 720p 1x non-commanding IMU shadow with light recording')
     cli.add_argument('--projection-prefilter', action='store_true',
                      help='explicit B0 native 720p projection-screen A/B, requires its isolated timing build')
     cli.add_argument('--native-cpus', type=cpu_mask, help='optional SVIn2 CPU affinity')
@@ -477,6 +500,9 @@ def main():
         cli.error('exact-pair dispatch is only a diagnostic for SVIn2')
     if args.svin2_native_timing_build is not None and args.svin2_full_qr_build is None:
         cli.error('native timing requires its verified full QR parent')
+    if args.prediction_shadow_build and not (args.svin2_full_qr_build and args.camera_height==720
+            and args.wall_pace==1. and args.estimator_image_height is None and not args.svin2_native_timing_build):
+        cli.error('prediction shadow requires original-rate native 720p with the verified full-QR parent')
     if args.projection_prefilter and not (args.svin2_native_timing_build and args.demo_estimator_budget
                                          and args.estimator_image_height is None):
         cli.error('projection screen requires the pinned native 720p B0 timing build')
@@ -503,6 +529,8 @@ def main():
     try:
         native = (verified_full_qr(args.svin2_full_qr_build, run_comparison.NATIVE)
                   if args.svin2_full_qr_build is not None else None)
+        if args.prediction_shadow_build:
+            native=verified_prediction_shadow(args.prediction_shadow_build,native)
     except (OSError, ValueError, KeyError, TypeError) as error:
         cli.error(str(error))
     paced_sim = None
@@ -521,6 +549,8 @@ def main():
                   if key.startswith('STAGE4_')}
     render_env.update(RENDER_PROFILES[args.render_profile])
     probes = {}
+    if args.prediction_shadow_build:
+        probes['prediction_shadow']=args.prediction_shadow_build
     try:
         if args.svin2_native_timing_build is not None:
             proof = json.loads(args.svin2_native_timing_build.read_text())
@@ -602,6 +632,8 @@ def main():
                          physics_workers=args.physics_workers,
                          demo_pair_neutral=args.demo_pair_neutral,
                          demo_pose_gap_neutral=args.demo_pose_gap_neutral,
+                         prediction_shadow=bool(args.prediction_shadow_build),
+                         omitted_recorded_raw_topics=RAW_STEREO_TOPICS if args.prediction_shadow_build else (),
                          trace_visual_support=args.trace_visual_support,
                          render_core_probe=bool(args.render_core_probe),
                          render_runtime_marker=render_runtime_marker,
@@ -622,12 +654,14 @@ def main():
     with placement(run_comparison, args.native_cpus, args.aux_cpus, paced_sim, render_env,
                    args.dispatch_on_pair, args.svin2_native_timing_build is not None,
                    args.proportional_brake,args.limit_brake_integral,args.trace_visual_support,args.demo_pair_neutral,
-                   args.projection_prefilter,demo_pose_gap_neutral=args.demo_pose_gap_neutral):
+                   args.projection_prefilter,demo_pose_gap_neutral=args.demo_pose_gap_neutral,
+                   prediction_shadow=bool(args.prediction_shadow_build)):
         capture_exit = run_comparison.main(
             [args.case, source, str(args.sequence), '--domain', str(args.domain), *profile],
             output_dir=out,
             pilot_script=HERE / 'hold_smoke_pilot.py',
             extra_topics=(JOY_TOPIC, *(CONTACT_PREFIX + name for name in CONTACTS),
+                          *((PREDICTION_SHADOW_TOPIC,) if args.prediction_shadow_build else ()),
                           *((CURRENT_REQUEST_TOPIC,) if args.current_after_hold or args.case=='T5' else ())),
             snapshot_extra=lambda config: snapshot_extra(
                 config, source, args.svin2_full_qr_build, args.wall_pace, args.paced_simulator_build,

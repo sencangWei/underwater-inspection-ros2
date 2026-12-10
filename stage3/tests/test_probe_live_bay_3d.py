@@ -6,6 +6,7 @@ import sys
 from types import SimpleNamespace
 
 import numpy as np
+import pytest
 from scipy.spatial.transform import Rotation
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
@@ -41,7 +42,8 @@ def test_open_pilot_log_can_be_read_without_changing_query(tmp_path):
     assert latest_task(path)==(5,10)
 
 
-def test_tracking_guidance_requires_finish_and_current_native_certificate(tmp_path,monkeypatch):
+@pytest.mark.parametrize('replan',[False,True])
+def test_tracking_guidance_requires_finish_and_current_native_certificate(tmp_path,monkeypatch,replan):
     pilot=tmp_path/'pilot.jsonl'
     now=2_000_000_000
     digest='payload'; epoch='epoch'; stamp=now-100_000_000; pose_ns=now-30_000_000
@@ -50,7 +52,8 @@ def test_tracking_guidance_requires_finish_and_current_native_certificate(tmp_pa
     rows=[]
     trace=[]
     observer=SimpleNamespace(pilot=pilot,get_clock=lambda: SimpleNamespace(now=lambda: SimpleNamespace(nanoseconds=now)),
-       latest_status=status,track_epoch=epoch,track_cache=None,track_running=None,track_path=(),
+       latest_status=status,track_epoch=epoch,track_cache=None,track_running=None,
+       track_path=((.02,0.,3.),probe.ENDPOINTS[1]),replan_on_native_map=replan,
        latest_native=(stamp,digest,.1),latest_tracking_message=object(),transform={stamp:tf()},
        routed_poses={pose_ns:(LOCAL_FRAMES,start)},map_epochs={stamp:epoch},max_map_age_ns=1_500_000_000,
        track_job_identity=None,track_attempt=None,decoder=None,track_last_event=None,persist=trace.append,
@@ -72,6 +75,7 @@ def test_tracking_guidance_requires_finish_and_current_native_certificate(tmp_pa
     assert len(rows)==1 and rows[0]['map_source_ns']==stamp and rows[0]['pose_source_ns']==pose_ns
     assert [event['kind'] for event in trace]==['tracking_job_dispatched','tracking_job_completed','tracking_lease_published']
     assert trace[1]['latest_native_ns']==stamp and trace[1]['path_points']==2
+    assert trace[0]['reused_path_candidate'] is (not replan)
     assert rows[0]['native_resolution_m']==.1
     assert np.linalg.norm(np.asarray(rows[0]['target_ned_m'])-start)<=.16+1e-9
     observer.track_cache=(),(lambda *_: True)

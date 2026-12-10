@@ -1,0 +1,491 @@
+{
+  "scope": "same-source offline T2 Stonefish native 720p fixture replay; no DDS, control, or real-time latency proof",
+  "cases": {
+    "01": {
+      "sha256_fixture_bag": "4cae8664335014fa957de8b0c05768fe1315ac526fecc85d355e068cf95049cb",
+      "acoustic_before": {
+        "available_in_task": 11,
+        "longest_gap_s": 7.7,
+        "decision_times_s": [
+          2.699999997,
+          5.289999997,
+          7.889999999,
+          10.289999997,
+          12.889999999,
+          17.689999999,
+          25.389999999,
+          28.389999999,
+          31.699999997,
+          34.389999999,
+          36.99
+        ],
+        "task_acoustic_freshness": {
+          "fresh_s": 25.250000005,
+          "diagnostic_window_s": 38.34,
+          "fresh_fraction": 0.6585811164580073,
+          "max_uncovered_s": 5.289999997,
+          "intervals_ns": [
+            [
+              33090119018185999,
+              33090129438186000
+            ],
+            [
+              33090131418186001,
+              33090134238186000
+            ],
+            [
+              33090139118186001,
+              33090141788186004
+            ],
+            [
+              33090142118186001,
+              33090144818186000
+            ],
+            [
+              33090145428185999,
+              33090152068186002
+            ]
+          ]
+        },
+        "middle_acoustic_freshness": {
+          "fresh_s": 6.810000001,
+          "diagnostic_window_s": 14.0,
+          "fresh_fraction": 0.4864285715,
+          "max_uncovered_s": 4.880000001,
+          "intervals_ns": [
+            [
+              33090128728186002,
+              33090129438186000
+            ],
+            [
+              33090131418186001,
+              33090134238186000
+            ],
+            [
+              33090139118186001,
+              33090141788186004
+            ],
+            [
+              33090142118186001,
+              33090142728186002
+            ]
+          ]
+        }
+      },
+      "acoustic_after": {
+        "available_in_task": 12,
+        "longest_gap_s": 4.8,
+        "decision_times_s": [
+          2.699999997,
+          5.289999997,
+          7.889999999,
+          10.289999997,
+          12.889999999,
+          17.689999999,
+          21.689999999,
+          25.089999998,
+          28.389999999,
+          31.389999999,
+          34.389999999,
+          36.99
+        ],
+        "task_acoustic_freshness": {
+          "fresh_s": 28.539999998,
+          "diagnostic_window_s": 38.34,
+          "fresh_fraction": 0.7443922795513823,
+          "max_uncovered_s": 5.289999997,
+          "intervals_ns": [
+            [
+              33090119018185999,
+              33090129438186000
+            ],
+            [
+              33090131418186001,
+              33090134238186000
+            ],
+            [
+              33090135418186001,
+              33090138278186000
+            ],
+            [
+              33090138818186000,
+              33090141638186000
+            ],
+            [
+              33090142118186001,
+              33090144818186000
+            ],
+            [
+              33090145118186001,
+              33090148088186000
+            ],
+            [
+              33090148118186001,
+              33090152068186002
+            ]
+          ]
+        },
+        "middle_acoustic_freshness": {
+          "fresh_s": 9.819999997,
+          "diagnostic_window_s": 14.0,
+          "fresh_fraction": 0.7014285712142857,
+          "max_uncovered_s": 1.980000001,
+          "intervals_ns": [
+            [
+              33090128728186002,
+              33090129438186000
+            ],
+            [
+              33090131418186001,
+              33090134238186000
+            ],
+            [
+              33090135418186001,
+              33090138278186000
+            ],
+            [
+              33090138818186000,
+              33090141638186000
+            ],
+            [
+              33090142118186001,
+              33090142728186002
+            ]
+          ]
+        }
+      },
+      "stale_recovery_age_s": 3.5,
+      "supported_samples_before": 1264,
+      "supported_samples_after": 1428,
+      "paired_pose_before": {
+        "full_rms_m": 0.3204267272470488,
+        "fresh_rms_m": 0.3186956754545317,
+        "final_error_m": 0.5620159816168199
+      },
+      "paired_pose_after": {
+        "full_rms_m": 0.29335283620161856,
+        "fresh_rms_m": 0.28288982769328436,
+        "final_error_m": 0.4685360303372113
+      },
+      "candidate_pose_sha256": "0324f0c9333bd81113d9cc004c3a807fffcac9ac4b8af3ff0d4b0a16df1e6fa7",
+      "pose_matches_without_truth": true,
+      "disjoint_beam_support": true,
+      "candidate_recovery_measurements": [
+        {
+          "decision_task_s": 21.689999999,
+          "measured_bins": [
+            -63,
+            -4
+          ],
+          "directional_velocity_rank": [
+            0.2445431535515141,
+            0.32348312280611025
+          ],
+          "held_out_counts": [
+            4,
+            5
+          ],
+          "held_out_rms_m": 0.013235011017444188,
+          "offline_displacement_error_m": 0.004865463023156462
+        },
+        {
+          "decision_task_s": 25.089999998,
+          "measured_bins": [
+            -71,
+            -12
+          ],
+          "directional_velocity_rank": [
+            0.30481064352649634,
+            0.24983094556560598
+          ],
+          "held_out_counts": [
+            4,
+            3
+          ],
+          "held_out_rms_m": 0.027332913384597906,
+          "offline_displacement_error_m": 0.009980220959774619
+        },
+        {
+          "decision_task_s": 31.389999999,
+          "measured_bins": [
+            -103,
+            -56
+          ],
+          "directional_velocity_rank": [
+            0.29547859454695624,
+            0.22527497960861392
+          ],
+          "held_out_counts": [
+            3,
+            3
+          ],
+          "held_out_rms_m": 0.019133278685948756,
+          "offline_displacement_error_m": 0.006125129201870124
+        }
+      ],
+      "attempts_by_reason": {
+        "outside_task_anchor_window": 9,
+        "acoustic_recovery_not_due": 61,
+        "no_frozen_size_disjoint_strip": 87,
+        "full_result_already_due": 8,
+        "invalid_anchor_interval_or_yaw": 14,
+        "degenerate_local_geometry;velocity_rank_or_temporal_leverage": 1,
+        "no_bounded_converged_velocity_fit": 5,
+        "accepted": 3,
+        "insufficient_bidirectional_overlap;degenerate_local_geometry;velocity_rank_or_temporal_leverage;heldout_geometry_rejected": 2,
+        "already_spent_raw_beam_support": 2,
+        "degenerate_local_geometry": 4
+      }
+    },
+    "04": {
+      "sha256_fixture_bag": "61e69f0404367270a94b0fc3bc19334db8cbb9f7f58862f2b73f86fd2c62a9d0",
+      "acoustic_before": {
+        "available_in_task": 11,
+        "longest_gap_s": 5.0,
+        "decision_times_s": [
+          2.789999997,
+          5.389999999,
+          7.889999999,
+          10.49,
+          13.089999998,
+          17.889999999,
+          20.589999998,
+          25.389999999,
+          28.589999998,
+          33.589999998,
+          36.589999998
+        ],
+        "task_acoustic_freshness": {
+          "fresh_s": 25.740000003,
+          "diagnostic_window_s": 38.34,
+          "fresh_fraction": 0.6713615024256651,
+          "max_uncovered_s": 5.389999999,
+          "intervals_ns": [
+            [
+              33090660558180001,
+              33090671008180000
+            ],
+            [
+              33090673058180001,
+              33090678558180000
+            ],
+            [
+              33090680558180001,
+              33090683268180000
+            ],
+            [
+              33090683758180000,
+              33090686368180000
+            ],
+            [
+              33090688758180000,
+              33090691478180004
+            ],
+            [
+              33090691758180000,
+              33090693508180002
+            ]
+          ]
+        },
+        "middle_acoustic_freshness": {
+          "fresh_s": 9.459999998,
+          "diagnostic_window_s": 14.0,
+          "fresh_fraction": 0.6757142855714285,
+          "max_uncovered_s": 2.050000001,
+          "intervals_ns": [
+            [
+              33090670168180002,
+              33090671008180000
+            ],
+            [
+              33090673058180001,
+              33090678558180000
+            ],
+            [
+              33090680558180001,
+              33090683268180000
+            ],
+            [
+              33090683758180000,
+              33090684168180002
+            ]
+          ]
+        }
+      },
+      "acoustic_after": {
+        "available_in_task": 11,
+        "longest_gap_s": 4.899999999,
+        "decision_times_s": [
+          2.789999997,
+          5.389999999,
+          7.889999999,
+          10.49,
+          13.089999998,
+          17.889999999,
+          20.589999998,
+          25.1,
+          28.49,
+          33.389999999,
+          36.389999999
+        ],
+        "task_acoustic_freshness": {
+          "fresh_s": 26.329999998,
+          "diagnostic_window_s": 38.34,
+          "fresh_fraction": 0.6867501303599374,
+          "max_uncovered_s": 5.389999999,
+          "intervals_ns": [
+            [
+              33090660558180001,
+              33090671008180000
+            ],
+            [
+              33090673058180001,
+              33090678558180000
+            ],
+            [
+              33090680268180002,
+              33090683158180004
+            ],
+            [
+              33090683658180002,
+              33090686368180000
+            ],
+            [
+              33090688558180001,
+              33090691388180000
+            ],
+            [
+              33090691558180001,
+              33090693508180002
+            ]
+          ]
+        },
+        "middle_acoustic_freshness": {
+          "fresh_s": 9.739999999,
+          "diagnostic_window_s": 14.0,
+          "fresh_fraction": 0.6957142856428571,
+          "max_uncovered_s": 2.050000001,
+          "intervals_ns": [
+            [
+              33090670168180002,
+              33090671008180000
+            ],
+            [
+              33090673058180001,
+              33090678558180000
+            ],
+            [
+              33090680268180002,
+              33090683158180004
+            ],
+            [
+              33090683658180002,
+              33090684168180002
+            ]
+          ]
+        }
+      },
+      "stale_recovery_age_s": 3.5,
+      "supported_samples_before": 1288,
+      "supported_samples_after": 1319,
+      "paired_pose_before": {
+        "full_rms_m": 0.2923225294630362,
+        "fresh_rms_m": 0.27057946787600895,
+        "final_error_m": 0.3858011111189756
+      },
+      "paired_pose_after": {
+        "full_rms_m": 0.27895569141160387,
+        "fresh_rms_m": 0.2575177980882948,
+        "final_error_m": 0.345258112243355
+      },
+      "candidate_pose_sha256": "b2bb84da6d0ac1cf0548948cc92cf9f49c63bff2e09b34fa766d4410716c49a7",
+      "pose_matches_without_truth": true,
+      "disjoint_beam_support": true,
+      "candidate_recovery_measurements": [
+        {
+          "decision_task_s": 25.1,
+          "measured_bins": [
+            -71,
+            -12
+          ],
+          "directional_velocity_rank": [
+            0.6424178430653595,
+            0.28910546536074916
+          ],
+          "held_out_counts": [
+            5,
+            3
+          ],
+          "held_out_rms_m": 0.036019200663398816,
+          "offline_displacement_error_m": 0.022592248765848106
+        },
+        {
+          "decision_task_s": 28.49,
+          "measured_bins": [
+            -83,
+            -12
+          ],
+          "directional_velocity_rank": [
+            0.34044884677751125,
+            0.3580093799487233
+          ],
+          "held_out_counts": [
+            5,
+            3
+          ],
+          "held_out_rms_m": 0.03296903048128323,
+          "offline_displacement_error_m": 0.007180099414538929
+        },
+        {
+          "decision_task_s": 33.389999999,
+          "measured_bins": [
+            -120,
+            -57
+          ],
+          "directional_velocity_rank": [
+            0.45897293669485933,
+            0.43724834041189803
+          ],
+          "held_out_counts": [
+            3,
+            4
+          ],
+          "held_out_rms_m": 0.011932171461161519,
+          "offline_displacement_error_m": 0.005484507573991396
+        },
+        {
+          "decision_task_s": 36.389999999,
+          "measured_bins": [
+            -120,
+            -61
+          ],
+          "directional_velocity_rank": [
+            0.3579018547073731,
+            0.3303760440053204
+          ],
+          "held_out_counts": [
+            5,
+            6
+          ],
+          "held_out_rms_m": 0.025035914724045788,
+          "offline_displacement_error_m": 0.015352052351083743
+        }
+      ],
+      "attempts_by_reason": {
+        "outside_task_anchor_window": 10,
+        "acoustic_recovery_not_due": 49,
+        "full_result_already_due": 5,
+        "no_frozen_size_disjoint_strip": 92,
+        "invalid_anchor_interval_or_yaw": 14,
+        "degenerate_local_geometry;velocity_rank_or_temporal_leverage;heldout_geometry_rejected": 1,
+        "degenerate_local_geometry": 7,
+        "too_few_supported_surfels": 1,
+        "insufficient_bidirectional_overlap;degenerate_local_geometry;velocity_rank_or_temporal_leverage": 2,
+        "accepted": 4,
+        "already_spent_raw_beam_support": 4,
+        "velocity_rank_or_temporal_leverage": 2,
+        "no_bounded_converged_velocity_fit": 8
+      }
+    }
+  }
+}

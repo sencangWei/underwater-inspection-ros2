@@ -1,0 +1,735 @@
+{
+  "scope": "selected sealed cloud native maps and stable source TF, evaluation only; 0.55 m plus voxel diagonals, all counts are center distances",
+  "runs": {
+    "83": [
+      {
+        "task_s": 40.389999999,
+        "exact_native_map_sha256": "c64d3cab9ae9aa3367b77c70d3b7144905428b9b3caab39554cf2e6fb5710609",
+        "stable_tf": true,
+        "fixed_start": {
+          "certified": false,
+          "map_index": [
+            14,
+            31,
+            12
+          ],
+          "unknown_in_guard": 2,
+          "nearest_unknown_center_m": 0.7000000104308128,
+          "occupied_in_guard": 0,
+          "nearest_occupied_center_m": null,
+          "outside_in_guard": 0,
+          "nearest_outside_center_m": null
+        },
+        "goal": {
+          "certified": true,
+          "map_index": [
+            29,
+            43,
+            12
+          ],
+          "unknown_in_guard": 0,
+          "nearest_unknown_center_m": null,
+          "occupied_in_guard": 0,
+          "nearest_occupied_center_m": null,
+          "outside_in_guard": 0,
+          "nearest_outside_center_m": null
+        }
+      },
+      {
+        "task_s": 44.089999999,
+        "exact_native_map_sha256": "b5c925e7507aa4fd8bf08dafb86d2d5fb1cab66fee46f5ecc1f83b11fd77ed5b",
+        "stable_tf": true,
+        "fixed_start": {
+          "certified": true,
+          "map_index": [
+            14,
+            31,
+            12
+          ],
+          "unknown_in_guard": 0,
+          "nearest_unknown_center_m": null,
+          "occupied_in_guard": 0,
+          "nearest_occupied_center_m": null,
+          "outside_in_guard": 0,
+          "nearest_outside_center_m": null
+        },
+        "goal": {
+          "certified": true,
+          "map_index": [
+            29,
+            43,
+            12
+          ],
+          "unknown_in_guard": 0,
+          "nearest_unknown_center_m": null,
+          "occupied_in_guard": 0,
+          "nearest_occupied_center_m": null,
+          "outside_in_guard": 0,
+          "nearest_outside_center_m": null
+        }
+      },
+      {
+        "task_s": 50.190000003,
+        "exact_native_map_sha256": "04b210b31a5d0d3967b6abccfca5ca5b95bcf0c9dce584037b53e127f1cfd1e6",
+        "stable_tf": true,
+        "fixed_start": {
+          "certified": true,
+          "map_index": [
+            14,
+            31,
+            12
+          ],
+          "unknown_in_guard": 0,
+          "nearest_unknown_center_m": null,
+          "occupied_in_guard": 0,
+          "nearest_occupied_center_m": null,
+          "outside_in_guard": 0,
+          "nearest_outside_center_m": null
+        },
+        "goal": {
+          "certified": true,
+          "map_index": [
+            30,
+            43,
+            12
+          ],
+          "unknown_in_guard": 0,
+          "nearest_unknown_center_m": null,
+          "occupied_in_guard": 0,
+          "nearest_occupied_center_m": null,
+          "outside_in_guard": 0,
+          "nearest_outside_center_m": null
+        }
+      },
+      {
+        "task_s": 55.690000003,
+        "exact_native_map_sha256": "9baff47c1625670a2fdfced6ba74badbd98e3f2799ffc933a75ef251a3f9e2c7",
+        "stable_tf": true,
+        "fixed_start": {
+          "certified": true,
+          "map_index": [
+            14,
+            31,
+            12
+          ],
+          "unknown_in_guard": 0,
+          "nearest_unknown_center_m": null,
+          "occupied_in_guard": 0,
+          "nearest_occupied_center_m": null,
+          "outside_in_guard": 0,
+          "nearest_outside_center_m": null
+        },
+        "goal": {
+          "certified": true,
+          "map_index": [
+            30,
+            43,
+            12
+          ],
+          "unknown_in_guard": 0,
+          "nearest_unknown_center_m": null,
+          "occupied_in_guard": 0,
+          "nearest_occupied_center_m": null,
+          "outside_in_guard": 0,
+          "nearest_outside_center_m": null
+        }
+      },
+      {
+        "task_s": 62.190000003,
+        "exact_native_map_sha256": "4cef84e54c420fe227b42d223d2fdca640c9e17e54e2f30d7eefdb9f87f19e26",
+        "stable_tf": true,
+        "fixed_start": {
+          "certified": true,
+          "map_index": [
+            14,
+            31,
+            12
+          ],
+          "unknown_in_guard": 0,
+          "nearest_unknown_center_m": null,
+          "occupied_in_guard": 0,
+          "nearest_occupied_center_m": null,
+          "outside_in_guard": 0,
+          "nearest_outside_center_m": null
+        },
+        "goal": {
+          "certified": true,
+          "map_index": [
+            30,
+            43,
+            12
+          ],
+          "unknown_in_guard": 0,
+          "nearest_unknown_center_m": null,
+          "occupied_in_guard": 0,
+          "nearest_occupied_center_m": null,
+          "outside_in_guard": 0,
+          "nearest_outside_center_m": null
+        }
+      },
+      {
+        "task_s": 67.389999999,
+        "exact_native_map_sha256": "067802784cbc6f2f5c6eba512d5e0c4820e92e26ec8d9ac575c3e0c3a9d319d6",
+        "stable_tf": true,
+        "fixed_start": {
+          "certified": true,
+          "map_index": [
+            14,
+            31,
+            12
+          ],
+          "unknown_in_guard": 0,
+          "nearest_unknown_center_m": null,
+          "occupied_in_guard": 0,
+          "nearest_occupied_center_m": null,
+          "outside_in_guard": 0,
+          "nearest_outside_center_m": null
+        },
+        "goal": {
+          "certified": true,
+          "map_index": [
+            30,
+            43,
+            12
+          ],
+          "unknown_in_guard": 0,
+          "nearest_unknown_center_m": null,
+          "occupied_in_guard": 0,
+          "nearest_occupied_center_m": null,
+          "outside_in_guard": 0,
+          "nearest_outside_center_m": null
+        }
+      },
+      {
+        "task_s": 70.490000003,
+        "exact_native_map_sha256": "5906d432778cffa913cfd4201a14c50c1eae8546ea819933ece7cfafd11522db",
+        "stable_tf": true,
+        "fixed_start": {
+          "certified": true,
+          "map_index": [
+            14,
+            31,
+            12
+          ],
+          "unknown_in_guard": 0,
+          "nearest_unknown_center_m": null,
+          "occupied_in_guard": 0,
+          "nearest_occupied_center_m": null,
+          "outside_in_guard": 0,
+          "nearest_outside_center_m": null
+        },
+        "goal": {
+          "certified": false,
+          "map_index": [
+            30,
+            43,
+            12
+          ],
+          "unknown_in_guard": 0,
+          "nearest_unknown_center_m": null,
+          "occupied_in_guard": 1,
+          "nearest_occupied_center_m": 0.7141428534958426,
+          "outside_in_guard": 0,
+          "nearest_outside_center_m": null
+        }
+      },
+      {
+        "task_s": 73.490000003,
+        "exact_native_map_sha256": "12ddf6a06fb4ea9bbf8250682ed624329da68f56f705fd5ee93eaeae3d979c82",
+        "stable_tf": true,
+        "fixed_start": {
+          "certified": true,
+          "map_index": [
+            14,
+            37,
+            12
+          ],
+          "unknown_in_guard": 0,
+          "nearest_unknown_center_m": null,
+          "occupied_in_guard": 0,
+          "nearest_occupied_center_m": null,
+          "outside_in_guard": 0,
+          "nearest_outside_center_m": null
+        },
+        "goal": {
+          "certified": false,
+          "map_index": [
+            30,
+            49,
+            12
+          ],
+          "unknown_in_guard": 0,
+          "nearest_unknown_center_m": null,
+          "occupied_in_guard": 3,
+          "nearest_occupied_center_m": 0.678233008418986,
+          "outside_in_guard": 0,
+          "nearest_outside_center_m": null
+        }
+      },
+      {
+        "task_s": 77.990000003,
+        "exact_native_map_sha256": "ea91e2ac1e21b1c45f69bb36f6bba346a6107a0168ded45b7a7ebe85e1d19d29",
+        "stable_tf": true,
+        "fixed_start": {
+          "certified": true,
+          "map_index": [
+            14,
+            37,
+            12
+          ],
+          "unknown_in_guard": 0,
+          "nearest_unknown_center_m": null,
+          "occupied_in_guard": 0,
+          "nearest_occupied_center_m": null,
+          "outside_in_guard": 0,
+          "nearest_outside_center_m": null
+        },
+        "goal": {
+          "certified": false,
+          "map_index": [
+            30,
+            49,
+            12
+          ],
+          "unknown_in_guard": 0,
+          "nearest_unknown_center_m": null,
+          "occupied_in_guard": 3,
+          "nearest_occupied_center_m": 0.678233008418986,
+          "outside_in_guard": 0,
+          "nearest_outside_center_m": null
+        }
+      },
+      {
+        "task_s": 80.490000003,
+        "exact_native_map_sha256": "8dd5ddb49231d9a6ada82b6dae44330b66f46c11b133df5f20f5cca14a51c253",
+        "stable_tf": true,
+        "fixed_start": {
+          "certified": true,
+          "map_index": [
+            14,
+            37,
+            12
+          ],
+          "unknown_in_guard": 0,
+          "nearest_unknown_center_m": null,
+          "occupied_in_guard": 0,
+          "nearest_occupied_center_m": null,
+          "outside_in_guard": 0,
+          "nearest_outside_center_m": null
+        },
+        "goal": {
+          "certified": false,
+          "map_index": [
+            30,
+            49,
+            12
+          ],
+          "unknown_in_guard": 0,
+          "nearest_unknown_center_m": null,
+          "occupied_in_guard": 6,
+          "nearest_occupied_center_m": 0.6633249679553921,
+          "outside_in_guard": 0,
+          "nearest_outside_center_m": null
+        }
+      },
+      {
+        "task_s": 84.690000003,
+        "exact_native_map_sha256": "4fc9fd358029d07df4b2cb2413bfe51b5e7a2b36487f30949003d239f781cdb3",
+        "stable_tf": true,
+        "fixed_start": {
+          "certified": true,
+          "map_index": [
+            14,
+            37,
+            12
+          ],
+          "unknown_in_guard": 0,
+          "nearest_unknown_center_m": null,
+          "occupied_in_guard": 0,
+          "nearest_occupied_center_m": null,
+          "outside_in_guard": 0,
+          "nearest_outside_center_m": null
+        },
+        "goal": {
+          "certified": false,
+          "map_index": [
+            30,
+            49,
+            12
+          ],
+          "unknown_in_guard": 0,
+          "nearest_unknown_center_m": null,
+          "occupied_in_guard": 3,
+          "nearest_occupied_center_m": 0.678233008418986,
+          "outside_in_guard": 0,
+          "nearest_outside_center_m": null
+        }
+      },
+      {
+        "task_s": 89.190000003,
+        "exact_native_map_sha256": "e47973b3c6ca186a2e29dd93039fbf9bcc34bc092dd0f9073ae47d13a43af057",
+        "stable_tf": true,
+        "fixed_start": {
+          "certified": true,
+          "map_index": [
+            14,
+            37,
+            12
+          ],
+          "unknown_in_guard": 0,
+          "nearest_unknown_center_m": null,
+          "occupied_in_guard": 0,
+          "nearest_occupied_center_m": null,
+          "outside_in_guard": 0,
+          "nearest_outside_center_m": null
+        },
+        "goal": {
+          "certified": false,
+          "map_index": [
+            30,
+            49,
+            12
+          ],
+          "unknown_in_guard": 0,
+          "nearest_unknown_center_m": null,
+          "occupied_in_guard": 2,
+          "nearest_occupied_center_m": 0.678233008418986,
+          "outside_in_guard": 0,
+          "nearest_outside_center_m": null
+        }
+      },
+      {
+        "task_s": 90.690000003,
+        "exact_native_map_sha256": "54a5562b5391232510347596ac2cfddb05b41fc3513cec25e10c6680ff63ce99",
+        "stable_tf": true,
+        "fixed_start": {
+          "certified": true,
+          "map_index": [
+            14,
+            37,
+            12
+          ],
+          "unknown_in_guard": 0,
+          "nearest_unknown_center_m": null,
+          "occupied_in_guard": 0,
+          "nearest_occupied_center_m": null,
+          "outside_in_guard": 0,
+          "nearest_outside_center_m": null
+        },
+        "goal": {
+          "certified": false,
+          "map_index": [
+            30,
+            49,
+            12
+          ],
+          "unknown_in_guard": 0,
+          "nearest_unknown_center_m": null,
+          "occupied_in_guard": 2,
+          "nearest_occupied_center_m": 0.678233008418986,
+          "outside_in_guard": 0,
+          "nearest_outside_center_m": null
+        }
+      },
+      {
+        "task_s": 92.789999999,
+        "exact_native_map_sha256": "fe65b7ea5c41cf4deed1d8a3e40280c145570550407b10e4d7fec099f06a4b35",
+        "stable_tf": true,
+        "fixed_start": {
+          "certified": true,
+          "map_index": [
+            14,
+            37,
+            12
+          ],
+          "unknown_in_guard": 0,
+          "nearest_unknown_center_m": null,
+          "occupied_in_guard": 0,
+          "nearest_occupied_center_m": null,
+          "outside_in_guard": 0,
+          "nearest_outside_center_m": null
+        },
+        "goal": {
+          "certified": false,
+          "map_index": [
+            30,
+            49,
+            12
+          ],
+          "unknown_in_guard": 0,
+          "nearest_unknown_center_m": null,
+          "occupied_in_guard": 1,
+          "nearest_occupied_center_m": 0.7141428534958426,
+          "outside_in_guard": 0,
+          "nearest_outside_center_m": null
+        }
+      },
+      {
+        "task_s": 96.889999999,
+        "exact_native_map_sha256": "b969972dbfdd00966a2c49865ca800a64a3375daa28f398de8d3729cb25d064f",
+        "stable_tf": true,
+        "fixed_start": {
+          "certified": true,
+          "map_index": [
+            14,
+            37,
+            12
+          ],
+          "unknown_in_guard": 0,
+          "nearest_unknown_center_m": null,
+          "occupied_in_guard": 0,
+          "nearest_occupied_center_m": null,
+          "outside_in_guard": 0,
+          "nearest_outside_center_m": null
+        },
+        "goal": {
+          "certified": false,
+          "map_index": [
+            30,
+            49,
+            12
+          ],
+          "unknown_in_guard": 0,
+          "nearest_unknown_center_m": null,
+          "occupied_in_guard": 1,
+          "nearest_occupied_center_m": 0.7141428534958426,
+          "outside_in_guard": 0,
+          "nearest_outside_center_m": null
+        }
+      },
+      {
+        "task_s": 104.690000003,
+        "exact_native_map_sha256": "2aefaec6cb9bb0d6a381320883600637103d0b4ad025edec4f0a875ba4870405",
+        "stable_tf": true,
+        "fixed_start": {
+          "certified": true,
+          "map_index": [
+            14,
+            37,
+            12
+          ],
+          "unknown_in_guard": 0,
+          "nearest_unknown_center_m": null,
+          "occupied_in_guard": 0,
+          "nearest_occupied_center_m": null,
+          "outside_in_guard": 0,
+          "nearest_outside_center_m": null
+        },
+        "goal": {
+          "certified": false,
+          "map_index": [
+            30,
+            49,
+            12
+          ],
+          "unknown_in_guard": 0,
+          "nearest_unknown_center_m": null,
+          "occupied_in_guard": 1,
+          "nearest_occupied_center_m": 0.7141428534958426,
+          "outside_in_guard": 0,
+          "nearest_outside_center_m": null
+        }
+      }
+    ],
+    "85": [
+      {
+        "task_s": 40.390000001,
+        "exact_native_map_sha256": "8791b67839750b9b94ad568264be6a5efb13d2f3d310222a8cbc20d3dc21988d",
+        "stable_tf": true,
+        "fixed_start": {
+          "certified": false,
+          "map_index": [
+            13,
+            28,
+            9
+          ],
+          "unknown_in_guard": 3,
+          "nearest_unknown_center_m": 0.7000000104308128,
+          "occupied_in_guard": 0,
+          "nearest_occupied_center_m": null,
+          "outside_in_guard": 0,
+          "nearest_outside_center_m": null
+        },
+        "goal": {
+          "certified": true,
+          "map_index": [
+            29,
+            41,
+            9
+          ],
+          "unknown_in_guard": 0,
+          "nearest_unknown_center_m": null,
+          "occupied_in_guard": 0,
+          "nearest_occupied_center_m": null,
+          "outside_in_guard": 0,
+          "nearest_outside_center_m": null
+        }
+      },
+      {
+        "task_s": 44.490000001,
+        "exact_native_map_sha256": "7dc9f415d82aed22020c9f03624e79928e562397180e53307529067a6b8817b2",
+        "stable_tf": true,
+        "fixed_start": {
+          "certified": true,
+          "map_index": [
+            13,
+            28,
+            9
+          ],
+          "unknown_in_guard": 0,
+          "nearest_unknown_center_m": null,
+          "occupied_in_guard": 0,
+          "nearest_occupied_center_m": null,
+          "outside_in_guard": 0,
+          "nearest_outside_center_m": null
+        },
+        "goal": {
+          "certified": true,
+          "map_index": [
+            29,
+            41,
+            9
+          ],
+          "unknown_in_guard": 0,
+          "nearest_unknown_center_m": null,
+          "occupied_in_guard": 0,
+          "nearest_occupied_center_m": null,
+          "outside_in_guard": 0,
+          "nearest_outside_center_m": null
+        }
+      },
+      {
+        "task_s": 49.990000001,
+        "exact_native_map_sha256": "f69dc57dc1d3b74f9fa25884d28b43a0ec0597aa79f93b7e16c2d44fabbe5dd4",
+        "stable_tf": true,
+        "fixed_start": {
+          "certified": false,
+          "map_index": [
+            13,
+            28,
+            9
+          ],
+          "unknown_in_guard": 0,
+          "nearest_unknown_center_m": null,
+          "occupied_in_guard": 1,
+          "nearest_occupied_center_m": 0.5099019589574096,
+          "outside_in_guard": 0,
+          "nearest_outside_center_m": null
+        },
+        "goal": {
+          "certified": true,
+          "map_index": [
+            28,
+            40,
+            9
+          ],
+          "unknown_in_guard": 0,
+          "nearest_unknown_center_m": null,
+          "occupied_in_guard": 0,
+          "nearest_occupied_center_m": null,
+          "outside_in_guard": 0,
+          "nearest_outside_center_m": null
+        }
+      },
+      {
+        "task_s": 55.090000001,
+        "exact_native_map_sha256": "82d34903d4c72db9e739534596ea8a0d1370a9915cee943f499536716cb6b557",
+        "stable_tf": true,
+        "fixed_start": {
+          "certified": false,
+          "map_index": [
+            13,
+            28,
+            9
+          ],
+          "unknown_in_guard": 0,
+          "nearest_unknown_center_m": null,
+          "occupied_in_guard": 1,
+          "nearest_occupied_center_m": 0.5099019589574096,
+          "outside_in_guard": 0,
+          "nearest_outside_center_m": null
+        },
+        "goal": {
+          "certified": true,
+          "map_index": [
+            28,
+            40,
+            9
+          ],
+          "unknown_in_guard": 0,
+          "nearest_unknown_center_m": null,
+          "occupied_in_guard": 0,
+          "nearest_occupied_center_m": null,
+          "outside_in_guard": 0,
+          "nearest_outside_center_m": null
+        }
+      },
+      {
+        "task_s": 62.190000001,
+        "exact_native_map_sha256": "b90ae847c323e8c8f30a555daa5653a080944380da05002a7d97e10ba7c93521",
+        "stable_tf": true,
+        "fixed_start": {
+          "certified": false,
+          "map_index": [
+            13,
+            28,
+            9
+          ],
+          "unknown_in_guard": 0,
+          "nearest_unknown_center_m": null,
+          "occupied_in_guard": 1,
+          "nearest_occupied_center_m": 0.5099019589574096,
+          "outside_in_guard": 0,
+          "nearest_outside_center_m": null
+        },
+        "goal": {
+          "certified": true,
+          "map_index": [
+            28,
+            40,
+            9
+          ],
+          "unknown_in_guard": 0,
+          "nearest_unknown_center_m": null,
+          "occupied_in_guard": 0,
+          "nearest_occupied_center_m": null,
+          "outside_in_guard": 0,
+          "nearest_outside_center_m": null
+        }
+      },
+      {
+        "task_s": 67.690000001,
+        "exact_native_map_sha256": "d0ff8374916d1efdca908ba1d3d23beadc0140ed8307c5043a2f8e1290273577",
+        "stable_tf": true,
+        "fixed_start": {
+          "certified": false,
+          "map_index": [
+            13,
+            28,
+            9
+          ],
+          "unknown_in_guard": 0,
+          "nearest_unknown_center_m": null,
+          "occupied_in_guard": 1,
+          "nearest_occupied_center_m": 0.5099019589574096,
+          "outside_in_guard": 0,
+          "nearest_outside_center_m": null
+        },
+        "goal": {
+          "certified": true,
+          "map_index": [
+            28,
+            40,
+            9
+          ],
+          "unknown_in_guard": 0,
+          "nearest_unknown_center_m": null,
+          "occupied_in_guard": 0,
+          "nearest_occupied_center_m": null,
+          "outside_in_guard": 0,
+          "nearest_outside_center_m": null
+        }
+      }
+    ]
+  }
+}
