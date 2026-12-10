@@ -1,0 +1,693 @@
+{
+  "task_start_ns": 111797376144000,
+  "task_end_ns": 111835716144000,
+  "fixture_body_poses": 3691,
+  "camera_or_control_launched": false,
+  "flight_control_launched": false,
+  "truth_used_in_estimator": false,
+  "registration": "existing fitter and gates, source-gated, no live queue or truth",
+  "acceptance_timing": "moving anchors can precede task end even when support/decision is later; availability metrics exclude those packets",
+  "speed_search_envelope_mps": 0.35,
+  "causal_warm_start_enabled": true,
+  "oscillation_retry_enabled": true,
+  "task_only_support": true,
+  "velocity_modes_audited": false,
+  "fixture_short_range_experiment": {
+    "ranges_m": [
+      0.75,
+      8.5
+    ],
+    "native_bins": 202,
+    "nominal_pings_hz": 56.0,
+    "arm": "staged",
+    "unchanged_angular_step_deg": 0.9
+  },
+  "frozen_speed_search_envelope_mps": 0.35,
+  "warp_window_s": 5.0,
+  "translation_search_limit_m": 1.15,
+  "sectors": {
+    "staged": {
+      "sector_native_bins": [
+        -44,
+        16
+      ],
+      "sampled_sector_epochs": [
+        [
+          -44,
+          16
+        ],
+        [
+          -63,
+          1
+        ],
+        [
+          -84,
+          -12
+        ],
+        [
+          -120,
+          -56
+        ]
+      ],
+      "total_native_beams": 2192,
+      "observed_hz": 51.04846225535881,
+      "task_beams": 1955,
+      "confirmed_beams": {
+        "pillar_side": 342,
+        "pillar_main": 598
+      },
+      "task_sweeps": [
+        {
+          "scan_id": "scan_4",
+          "direction": "ascending",
+          "status": "native_ready",
+          "reason": null,
+          "start_ns": 111798386144000,
+          "anchor_ns": 111798966144000,
+          "end_ns": 111799526144000,
+          "beams": 61,
+          "max_gap_s": 0.03,
+          "duration_s": 1.14,
+          "sector_native_bins": [
+            -44,
+            16
+          ],
+          "confirmed_bins": {
+            "pillar_main": 26,
+            "pillar_side": 11
+          },
+          "both_structures": true
+        },
+        {
+          "scan_id": "scan_5",
+          "direction": "descending",
+          "status": "native_ready",
+          "reason": null,
+          "start_ns": 111799526144000,
+          "anchor_ns": 111800116144000,
+          "end_ns": 111800696144000,
+          "beams": 61,
+          "max_gap_s": 0.03,
+          "duration_s": 1.17,
+          "sector_native_bins": [
+            -44,
+            16
+          ],
+          "confirmed_bins": {
+            "pillar_main": 28,
+            "pillar_side": 11
+          },
+          "both_structures": true
+        },
+        {
+          "scan_id": "scan_6",
+          "direction": "ascending",
+          "status": "native_ready",
+          "reason": null,
+          "start_ns": 111800696144000,
+          "anchor_ns": 111801286144000,
+          "end_ns": 111801866144000,
+          "beams": 61,
+          "max_gap_s": 0.03,
+          "duration_s": 1.17,
+          "sector_native_bins": [
+            -44,
+            16
+          ],
+          "confirmed_bins": {
+            "pillar_main": 24,
+            "pillar_side": 11
+          },
+          "both_structures": true
+        },
+        {
+          "scan_id": "scan_7",
+          "direction": "descending",
+          "status": "native_ready",
+          "reason": null,
+          "start_ns": 111801866144000,
+          "anchor_ns": 111802466144000,
+          "end_ns": 111803066144000,
+          "beams": 61,
+          "max_gap_s": 0.04,
+          "duration_s": 1.2,
+          "sector_native_bins": [
+            -44,
+            16
+          ],
+          "confirmed_bins": {
+            "pillar_main": 27,
+            "pillar_side": 10
+          },
+          "both_structures": true
+        },
+        {
+          "scan_id": "scan_8",
+          "direction": "ascending",
+          "status": "native_ready",
+          "reason": null,
+          "start_ns": 111803066144000,
+          "anchor_ns": 111803666144000,
+          "end_ns": 111804256144000,
+          "beams": 61,
+          "max_gap_s": 0.03,
+          "duration_s": 1.19,
+          "sector_native_bins": [
+            -44,
+            16
+          ],
+          "confirmed_bins": {
+            "pillar_main": 24,
+            "pillar_side": 9
+          },
+          "both_structures": true
+        },
+        {
+          "scan_id": "scan_9",
+          "direction": "descending",
+          "status": "native_ready",
+          "reason": null,
+          "start_ns": 111804256144000,
+          "anchor_ns": 111804816144000,
+          "end_ns": 111805386144000,
+          "beams": 61,
+          "max_gap_s": 0.03,
+          "duration_s": 1.13,
+          "sector_native_bins": [
+            -44,
+            16
+          ],
+          "confirmed_bins": {
+            "pillar_main": 25,
+            "pillar_side": 11
+          },
+          "both_structures": true
+        },
+        {
+          "scan_id": "scan_10",
+          "direction": "ascending",
+          "status": "native_ready",
+          "reason": null,
+          "start_ns": 111805386144000,
+          "anchor_ns": 111805966144000,
+          "end_ns": 111806546144000,
+          "beams": 61,
+          "max_gap_s": 0.03,
+          "duration_s": 1.16,
+          "sector_native_bins": [
+            -44,
+            16
+          ],
+          "confirmed_bins": {
+            "pillar_main": 25,
+            "pillar_side": 13
+          },
+          "both_structures": true
+        },
+        {
+          "scan_id": "scan_11",
+          "direction": "descending",
+          "status": "native_ready",
+          "reason": null,
+          "start_ns": 111806546144000,
+          "anchor_ns": 111807116144000,
+          "end_ns": 111807696144000,
+          "beams": 61,
+          "max_gap_s": 0.03,
+          "duration_s": 1.15,
+          "sector_native_bins": [
+            -44,
+            16
+          ],
+          "confirmed_bins": {
+            "pillar_main": 23,
+            "pillar_side": 11
+          },
+          "both_structures": true
+        },
+        {
+          "scan_id": "scan_12",
+          "direction": "ascending",
+          "status": "native_ready",
+          "reason": null,
+          "start_ns": 111807696144000,
+          "anchor_ns": 111808306144000,
+          "end_ns": 111808856144000,
+          "beams": 61,
+          "max_gap_s": 0.03,
+          "duration_s": 1.16,
+          "sector_native_bins": [
+            -44,
+            16
+          ],
+          "confirmed_bins": {
+            "pillar_main": 26,
+            "pillar_side": 9
+          },
+          "both_structures": true
+        },
+        {
+          "scan_id": "scan_13",
+          "direction": "descending",
+          "status": "native_ready",
+          "reason": null,
+          "start_ns": 111808856144000,
+          "anchor_ns": 111809446144000,
+          "end_ns": 111810046144000,
+          "beams": 61,
+          "max_gap_s": 0.04,
+          "duration_s": 1.19,
+          "sector_native_bins": [
+            -44,
+            16
+          ],
+          "confirmed_bins": {
+            "pillar_main": 28,
+            "pillar_side": 8
+          },
+          "both_structures": true
+        },
+        {
+          "scan_id": "scan_14",
+          "direction": "ascending",
+          "status": "native_ready",
+          "reason": null,
+          "start_ns": 111810046144000,
+          "anchor_ns": 111810616144000,
+          "end_ns": 111811196144000,
+          "beams": 61,
+          "max_gap_s": 0.03,
+          "duration_s": 1.15,
+          "sector_native_bins": [
+            -44,
+            16
+          ],
+          "confirmed_bins": {
+            "pillar_main": 24,
+            "pillar_side": 9
+          },
+          "both_structures": true
+        },
+        {
+          "scan_id": "scan_0",
+          "direction": "ascending",
+          "status": "native_ready",
+          "reason": null,
+          "start_ns": 111812376144000,
+          "anchor_ns": 111813036144000,
+          "end_ns": 111813646144000,
+          "beams": 65,
+          "max_gap_s": 0.04,
+          "duration_s": 1.27,
+          "sector_native_bins": [
+            -63,
+            1
+          ],
+          "confirmed_bins": {
+            "pillar_main": 24,
+            "pillar_side": 4
+          },
+          "both_structures": true
+        },
+        {
+          "scan_id": "scan_1",
+          "direction": "descending",
+          "status": "native_ready",
+          "reason": null,
+          "start_ns": 111813646144000,
+          "anchor_ns": 111814266144000,
+          "end_ns": 111814896144000,
+          "beams": 65,
+          "max_gap_s": 0.04,
+          "duration_s": 1.25,
+          "sector_native_bins": [
+            -63,
+            1
+          ],
+          "confirmed_bins": {
+            "pillar_main": 27,
+            "pillar_side": 4
+          },
+          "both_structures": true
+        },
+        {
+          "scan_id": "scan_2",
+          "direction": "ascending",
+          "status": "native_ready",
+          "reason": null,
+          "start_ns": 111814896144000,
+          "anchor_ns": 111815516144000,
+          "end_ns": 111816156144000,
+          "beams": 65,
+          "max_gap_s": 0.03,
+          "duration_s": 1.26,
+          "sector_native_bins": [
+            -63,
+            1
+          ],
+          "confirmed_bins": {
+            "pillar_main": 23,
+            "pillar_side": 12
+          },
+          "both_structures": true
+        },
+        {
+          "scan_id": "scan_3",
+          "direction": "descending",
+          "status": "native_ready",
+          "reason": null,
+          "start_ns": 111816156144000,
+          "anchor_ns": 111816786144000,
+          "end_ns": 111817436144000,
+          "beams": 65,
+          "max_gap_s": 0.03,
+          "duration_s": 1.28,
+          "sector_native_bins": [
+            -63,
+            1
+          ],
+          "confirmed_bins": {
+            "pillar_main": 18,
+            "pillar_side": 13
+          },
+          "both_structures": true
+        },
+        {
+          "scan_id": "scan_4",
+          "direction": "ascending",
+          "status": "native_ready",
+          "reason": null,
+          "start_ns": 111817436144000,
+          "anchor_ns": 111818046144000,
+          "end_ns": 111818686144000,
+          "beams": 65,
+          "max_gap_s": 0.03,
+          "duration_s": 1.25,
+          "sector_native_bins": [
+            -63,
+            1
+          ],
+          "confirmed_bins": {
+            "pillar_main": 14,
+            "pillar_side": 14
+          },
+          "both_structures": true
+        },
+        {
+          "scan_id": "scan_0",
+          "direction": "ascending",
+          "status": "native_ready",
+          "reason": null,
+          "start_ns": 111819576144000,
+          "anchor_ns": 111820246144000,
+          "end_ns": 111820966144000,
+          "beams": 73,
+          "max_gap_s": 0.03,
+          "duration_s": 1.39,
+          "sector_native_bins": [
+            -84,
+            -12
+          ],
+          "confirmed_bins": {
+            "pillar_main": 22,
+            "pillar_side": 14
+          },
+          "both_structures": true
+        },
+        {
+          "scan_id": "scan_1",
+          "direction": "descending",
+          "status": "native_ready",
+          "reason": null,
+          "start_ns": 111820966144000,
+          "anchor_ns": 111821686144000,
+          "end_ns": 111822366144000,
+          "beams": 73,
+          "max_gap_s": 0.03,
+          "duration_s": 1.4,
+          "sector_native_bins": [
+            -84,
+            -12
+          ],
+          "confirmed_bins": {
+            "pillar_main": 19,
+            "pillar_side": 17
+          },
+          "both_structures": true
+        },
+        {
+          "scan_id": "scan_2",
+          "direction": "ascending",
+          "status": "native_ready",
+          "reason": null,
+          "start_ns": 111822366144000,
+          "anchor_ns": 111823086144000,
+          "end_ns": 111823806144000,
+          "beams": 73,
+          "max_gap_s": 0.03,
+          "duration_s": 1.44,
+          "sector_native_bins": [
+            -84,
+            -12
+          ],
+          "confirmed_bins": {
+            "pillar_main": 18,
+            "pillar_side": 14
+          },
+          "both_structures": true
+        },
+        {
+          "scan_id": "scan_3",
+          "direction": "descending",
+          "status": "native_ready",
+          "reason": null,
+          "start_ns": 111823806144000,
+          "anchor_ns": 111824476144000,
+          "end_ns": 111825186144000,
+          "beams": 73,
+          "max_gap_s": 0.03,
+          "duration_s": 1.38,
+          "sector_native_bins": [
+            -84,
+            -12
+          ],
+          "confirmed_bins": {
+            "pillar_main": 9,
+            "pillar_side": 18
+          },
+          "both_structures": true
+        },
+        {
+          "scan_id": "scan_0",
+          "direction": "ascending",
+          "status": "native_ready",
+          "reason": null,
+          "start_ns": 111826366144000,
+          "anchor_ns": 111826986144000,
+          "end_ns": 111827596144000,
+          "beams": 65,
+          "max_gap_s": 0.03,
+          "duration_s": 1.23,
+          "sector_native_bins": [
+            -120,
+            -56
+          ],
+          "confirmed_bins": {
+            "pillar_main": 15,
+            "pillar_side": 4
+          },
+          "both_structures": true
+        },
+        {
+          "scan_id": "scan_1",
+          "direction": "descending",
+          "status": "native_ready",
+          "reason": null,
+          "start_ns": 111827596144000,
+          "anchor_ns": 111828236144000,
+          "end_ns": 111828816144000,
+          "beams": 65,
+          "max_gap_s": 0.03,
+          "duration_s": 1.22,
+          "sector_native_bins": [
+            -120,
+            -56
+          ],
+          "confirmed_bins": {
+            "pillar_main": 15,
+            "pillar_side": 5
+          },
+          "both_structures": true
+        },
+        {
+          "scan_id": "scan_2",
+          "direction": "ascending",
+          "status": "native_ready",
+          "reason": null,
+          "start_ns": 111828816144000,
+          "anchor_ns": 111829486144000,
+          "end_ns": 111830096144000,
+          "beams": 65,
+          "max_gap_s": 0.03,
+          "duration_s": 1.28,
+          "sector_native_bins": [
+            -120,
+            -56
+          ],
+          "confirmed_bins": {
+            "pillar_main": 13,
+            "pillar_side": 14
+          },
+          "both_structures": true
+        },
+        {
+          "scan_id": "scan_3",
+          "direction": "descending",
+          "status": "native_ready",
+          "reason": null,
+          "start_ns": 111830096144000,
+          "anchor_ns": 111830766144000,
+          "end_ns": 111831396144000,
+          "beams": 65,
+          "max_gap_s": 0.03,
+          "duration_s": 1.3,
+          "sector_native_bins": [
+            -120,
+            -56
+          ],
+          "confirmed_bins": {
+            "pillar_main": 14,
+            "pillar_side": 16
+          },
+          "both_structures": true
+        },
+        {
+          "scan_id": "scan_4",
+          "direction": "ascending",
+          "status": "native_ready",
+          "reason": null,
+          "start_ns": 111831396144000,
+          "anchor_ns": 111832056144000,
+          "end_ns": 111832666144000,
+          "beams": 65,
+          "max_gap_s": 0.04,
+          "duration_s": 1.27,
+          "sector_native_bins": [
+            -120,
+            -56
+          ],
+          "confirmed_bins": {
+            "pillar_main": 13,
+            "pillar_side": 14
+          },
+          "both_structures": true
+        },
+        {
+          "scan_id": "scan_5",
+          "direction": "descending",
+          "status": "native_ready",
+          "reason": null,
+          "start_ns": 111832666144000,
+          "anchor_ns": 111833316144000,
+          "end_ns": 111833956144000,
+          "beams": 65,
+          "max_gap_s": 0.03,
+          "duration_s": 1.29,
+          "sector_native_bins": [
+            -120,
+            -56
+          ],
+          "confirmed_bins": {
+            "pillar_main": 13,
+            "pillar_side": 13
+          },
+          "both_structures": true
+        },
+        {
+          "scan_id": "scan_6",
+          "direction": "ascending",
+          "status": "native_ready",
+          "reason": null,
+          "start_ns": 111833956144000,
+          "anchor_ns": 111834596144000,
+          "end_ns": 111835236144000,
+          "beams": 65,
+          "max_gap_s": 0.03,
+          "duration_s": 1.28,
+          "sector_native_bins": [
+            -120,
+            -56
+          ],
+          "confirmed_bins": {
+            "pillar_main": 10,
+            "pillar_side": 10
+          },
+          "both_structures": true
+        }
+      ],
+      "two_structure_sweeps": 27,
+      "last_two_structure_s": 37.86,
+      "longest_two_structure_gap_s": 2.45,
+      "registration_accepted": 10,
+      "warm_start_results": {
+        "did_not_converge": 4,
+        "previous_motion_stale_or_not_causal": 2
+      },
+      "damping_results": {
+        "no_bounded_converged_velocity_fit": 6
+      },
+      "registration_accepted_available_during_task": 10,
+      "observer_acoustic_readiness": {
+        "usable_packets": 10,
+        "observer_wire_drops": {},
+        "fresh_fraction": 0.603547209181012,
+        "fresh_duration_s": 23.14,
+        "first_supported_s": 4.5,
+        "longest_stale_after_ready_s": 7.74,
+        "end_stale_s": 7.74,
+        "fresh_spans_task_s": [
+          [
+            4.5,
+            16.74
+          ],
+          [
+            18.79,
+            24.17
+          ],
+          [
+            25.0,
+            27.81
+          ],
+          [
+            27.89,
+            30.6
+          ]
+        ],
+        "scope": "source-time acoustic upper bound; no attitude, compute/DDS latency, or control"
+      },
+      "latest_in_task_anchor_s": 27.1,
+      "latest_in_task_available_s": 27.89,
+      "longest_gap_since_available_factor_s": 10.45,
+      "end_gap_since_available_factor_s": 10.45,
+      "registration_rejections": {
+        "overlap_with_previously_emitted_sweep": 7,
+        "degenerate_local_geometry": 1,
+        "no_bounded_converged_velocity_fit": 6
+      },
+      "covered_fit_end_task_s": 27.1,
+      "longest_accepted_anchor_gap_s": 11.24,
+      "registration_error_m": [
+        0.017406654771437664,
+        0.008046278680846,
+        0.004325895233693289,
+        0.005144325441968975,
+        0.01704940751527546,
+        0.0051400046142991975,
+        0.04145358481131116,
+        0.0075849818014398,
+        0.006663689878818163,
+        0.015567607182165365
+      ]
+    }
+  }
+}

@@ -1,0 +1,43 @@
+{
+  "passed": true,
+  "candidate": "/home/awei/underwater-inspection-ros2/.local/b0-dense-schur-probe-02/okvis_node",
+  "candidate_sha256": "f8a70d8f83c9884e5b096b04506c75801fff825453a3cdd6cc8f4fefd463b60f",
+  "baseline_preserved_sha256": "ef877ba7b2326ae3f80c5ffbb55509f3ea8b3a4c67ed5214736715b93b41efa2",
+  "full_qr_parent_sha256": "401a87cadadf82b3320e45469aa708fcfb1c188c7ed02d89507785aacac7959d",
+  "timing_parent_sha256": "2e60b37fa0cc6bb22f6c9cb97d317a2da47dc0fc2eebfb2f766cfe02d9723792",
+  "timing_relink_sha256": "2e60b37fa0cc6bb22f6c9cb97d317a2da47dc0fc2eebfb2f766cfe02d9723792",
+  "only_replaced_archive_members": [
+    "Map.cpp.o",
+    "ThreadedKFVio.cpp.o",
+    "Estimator.cpp.o"
+  ],
+  "environment": {
+    "STAGE2_SQRT_FULL_TARGET_QR": "1",
+    "STAGE2_SQUARE_ROOT_COVARIANCE": "1",
+    "STAGE2_SQRT_BACKWARD_RANK": "1",
+    "STAGE2_B0_PIPE_LATENCY_TRACE": "1",
+    "STAGE2_VIO_SOLVER_TRACE": "1"
+  },
+  "solver_arm_environment": {
+    "SPARSE_SCHUR": {
+      "STAGE2_B0_DENSE_SCHUR": "0"
+    },
+    "DENSE_SCHUR": {
+      "STAGE2_B0_DENSE_SCHUR": "1"
+    }
+  },
+  "base_paths": {
+    "/home/awei/underwater-inspection-ros2/evidence/phase3/B0_full_qr_latency_probe_build_03/summary.json": "b171a35178468cec23eafabbcdf8110968984fd92fc7caf18dd6ce91210d94e3",
+    "/home/awei/underwater-inspection-ros2/.local/b0-full-qr-latency-probe-03/okvis_node": "2e60b37fa0cc6bb22f6c9cb97d317a2da47dc0fc2eebfb2f766cfe02d9723792",
+    "/home/awei/underwater-inspection-ros2/.local/t2-full-target-qr-probe-01/libokvis_ceres.a": "66172733b8f4178e00db552e9ae1bea62f1fd98a86ad40c4b46d08cfce74e2bc",
+    "/home/awei/underwater-inspection-ros2/.local/b0-full-qr-latency-probe-03/libokvis_multisensor_processing.a": "bfb10ac192c780637c0abb88e510425c1960b1ab1ba003b99330e45025c2ea92",
+    "/home/awei/underwater-inspection-ros2/.local/stage2-svin2-acceptance/src/okvis_ros/okvis/okvis_ceres/src/Estimator.cpp": "dbdd2579468ce9507714069391ce433a0905002917b3b8b070e3a66d33b62705",
+    "/home/awei/underwater-inspection-ros2/.local/stage2-svin2-acceptance/src/okvis_ros/okvis/okvis_ceres/src/stage2_joint_sonar_range.hpp": "74a2ece0d5bbfaac3481a077461b31fd7c5695471d02d925bda5fed1060fff7f",
+    "/home/awei/underwater-inspection-ros2/.local/stage2-svin2-acceptance/build/okvis/okvis_ceres/CMakeFiles/okvis_ceres.dir/flags.make": "46289a1a9bcedc403449b2911f39a98da3bfb43b56eccb9484e3c33bd1b78c73",
+    "/home/awei/underwater-inspection-ros2/.local/stage2-svin2-acceptance/build/CMakeFiles/okvis_node.dir/link.txt": "96125397155422fbac11ba2cc2ff86aa162efd1a76a3fbefc3f577068467fd41",
+    "/home/awei/underwater-inspection-ros2/.local/stage2-svin2-acceptance/build/okvis_node": "ef877ba7b2326ae3f80c5ffbb55509f3ea8b3a4c67ed5214736715b93b41efa2",
+    "/home/awei/underwater-inspection-ros2/.local/stage2-svin2-acceptance/build/okvis/okvis_ceres/libokvis_ceres.a": "02e3087c345c139cbaada1d820aea765ee0e6b6e69ea7e6ece4da21459bfd631"
+  },
+  "reference": "https://ceres-solver.readthedocs.io/latest/nnls_solving.html#dense-schur-sparse-schur",
+  "note": "B0 isolated solver probe only; no calibration or measured latency conclusion"
+}

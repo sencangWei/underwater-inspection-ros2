@@ -1,0 +1,28 @@
+{
+  "source_bag": "/root/autodl-tmp/stage4/evidence-stage3/T2_native720_followup/T2_programmed_sector_720p_4090d_04/raw/raw_0.db3",
+  "source_bag_size": 2390568960,
+  "subset_bag_sha256": "61e69f0404367270a94b0fc3bc19334db8cbb9f7f58862f2b73f86fd2c62a9d0",
+  "topic_exact_serialized_message_audit": {
+    "/clock": {
+      "count": 4296,
+      "sha256": "55ff21e3eadba40e24557e2aace385956762492b63acc3a4b673b6efba548384"
+    },
+    "/t2_sector_fixture/odometry": {
+      "count": 4296,
+      "sha256": "1b9c0518d41e2e9745b088a3f74032141c1728712d0143eac0a1aa1ac5f74382"
+    },
+    "/t2_sector_fixture/imu": {
+      "count": 2148,
+      "sha256": "ea7ca75e35b050e763520ae77969a832732b45c5f1586429b73db0ac092e9da5"
+    },
+    "/t2_sector_fixture/pressure": {
+      "count": 429,
+      "sha256": "833475540a4521efca40e015f88429ce32cc7958f6b053438234b62a6750d8ac"
+    },
+    "/t2_sector_fixture/staged/last_beam": {
+      "count": 2010,
+      "sha256": "e415b4bf544800b716fd9f8a6c0ed06b5acd513d220dec98df1183d71a1ad16a"
+    }
+  },
+  "hash_order": "sqlite message id ascending, big endian signed 64-bit id/topic_id/receive timestamp, unsigned 64-bit data length, original serialized CDR bytes"
+}

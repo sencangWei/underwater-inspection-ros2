@@ -1,0 +1,136 @@
+{
+  "01": {
+    "048": {
+      "velocity_only": {
+        "max_sample_step_m": 0.009568986635845874,
+        "max_sample_step_time_s": 38.339999998,
+        "max_sample_step_interval_s": 0.02,
+        "trajectory_sha256": "8ddd94752c338f6fe5a5ef9accd7392659b4ebf1ab36a1ffffccdc98a134e11c",
+        "samples": 1917,
+        "accepted": 10,
+        "score_truth_offline_only": {
+          "full_rms_m": 0.520387608817334,
+          "fresh_rms_m": 0.4445150671063916,
+          "final_error_m": 0.3389472280262346
+        }
+      },
+      "map_delayed": {
+        "max_sample_step_m": 0.6155095908823686,
+        "max_sample_step_time_s": 25.4,
+        "max_sample_step_interval_s": 0.020000003,
+        "trajectory_sha256": "20524f62d515f2ee1b721b8bdb1b8da666dab59de41a637f2214b52d3eac98b5",
+        "samples": 1917,
+        "accepted": 10,
+        "score_truth_offline_only": {
+          "full_rms_m": 0.5705888192825102,
+          "fresh_rms_m": 0.596469293710652,
+          "final_error_m": 0.8935536955625442
+        }
+      },
+      "same_accepted_measurements": true,
+      "delayed_output_identical_without_truth_scoring": true
+    },
+    "048-bounded-yaw": {
+      "velocity_only": {
+        "max_sample_step_m": 0.009733198734779973,
+        "max_sample_step_time_s": 38.339999998,
+        "max_sample_step_interval_s": 0.02,
+        "trajectory_sha256": "206d0c57858acecc9581e16d5ee4955d803417a5fae84bb9b19ace1c14348b0c",
+        "samples": 1917,
+        "accepted": 11,
+        "score_truth_offline_only": {
+          "full_rms_m": 0.48884099885462023,
+          "fresh_rms_m": 0.5002352558948762,
+          "final_error_m": 0.8100890911245238
+        }
+      },
+      "map_delayed": {
+        "max_sample_step_m": 0.7777327308692756,
+        "max_sample_step_time_s": 25.4,
+        "max_sample_step_interval_s": 0.020000003,
+        "trajectory_sha256": "6902a8dfc9444c82f5fcc835680653187b2182dc31715f910087c847962baa68",
+        "samples": 1917,
+        "accepted": 11,
+        "score_truth_offline_only": {
+          "full_rms_m": 0.3342064759915962,
+          "fresh_rms_m": 0.3413237060771637,
+          "final_error_m": 0.5577358488746795
+        }
+      },
+      "same_accepted_measurements": true,
+      "delayed_output_identical_without_truth_scoring": true
+    },
+    "added_middle_factor_causality": {
+      "decision_source_ns": 33090131418186001,
+      "first_changed_source_ns": 33090131428185999,
+      "identical_prearrival_samples": 884
+    }
+  },
+  "04": {
+    "048": {
+      "velocity_only": {
+        "max_sample_step_m": 0.011083640042932667,
+        "max_sample_step_time_s": 38.1,
+        "max_sample_step_interval_s": 0.02,
+        "trajectory_sha256": "7f00b9e75c4a7c2224a5851e58579a3ded5e08e7d7bd00b2eb276d0bab7cc2c6",
+        "samples": 1917,
+        "accepted": 10,
+        "score_truth_offline_only": {
+          "full_rms_m": 0.6650436247159672,
+          "fresh_rms_m": 0.6999780330558437,
+          "final_error_m": 1.5084156337952812
+        }
+      },
+      "map_delayed": {
+        "max_sample_step_m": 0.7929524118764445,
+        "max_sample_step_time_s": 25.4,
+        "max_sample_step_interval_s": 0.020000003,
+        "trajectory_sha256": "e1475a3e5772ffa535118c300165585b99001c057a0c20937b9bd71f352b2605",
+        "samples": 1917,
+        "accepted": 10,
+        "score_truth_offline_only": {
+          "full_rms_m": 0.3446818979269158,
+          "fresh_rms_m": 0.32743267295075607,
+          "final_error_m": 0.4582407810396159
+        }
+      },
+      "same_accepted_measurements": true,
+      "delayed_output_identical_without_truth_scoring": true
+    },
+    "048-bounded-yaw": {
+      "velocity_only": {
+        "max_sample_step_m": 0.011291862472529616,
+        "max_sample_step_time_s": 38.1,
+        "max_sample_step_interval_s": 0.02,
+        "trajectory_sha256": "159a5ee8cd8627cda57885b687d28cfa91cc74e0c6452afd72735934e48d83b6",
+        "samples": 1917,
+        "accepted": 11,
+        "score_truth_offline_only": {
+          "full_rms_m": 0.720654089185099,
+          "fresh_rms_m": 0.7345637337730507,
+          "final_error_m": 1.779536148023174
+        }
+      },
+      "map_delayed": {
+        "max_sample_step_m": 0.6726036283238098,
+        "max_sample_step_time_s": 25.4,
+        "max_sample_step_interval_s": 0.020000003,
+        "trajectory_sha256": "b79323b7012b3c7d0e1b836681ed4914e31d99caf5ab2f8eb9135aee6297c93c",
+        "samples": 1917,
+        "accepted": 11,
+        "score_truth_offline_only": {
+          "full_rms_m": 0.2665882560655836,
+          "fresh_rms_m": 0.22673905280933124,
+          "final_error_m": 0.18227901131769056
+        }
+      },
+      "same_accepted_measurements": true,
+      "delayed_output_identical_without_truth_scoring": true
+    },
+    "added_middle_factor_causality": {
+      "decision_source_ns": 33090673058180001,
+      "first_changed_source_ns": 33090673068180002,
+      "identical_prearrival_samples": 894
+    }
+  }
+}

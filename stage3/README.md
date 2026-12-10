@@ -393,6 +393,6 @@ OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 stage3/run_t2_acoustic_submap_r
 
 ## 4090D 原生 720p T2 声学复验
 
-`run_t2_sector_capture.py --native-720p` 可在已验证的 offscreen 核心录制双目与内参、声呐逐束、IMU、Bar30 和源时钟。新采只用已核对 T2 水型及流场的隔离场景和程序运动夹具。它不修改 `stage1/config/T2.yaml`，不验证自由艇抗流。用 `score_t2_sector_capture.py --causal-warm-start --oscillation-retry --task-only-support` 重评实际回波，再用 `replay_t2_fixture_inertial.py --evaluate-truth --white-gyro-fixture` 在该验证过的零偏置夹具数据上独立比较 IMU 和声呐＋IMU。原始包放云机数据盘，不占根分区。
+`run_t2_sector_capture.py --native-720p` 可在已验证的 offscreen 核心录制双目与内参、声呐逐束、IMU、Bar30 和源时钟。新采只用已核对 T2 水型及流场的隔离场景和程序运动夹具。它不修改 `stage1/config/T2.yaml`，不验证自由艇抗流。用 `score_t2_sector_capture.py --causal-warm-start --oscillation-retry --task-only-support` 复现冻结 0.35 m/s 基线。同一录包另开结果目录，只加 `--fixture-speed-envelope` 以使用该运动夹具先前验证的 0.48 m/s 搜索范围。保持其余质量与新鲜度门限不变。两臂再用 `replay_t2_fixture_inertial.py --evaluate-truth --white-gyro-fixture` 独立重放。#01/#04 的同包复核恢复了晚段声呐约束，仍未解决中段空档与整段轨迹精度；此开关不属于在线配置。[配置差异与同包证据](../evidence/phase3/t2-fixture-speed-profile-20261210/README.md)。原始包放云机数据盘，不占根分区。
 
-云端两次各录 383 对原生双目，时钟实测 1×。扩大末段扇区仍未获得末段可用约束，不采纳。最长有效声呐更新空档仍需靠连续的多结构观测缩短，不使用放宽配准门填补。 [新采与逐束证据](../evidence/phase4/4090d_latency_t2_720p_20261210/README.md)
+云端两次各录 383 对原生双目，时钟实测 1×。在冻结的 0.35 m/s 设置下，扩大末段扇区没能恢复约束。修正离线搜索上限后，原扇区和扩角扇区分别恢复 3 条和 2 条，暂无换扇区的证据。中段空档仍需改善几何观测，不使用放宽配准门填补。 [新采与逐束证据](../evidence/phase4/4090d_latency_t2_720p_20261210/README.md)

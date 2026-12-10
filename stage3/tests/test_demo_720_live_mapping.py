@@ -5,11 +5,15 @@ from pathlib import Path
 import sys
 from xml.etree import ElementTree as ET
 
+import numpy as np
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from run_b0_multiview_survey import (OFFSCREEN_MARKER, PHASE2, apply_demo_stereo,
-                                     demo_command, has_runtime_marker, main, verified_offscreen_core)
+from run_b0_multiview_survey import (BAY_SECONDS, HERE, OFFSCREEN_MARKER, PHASE2, apply_demo_stereo,
+                                     bay_live_query_jobs, demo_command, has_runtime_marker,
+                                     main, verified_offscreen_core)
+from pipe_functional_bay import BAY_KNOTS, BAY_OBSERVED_START_KNOTS, BAY_OBSERVED_START_SECONDS
+from pipe_survey_reference import reference, within_corridor
 
 
 def test_stereo_snapshot_keeps_native_raster(tmp_path):
@@ -95,12 +99,52 @@ def test_immediate_router_dispatch_requires_opt_in_720p(monkeypatch):
     assert error.value.code == 2
 
 
+@pytest.mark.parametrize(('extra', 'expected'), [
+    (['--pipe-bay-live-actual-start-max-age-ms', '1500'], 'requires --pipe-bay-live-query'),
+    (['--pipe-bay-live-query', '--pipe-bay-live-actual-start-max-age-ms', '0'], 'must be positive'),
+    (['--pipe-bay-live-query', '--pipe-bay-live-actual-start-max-age-ms', '-1'], 'must be positive'),
+    (['--pipe-bay-observed-start'], 'requires the actual-start read-only probe'),
+])
+def test_actual_start_needs_fixed_probe_and_positive_map_age(monkeypatch, capsys, extra, expected):
+    monkeypatch.setattr(sys, 'argv', ['run_b0_multiview_survey.py', '--cross-pipe',
+                        '--pipe-functional-bay', '--pipe-bay-live-map', *extra])
+    with pytest.raises(SystemExit) as error:
+        main()
+    assert error.value.code == 2
+    assert expected in capsys.readouterr().err
+
+
+@pytest.mark.parametrize('observe_demo_tail', [False, True])
+def test_actual_start_query_keeps_fixed_command_and_isolates_output(tmp_path, observe_demo_tail):
+    common = [sys.executable, str(HERE/'probe_live_bay_3d.py'), '--pilot', str(tmp_path/'pilot.jsonl')]
+    window = ['--task-seconds', str(BAY_SECONDS), *(['--observe-demo-tail'] if observe_demo_tail else [])]
+    ros = ['--ros-args', '-p', 'use_sim_time:=true']
+    fixed = [*common, '--output', str(tmp_path/'live_3d_queries.jsonl'), *window, *ros]
+    assert bay_live_query_jobs(tmp_path, observe_demo_tail=observe_demo_tail) == {'pipe_3d_query': fixed}
+
+    jobs = bay_live_query_jobs(tmp_path, actual_start_max_age_ms=1500, observe_demo_tail=observe_demo_tail)
+    assert jobs == {'pipe_3d_query': fixed, 'pipe_3d_actual_start': [
+        *common, '--output', str(tmp_path/'live_3d_actual_start.jsonl'), *window,
+        '--start-from-admitted-pose', '--live-map-max-age-ms', '1500', *ros,
+        '-r', '__node:=stage3_live_bay_3d_actual_start']}
+
+
+def test_optional_approach_adds_only_in_corridor_stations_and_shares_window(tmp_path):
+    np.testing.assert_array_equal(BAY_OBSERVED_START_KNOTS[:len(BAY_KNOTS)], BAY_KNOTS)
+    anchor = np.array((-4., 1., 2.5, .27))
+    for elapsed in np.linspace(BAY_SECONDS, BAY_OBSERVED_START_SECONDS, 81):
+        assert within_corridor(anchor, reference(anchor, elapsed, BAY_OBSERVED_START_KNOTS), upstream=True)
+    jobs = bay_live_query_jobs(tmp_path, actual_start_max_age_ms=1500, task_seconds=BAY_OBSERVED_START_SECONDS)
+    assert all(argv[argv.index('--task-seconds')+1] == str(BAY_OBSERVED_START_SECONDS) for argv in jobs.values())
+
+
 def test_affinity_covers_mapping_jobs_and_exact_pair_only_reaches_router():
     argv = ['/executable', 'option']
     assert demo_command('svin2', argv, {4,3}, {8,7}, True) == ['taskset','--cpu-list','3,4',*argv]
     assert demo_command('router', argv, {4,3}, {8,7}, True) == [
         'taskset','--cpu-list','7,8',*argv,'--dispatch-on-pair']
-    for label in ('stonefish','bag','pilot','rtabmap','stage3_inputs','stage3_observer','pipe_3d_query'):
+    for label in ('stonefish','bag','pilot','rtabmap','stage3_inputs','stage3_observer','pipe_3d_query',
+                  'pipe_3d_actual_start'):
         assert demo_command(label, argv, {4,3}, {8,7}, True) == ['taskset','--cpu-list','7,8',*argv]
     assert demo_command('router', argv, None, None, False) == argv
     assert argv == ['/executable', 'option']

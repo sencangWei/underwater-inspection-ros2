@@ -12,7 +12,7 @@ from types import ModuleType
 
 from contour_survey_reference import CONTACTS, PHASE2, ROOT
 from contour_multiview_reference import TASK_SECONDS
-from pipe_functional_bay import BAY_CONTACT, BAY_SECONDS, install_bay
+from pipe_functional_bay import BAY_CONTACT, BAY_OBSERVED_START_SECONDS, BAY_SECONDS, install_bay
 from run_b0_contour_survey import PROFILE, SOURCE
 from side_pillar_survey_reference import TASK_SECONDS as SIDE_PILLAR_SECONDS
 from pipe_survey_reference import (
@@ -49,6 +49,20 @@ def demo_command(label, argv, native_cpus, aux_cpus, dispatch_on_pair):
     if mask:
         argv = ['taskset', '--cpu-list', ','.join(map(str, sorted(mask))), *argv]
     return argv
+
+
+def bay_live_query_jobs(result, *, actual_start_max_age_ms=None, observe_demo_tail=False,
+                        task_seconds=BAY_SECONDS):
+    common = [sys.executable, str(HERE/'probe_live_bay_3d.py'), '--pilot', str(result/'pilot.jsonl')]
+    window = ['--task-seconds', str(task_seconds), *(['--observe-demo-tail'] if observe_demo_tail else [])]
+    ros = ['--ros-args', '-p', 'use_sim_time:=true']
+    jobs = {'pipe_3d_query': [*common, '--output', str(result/'live_3d_queries.jsonl'), *window, *ros]}
+    if actual_start_max_age_ms is not None:
+        jobs['pipe_3d_actual_start'] = [*common, '--output', str(result/'live_3d_actual_start.jsonl'), *window,
+                                       '--start-from-admitted-pose', '--live-map-max-age-ms',
+                                       str(actual_start_max_age_ms), *ros,
+                                       '-r', '__node:=stage3_live_bay_3d_actual_start']
+    return jobs
 
 
 def apply_demo_stereo(config, budget):
@@ -99,6 +113,8 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--domain', type=int, default=231)
     ap.add_argument('--sequence', type=int, default=1)
+    ap.add_argument('--evidence-root', type=Path, default=ROOT/'evidence/phase3',
+                    help='existing directory for the run, e.g. a cloud data disk')
     mode = ap.add_mutually_exclusive_group()
     mode.add_argument('--side-pillars', action='store_true', help='record a separate B0 overlapping pillar survey')
     mode.add_argument('--cross-pipe', action='store_true', help='record a separate three-dimensional pipe fixture')
@@ -113,6 +129,10 @@ def main():
     ap.add_argument('--pipe-bay-floor-look', action='store_true', help='aim both bay cameras down together')
     ap.add_argument('--pipe-bay-live-map', action='store_true', help='record native RTAB 3D maps during the bay survey')
     ap.add_argument('--pipe-bay-live-query', action='store_true', help='also run the read-only three-dimensional query during capture')
+    ap.add_argument('--pipe-bay-live-actual-start-max-age-ms', type=int,
+                    help='also run the read-only actual-start query with this positive map freshness budget')
+    ap.add_argument('--pipe-bay-observed-start', action='store_true',
+                    help='after the original survey, approach the mapped corridor before the read-only handoff')
     ap.add_argument('--pipe-camera-height', type=int, choices=(720,),
                     help='use native 1280x720 stereo in the live functional bay')
     ap.add_argument('--pipe-demo-estimator-budget', action='store_true',
@@ -146,6 +166,13 @@ def main():
         ap.error('--pipe-bay-live-map requires --pipe-functional-bay')
     if args.pipe_bay_live_query and not args.pipe_bay_live_map:
         ap.error('--pipe-bay-live-query requires --pipe-bay-live-map')
+    if args.pipe_bay_live_actual_start_max_age_ms is not None:
+        if not args.pipe_bay_live_query:
+            ap.error('--pipe-bay-live-actual-start-max-age-ms requires --pipe-bay-live-query')
+        if args.pipe_bay_live_actual_start_max_age_ms <= 0:
+            ap.error('--pipe-bay-live-actual-start-max-age-ms must be positive')
+    if args.pipe_bay_observed_start and args.pipe_bay_live_actual_start_max_age_ms is None:
+        ap.error('--pipe-bay-observed-start requires the actual-start read-only probe')
     if (args.pipe_camera_height or args.pipe_demo_estimator_budget or args.pipe_offscreen_core_build) and not args.pipe_bay_live_map:
         ap.error('720p, demo budget and offscreen options require --pipe-bay-live-map')
     if args.pipe_demo_estimator_budget and args.pipe_camera_height != 720:
@@ -166,7 +193,10 @@ def main():
     build = json.loads(args.pipe_full_qr_build.read_text()) if args.pipe_full_qr_build else None
     stem = ('cross_pipe_survey' if args.cross_pipe else
             'side_pillar_survey' if args.side_pillars else 'multiview_survey')
-    out = ROOT / f'evidence/phase3/B0_svin2_{stem}_{args.sequence:02d}'
+    evidence_root = args.evidence_root.resolve()
+    if not evidence_root.is_dir():
+        ap.error('--evidence-root must be an existing directory')
+    out = evidence_root / f'B0_svin2_{stem}_{args.sequence:02d}'
     reference = (HERE/'pipe_survey_reference.py' if args.cross_pipe else
                  HERE/'side_pillar_survey_reference.py' if args.side_pillars else REFERENCE)
     task_s = PIPE_SECONDS if args.cross_pipe else SIDE_PILLAR_SECONDS if args.side_pillars else TASK_SECONDS
@@ -196,6 +226,9 @@ def main():
         route = 'cross-pipe: isolated textured functional bay, no known-map input'
         if args.pipe_bay_floor_look:
             route += ', down-looking calibrated stereo'
+    if args.pipe_bay_observed_start:
+        task_s = BAY_OBSERVED_START_SECONDS
+        route += ', then a scripted approach to the expected observed entrance; query stays read-only'
     graphics_env = {}
     if args.pipe_timing:
         task_s = TIMING_SECONDS
@@ -282,12 +315,8 @@ def main():
     def live_jobs(result, conf):
         jobs = mapping_jobs(result,conf)
         if args.pipe_bay_live_query:
-            jobs['pipe_3d_query'] = [sys.executable, str(HERE/'probe_live_bay_3d.py'),
-                                     '--pilot', str(result/'pilot.jsonl'),
-                                     '--output', str(result/'live_3d_queries.jsonl'),
-                                     '--task-seconds', str(BAY_SECONDS),
-                                     *(['--observe-demo-tail'] if args.pipe_demo_paced_build else []),
-                                     '--ros-args','-p','use_sim_time:=true']
+            jobs.update(bay_live_query_jobs(result, actual_start_max_age_ms=args.pipe_bay_live_actual_start_max_age_ms,
+                                           observe_demo_tail=bool(args.pipe_demo_paced_build),task_seconds=task_s))
         return {label: placed_command(label, argv) for label, argv in jobs.items()}
 
     def config_snapshot(result, options):
@@ -388,6 +417,7 @@ def main():
         os.environ['STAGE3_CROSS_PIPE_STATIONS']='1' if args.pipe_stations else '0'
         os.environ['STAGE3_CROSS_PIPE_FLOOR_LOOK']='1' if args.pipe_floor_look else '0'
         os.environ['STAGE3_CROSS_PIPE_FUNCTIONAL_BAY']='1' if args.pipe_functional_bay else '0'
+        os.environ['STAGE3_CROSS_PIPE_OBSERVED_START']='1' if args.pipe_bay_observed_start else '0'
     sys.argv = [str(SOURCE), 'B0', 'svin2', str(args.sequence), '--domain', str(args.domain), *PROFILE]
     return runner.main()
 

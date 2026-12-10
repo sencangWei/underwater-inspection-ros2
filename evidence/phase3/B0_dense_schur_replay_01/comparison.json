@@ -1,0 +1,193 @@
+{
+  "scope": "same B0 #18 480p sensor-only source replay twice at 1x, no controller or truth",
+  "common_stamps": 545,
+  "counts": {
+    "SPARSE_SCHUR": {
+      "trace_stamps": 545,
+      "complete": 545,
+      "incomplete_by_stage": {
+        "MATCH": 10,
+        "PUBLISH": 10,
+        "DETECT0": 1,
+        "BACKEND": 10,
+        "DETECT1": 1
+      }
+    },
+    "DENSE_SCHUR": {
+      "trace_stamps": 545,
+      "complete": 545,
+      "incomplete_by_stage": {
+        "MATCH": 10,
+        "PUBLISH": 10,
+        "DETECT0": 1,
+        "BACKEND": 10,
+        "DETECT1": 1
+      }
+    }
+  },
+  "paired_ms": {
+    "linear_solver_ms": {
+      "SPARSE_SCHUR": {
+        "n": 545,
+        "median": 8.26263,
+        "p95": 11.427399999999995,
+        "maximum": 12.738
+      },
+      "DENSE_SCHUR": {
+        "n": 545,
+        "median": 7.89404,
+        "p95": 11.075700000000001,
+        "maximum": 12.5721
+      },
+      "dense_minus_sparse": {
+        "n": 545,
+        "median": -0.3573900000000001,
+        "p95": 2.8029899999999945,
+        "maximum": 6.462319999999999
+      }
+    },
+    "jacobian_ms": {
+      "SPARSE_SCHUR": {
+        "n": 545,
+        "median": 4.44913,
+        "p95": 6.310318,
+        "maximum": 7.06363
+      },
+      "DENSE_SCHUR": {
+        "n": 545,
+        "median": 4.13394,
+        "p95": 5.838345999999998,
+        "maximum": 6.76775
+      },
+      "dense_minus_sparse": {
+        "n": 545,
+        "median": -0.27156,
+        "p95": 1.5933039999999992,
+        "maximum": 3.1013499999999996
+      }
+    },
+    "ceres_total_ms": {
+      "SPARSE_SCHUR": {
+        "n": 545,
+        "median": 20.2949,
+        "p95": 26.790079999999996,
+        "maximum": 29.5868
+      },
+      "DENSE_SCHUR": {
+        "n": 545,
+        "median": 18.2509,
+        "p95": 25.22018,
+        "maximum": 28.5029
+      },
+      "dense_minus_sparse": {
+        "n": 545,
+        "median": -1.4608000000000008,
+        "p95": 3.9446799999999933,
+        "maximum": 11.339
+      }
+    },
+    "solve_ms": {
+      "SPARSE_SCHUR": {
+        "n": 545,
+        "median": 22.779634,
+        "p95": 30.394096400000002,
+        "maximum": 33.628088
+      },
+      "DENSE_SCHUR": {
+        "n": 545,
+        "median": 20.508399,
+        "p95": 28.0039592,
+        "maximum": 31.916874
+      },
+      "dense_minus_sparse": {
+        "n": 545,
+        "median": -1.5782170000000022,
+        "p95": 4.124788199999999,
+        "maximum": 10.66037
+      }
+    },
+    "backend_ms": {
+      "SPARSE_SCHUR": {
+        "n": 545,
+        "median": 40.669083,
+        "p95": 55.5439058,
+        "maximum": 97.34045
+      },
+      "DENSE_SCHUR": {
+        "n": 545,
+        "median": 36.814343,
+        "p95": 51.37921719999998,
+        "maximum": 98.079682
+      },
+      "dense_minus_sparse": {
+        "n": 545,
+        "median": -2.240190999999996,
+        "p95": 7.427292999999995,
+        "maximum": 77.77643400000001
+      }
+    },
+    "worker_to_publish_ms": {
+      "SPARSE_SCHUR": {
+        "n": 545,
+        "median": 52.818747,
+        "p95": 68.635139,
+        "maximum": 110.070651
+      },
+      "DENSE_SCHUR": {
+        "n": 545,
+        "median": 48.065478,
+        "p95": 64.76492339999999,
+        "maximum": 111.20159
+      },
+      "dense_minus_sparse": {
+        "n": 545,
+        "median": -2.9903990000000036,
+        "p95": 7.785906599999984,
+        "maximum": 77.888515
+      }
+    }
+  },
+  "same_residual_sample_count": 4,
+  "pose": {
+    "a_pose": 545,
+    "b_pose": 545,
+    "common_pose": 545,
+    "a_quality": 545,
+    "b_quality": 545,
+    "common_quality": 545,
+    "changed_quality_ticks": [],
+    "same_pose_ticks": true,
+    "same_quality_ticks": true,
+    "exact_pose_rows": 0,
+    "position_difference": {
+      "n": 545,
+      "p95": 0.03251475780471203,
+      "maximum": 0.037259971710643776
+    },
+    "linear_difference": {
+      "n": 545,
+      "p95": 0.011491365993383724,
+      "maximum": 0.024356800985792473
+    },
+    "angular_difference": {
+      "n": 545,
+      "p95": 0.0,
+      "maximum": 0.0
+    },
+    "orientation_difference_deg": {
+      "n": 545,
+      "p95": 0.3278585688485821,
+      "maximum": 0.33898552348582206
+    },
+    "pose_covariance_relative_frobenius_difference": {
+      "n": 544,
+      "p95": 0.6332126822312036,
+      "maximum": 4.291914574082473
+    },
+    "twist_covariance_relative_frobenius_difference": {
+      "n": 544,
+      "p95": 1.522180771778634,
+      "maximum": 16.063881555800677
+    }
+  }
+}

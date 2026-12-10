@@ -1,0 +1,13 @@
+{
+  "image_pairs": 383,
+  "width": 1280,
+  "height": 720,
+  "source_hz": 10.0,
+  "longest_source_gap_s": 0.110000004,
+  "exact_image_info_and_stereo_stamps": true,
+  "source_seconds_per_wall_second": 0.9999041232095384,
+  "process_exit": {
+    "stonefish": 0,
+    "bag": 0
+  }
+}

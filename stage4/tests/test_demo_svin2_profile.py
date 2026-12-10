@@ -55,6 +55,21 @@ def test_two_keyframes_only_changes_the_demo_keyframe_budget(tmp_path):
     assert actual == expected
 
 
+def test_keypoint_probe_changes_only_the_per_eye_cap_relative_to_demo(tmp_path):
+    cfg = tmp_path / 'svin2-application.yaml'
+    original = scale_intrinsics((PHASE2/'sim-intended-imu-density.yaml').read_text(),720)
+    cfg.write_text(original)
+    apply_svin2_demo_budget(tmp_path)
+    baseline = yaml.safe_load(cfg.read_text().removeprefix('%YAML:1.0\n'))
+    (tmp_path/'demo_estimator_budget.json').unlink()
+    cfg.write_text(original)
+    apply_svin2_demo_budget(tmp_path, keypoint_limit=120)
+    actual = yaml.safe_load(cfg.read_text().removeprefix('%YAML:1.0\n'))
+    baseline['detection_options']['maxNoKeypoints'] = 120
+    assert actual == baseline
+    assert actual['camera_params']['camera_rate'] == 10
+
+
 def test_neutral_join_is_new_inside_age_same_epoch_and_exact_status_only():
     status = dict(source_ns=90, clock_map_id='same', feedback_source='svin2', truth_comparison=False,
                   horizontal_valid=True, time_status='valid', reason='selected_source_admitted')

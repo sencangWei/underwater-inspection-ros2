@@ -1,0 +1,57 @@
+{
+  "run": "B0_svin2_cross_pipe_survey_99_failed",
+  "native_map_unique_stamp_and_hash": 74,
+  "logs": {
+    "live_3d_actual_start.jsonl": {
+      "counts": {
+        "STOP": 1,
+        "planned": 1
+      },
+      "planned": [
+        {
+          "task_s": 55.419999998,
+          "map_stamp_ns": 19855190163043000,
+          "pose_stamp_ns": 19855190263042996,
+          "start_ned_m": [
+            0.7669285377325924,
+            -0.19721672686663644,
+            3.1877649631503386
+          ],
+          "length_m": 2.5020070441351203,
+          "fixed_depth_result": "not_comparable_native_layer"
+        }
+      ]
+    },
+    "live_3d_queries.jsonl": {
+      "counts": {
+        "planned": 2
+      },
+      "planned": [
+        {
+          "task_s": 52.52,
+          "map_stamp_ns": 19855187163043000,
+          "pose_stamp_ns": null,
+          "start_ned_m": [
+            0.8499999999999999,
+            -0.14999999999999994,
+            3.25
+          ],
+          "length_m": 2.3338638959052447,
+          "fixed_depth_result": "STOP"
+        },
+        {
+          "task_s": 55.419999998,
+          "map_stamp_ns": 19855190163043000,
+          "pose_stamp_ns": null,
+          "start_ned_m": [
+            0.8500000000000004,
+            -0.15000000000000008,
+            3.2500000000000018
+          ],
+          "length_m": 2.3342051882974553,
+          "fixed_depth_result": "STOP"
+        }
+      ]
+    }
+  }
+}

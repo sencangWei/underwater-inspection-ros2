@@ -212,7 +212,8 @@ def snapshot_extra(config, source, build_manifest, pace, pace_build, render_conf
     if render_config.get('demo_estimator_budget'):
         from demo_svin2_profile import apply_svin2_demo_budget
         apply_svin2_demo_budget(config, iteration_limit=render_config.get('demo_optimizer_iterations') or 4,
-                                keyframe_limit=render_config.get('demo_keyframe_limit') or 3)
+                                keyframe_limit=render_config.get('demo_keyframe_limit') or 3,
+                                keypoint_limit=render_config.get('demo_keypoint_limit') or 160)
     if build_manifest is not None:
         copy2(build_manifest, config / 'svin2_build_provenance.json')
     if pace_build is not None:
@@ -340,6 +341,8 @@ def main():
                      help='isolate a two-iteration solver A/B within the explicit B0 demo estimator budget')
     cli.add_argument('--demo-keyframe-limit', type=int, choices=(2,),
                      help='isolate a smaller retained camera graph within the explicit clear-water B0 budget')
+    cli.add_argument('--demo-keypoint-limit', type=int, choices=(120,),
+                     help='isolated B0 A/B with a lower per-eye feature cap, keeping native 720p and 10 Hz')
     cli.add_argument('--physics-workers', type=int, choices=(4,),
                      help='isolate a four-worker Stonefish physics pool on the native 720p B0 lane')
     cli.add_argument('--demo-pair-neutral', action='store_true',
@@ -372,6 +375,8 @@ def main():
         cli.error('demo optimizer iterations require --demo-estimator-budget')
     if args.demo_keyframe_limit is not None and not args.demo_estimator_budget:
         cli.error('demo keyframe limit requires --demo-estimator-budget')
+    if args.demo_keypoint_limit is not None and not (args.demo_estimator_budget and args.trace_visual_support):
+        cli.error('demo keypoint limit requires --demo-estimator-budget and --trace-visual-support')
     if args.physics_workers is not None and not args.demo_estimator_budget:
         cli.error('physics worker comparison requires --demo-estimator-budget')
     if args.demo_pair_neutral and not (args.demo_estimator_budget and args.dispatch_on_pair):
@@ -493,6 +498,7 @@ def main():
                          demo_estimator_budget=args.demo_estimator_budget,
                          demo_optimizer_iterations=args.demo_optimizer_iterations,
                          demo_keyframe_limit=args.demo_keyframe_limit,
+                         demo_keypoint_limit=args.demo_keypoint_limit,
                          physics_workers=args.physics_workers,
                          demo_pair_neutral=args.demo_pair_neutral,
                          trace_visual_support=args.trace_visual_support,

@@ -23,6 +23,13 @@ BAY_KNOTS = np.array((
     (44., -.60, -.43, .78, .21),
 ))
 BAY_SECONDS = float(BAY_KNOTS[-1, 0])
+# First map the corridor from the original upstream viewing stations, then
+# approach its observed start before handing off to the read-only query.
+BAY_OBSERVED_START_KNOTS = np.vstack((BAY_KNOTS, (
+    (62., .69, -.15, .75, .03),
+    (67., .69, -.15, .75, .03),
+)))
+BAY_OBSERVED_START_SECONDS = float(BAY_OBSERVED_START_KNOTS[-1, 0])
 
 
 def write_texture(path):

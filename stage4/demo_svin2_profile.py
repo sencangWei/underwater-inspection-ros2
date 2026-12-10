@@ -19,13 +19,17 @@ def pending_pose_notice(status, now, epoch, last_pose, has_pose, max_age):
             and status.get('reason') == 'selected_source_admitted')
 
 
-def apply_svin2_demo_budget(config: Path, *, iteration_limit: int = 4, keyframe_limit: int = 3):
+def apply_svin2_demo_budget(config: Path, *, iteration_limit: int = 4, keyframe_limit: int = 3,
+                            keypoint_limit: int = 160):
     if iteration_limit not in (2, 4):
         raise ValueError('expected the B0 demo budget of 2 or 4 optimization iterations')
     if keyframe_limit not in (2, 3):
         raise ValueError('expected the clear-water diagnostic limit of 2 or 3 keyframes')
+    if keypoint_limit not in (120, 160):
+        raise ValueError('expected the clear-water diagnostic limit of 120 or 160 keypoints per eye')
     limits = dict(LIMITS)
     limits['numKeyframes'] = (LIMITS['numKeyframes'][0], keyframe_limit)
+    limits['maxNoKeypoints'] = (LIMITS['maxNoKeypoints'][0], keypoint_limit)
     if iteration_limit == 2:
         limits.update(minIterations=(3, 2), maxIterations=(10, 2))
     path = config / 'svin2-application.yaml'

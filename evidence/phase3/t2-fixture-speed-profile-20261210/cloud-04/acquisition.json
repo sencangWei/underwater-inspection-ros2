@@ -1,0 +1,85 @@
+{
+  "capture": "actual_stonefish_beam_rendering",
+  "mode": "programmed_sensor_fixture",
+  "source": "/home/awei/underwater-inspection-ros2/.local/t2-720p-motion-source-07",
+  "first_observed_clock_ns": 33090651568180002,
+  "task_offset_s": 3.6,
+  "task_duration_s": 38.34,
+  "sectors": {
+    "staged": [
+      -44,
+      16
+    ]
+  },
+  "staged_sector_changes": [
+    {
+      "requested_source_ns": 33090670178180002,
+      "sector": [
+        -63,
+        1
+      ],
+      "ack_source_ns": 33090670178180002
+    },
+    {
+      "requested_source_ns": 33090677378180001,
+      "sector": [
+        -84,
+        -12
+      ],
+      "ack_source_ns": 33090677378180001
+    },
+    {
+      "requested_source_ns": 33090684178180002,
+      "sector": [
+        -120,
+        -48
+      ],
+      "ack_source_ns": 33090684178180002
+    }
+  ],
+  "raised_no_controller": true,
+  "truth_usage": "original task poses drive fixture; new poses for offline scoring only",
+  "native_720p": true,
+  "stereo_topics": [
+    "/t2_sector_fixture/stereo/left/image_color",
+    "/t2_sector_fixture/stereo/left/camera_info",
+    "/t2_sector_fixture/stereo/right/image_color",
+    "/t2_sector_fixture/stereo/right/camera_info"
+  ],
+  "capture_audit": "capture-audit.json",
+  "truth_role": "fixture trajectory + offline scoring only",
+  "fixture_turnaround_experiment": {
+    "original_middle_upper_bin": -20,
+    "tested_schedule": [
+      [
+        15.0,
+        -63,
+        1
+      ],
+      [
+        22.2,
+        -84,
+        -12
+      ],
+      [
+        29.0,
+        -120,
+        -48
+      ]
+    ]
+  },
+  "fixture_late_turnaround_experiment": {
+    "original_late_upper_bin": -56,
+    "tested_late_upper_bin": -48
+  },
+  "fixture_short_range_experiment": {
+    "ranges_m": [
+      0.75,
+      8.5
+    ],
+    "native_bins": 202,
+    "nominal_pings_hz": 56.0,
+    "arm": "staged",
+    "unchanged_angular_step_deg": 0.9
+  }
+}
