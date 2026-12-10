@@ -93,6 +93,13 @@ class HoldSmoke(base.Pilot):
         self.settle_epoch=None
         self.hold_since=None
         self.pending_release=None
+        self.demo_pair_neutral = os.environ.get('STAGE4_DEMO_PAIR_NEUTRAL') == '1'
+        if self.demo_pair_neutral:
+            from demo_svin2_profile import pending_pose_notice
+            self.pending_pose_notice = pending_pose_notice
+        self.pair_neutral_tick = None
+        self.last_admitted_pose = None
+        self.last_admitted_epoch = None
         self.contact=None
         for name in CONTACTS:
             self.create_subscription(Marker, CONTACT_PREFIX+name, self.on_contact, 10)
@@ -248,14 +255,29 @@ class HoldSmoke(base.Pilot):
             return self.fail('did_not_hold_for_10s_before_smoke_deadline')
         if sample is None or not depth_ok:
             status=self.health[next(reversed(self.health))] if self.health else {}
+            if (self.demo_pair_neutral and depth_ok and sample is None and not self.contact
+                    and self.pair_neutral_tick is None
+                    and self.pending_pose_notice(status, self.tick, self.last_admitted_epoch,
+                        self.last_admitted_pose, status.get('source_ns') in self.odom,
+                        self.hold.config.pose_max_age_ns)):
+                # The status/odom ROS callbacks can straddle a timer tick.
+                # No stale pose or latched wrench is applied while joining them.
+                self.pair_neutral_tick = self.tick
+                self.send(fz=self.z_ff)
+                self.report('pair_join_neutral_cycle', pending_pose_ns=status['source_ns'])
+                return
             return self.fail('unavailable_selected_feedback_or_bar30',
                              latest_router_reason=status.get('reason'),
                              latest_router_source_ns=status.get('source_ns'),
                              pressure_stamp_ns=depth[0] if depth else None)
+        if self.pair_neutral_tick is not None and not 0 < self.tick-self.pair_neutral_tick <= 30_000_000:
+            return self.fail('pair_join_neutral_cycle_timeout')
+        self.pair_neutral_tick = None
         self.emit_joy(elapsed)
         pose,vel,stamp=sample
         status=self.health[stamp]
         epoch=status['clock_map_id']
+        self.last_admitted_pose, self.last_admitted_epoch = stamp, epoch
         p=PoseSample(stamp,epoch,tuple(pose[:2]),depth[1],pose[5])
         v=VelocitySample(stamp,epoch,world_xy(pose[5],vel[:2]))
 

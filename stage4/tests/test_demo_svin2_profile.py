@@ -5,7 +5,7 @@ import pytest
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from demo_svin2_profile import apply_svin2_demo_budget
+from demo_svin2_profile import apply_svin2_demo_budget, pending_pose_notice
 from run_b0_hold_smoke import PHASE2, scale_intrinsics
 
 
@@ -39,3 +39,14 @@ def test_two_iterations_explicitly_freeze_minimum_and_maximum(tmp_path):
     text = cfg.read_text()
     assert 'minIterations: 2' in text and 'maxIterations: 2' in text
     assert 'timeLimit: 0.035' in text
+
+
+def test_neutral_join_is_new_inside_age_same_epoch_and_exact_status_only():
+    status = dict(source_ns=90, clock_map_id='same', feedback_source='svin2', truth_comparison=False,
+                  horizontal_valid=True, time_status='valid', reason='selected_source_admitted')
+    assert pending_pose_notice(status, 100, 'same', 85, False, 15)
+    assert not pending_pose_notice(status, 100, 'same', 85, True, 15)
+    assert not pending_pose_notice(status, 106, 'same', 85, False, 15)
+    assert not pending_pose_notice(status, 100, 'different', 85, False, 15)
+    assert not pending_pose_notice(status, 100, 'same', 90, False, 15)
+    assert not pending_pose_notice(dict(status, horizontal_valid=False), 100, 'same', 85, False, 15)

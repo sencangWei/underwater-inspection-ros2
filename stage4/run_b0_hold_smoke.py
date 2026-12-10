@@ -249,7 +249,7 @@ def cpu_mask(value):
 @contextmanager
 def placement(runner, native_cpus, aux_cpus, simulator=None, render_env=None, dispatch=False,
               native_trace=False, proportional_brake=False, limit_brake_integral=False,
-              trace_visual_support=False):
+              trace_visual_support=False, demo_pair_neutral=False):
     original = runner.spawn
 
     def spawn(log, jobs, label, argv, extra_env=None):
@@ -265,7 +265,8 @@ def placement(runner, native_cpus, aux_cpus, simulator=None, render_env=None, di
             extra_env = {**(extra_env or {}), 'STAGE2_VIO_STATE_TRACE':'1'}
         if label == 'pilot':
             extra_env = {**(extra_env or {}), 'STAGE4_PROPORTIONAL_BRAKE': str(int(proportional_brake)),
-                         'STAGE4_LIMIT_BRAKE_INTEGRAL': str(int(limit_brake_integral))}
+                         'STAGE4_LIMIT_BRAKE_INTEGRAL': str(int(limit_brake_integral)),
+                         'STAGE4_DEMO_PAIR_NEUTRAL': str(int(demo_pair_neutral))}
         mask = native_cpus if label == 'svin2' else aux_cpus
         if mask:
             argv = ['taskset', '--cpu-list', ','.join(map(str, sorted(mask))), *argv]
@@ -318,6 +319,8 @@ def main():
                      help='isolated estimator-budget profile for native 720p, without internal resizing')
     cli.add_argument('--demo-optimizer-iterations', type=int, choices=(2,),
                      help='isolate a two-iteration solver A/B within the explicit B0 demo estimator budget')
+    cli.add_argument('--demo-pair-neutral', action='store_true',
+                     help='one zero-horizontal cycle awaiting a valid notified odometry pair, B0 demo only')
     cli.add_argument('--trace-visual-support', action='store_true',
                      help='record native per-eye feature and initialized-landmark observations')
     cli.add_argument('--wall-pace', type=float, default=1., help='diagnostic simulated seconds per wall second')
@@ -344,6 +347,8 @@ def main():
         cli.error('demo-estimator-budget requires native 720p SVIn2 without internal resize')
     if args.demo_optimizer_iterations is not None and not args.demo_estimator_budget:
         cli.error('demo optimizer iterations require --demo-estimator-budget')
+    if args.demo_pair_neutral and not (args.demo_estimator_budget and args.dispatch_on_pair):
+        cli.error('demo neutral pair join requires the explicit estimator budget and exact-pair dispatch')
     if (args.estimator_image_height is not None
             and (args.feedback_source != 'svin2' or args.camera_height != 480)):
         cli.error('internal estimator resize is the separate 480p raw stereo experiment')
@@ -460,6 +465,7 @@ def main():
                          estimator_width_height=STEREO_RASTERS[args.estimator_image_height or args.camera_height],
                          demo_estimator_budget=args.demo_estimator_budget,
                          demo_optimizer_iterations=args.demo_optimizer_iterations,
+                         demo_pair_neutral=args.demo_pair_neutral,
                          trace_visual_support=args.trace_visual_support,
                          render_core_probe=bool(args.render_core_probe),
                          render_runtime_marker=render_runtime_marker,
@@ -477,7 +483,7 @@ def main():
         os.environ['STAGE4_SIM_WALL_PACE'] = f'{args.wall_pace:.3f}'
     with placement(run_comparison, args.native_cpus, args.aux_cpus, paced_sim, render_env,
                    args.dispatch_on_pair, args.svin2_native_timing_build is not None,
-                   args.proportional_brake,args.limit_brake_integral,args.trace_visual_support):
+                   args.proportional_brake,args.limit_brake_integral,args.trace_visual_support,args.demo_pair_neutral):
         capture_exit = run_comparison.main(
             [args.case, source, str(args.sequence), '--domain', str(args.domain), *profile],
             output_dir=out,

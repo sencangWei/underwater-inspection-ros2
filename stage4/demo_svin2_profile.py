@@ -8,6 +8,17 @@ from pathlib import Path
 LIMITS = {'numKeyframes': (5, 3), 'maxIterations': (10, 4), 'maxNoKeypoints': (400, 160)}
 
 
+def pending_pose_notice(status, now, epoch, last_pose, has_pose, max_age):
+    """Only a new, valid router notice awaiting its separate odom callback qualifies."""
+    stamp = status.get('source_ns')
+    return (type(stamp) is int and stamp > 0 and type(last_pose) is int and stamp > last_pose
+            and 0 <= now-stamp <= max_age and not has_pose
+            and isinstance(epoch, str) and bool(epoch) and status.get('clock_map_id') == epoch
+            and status.get('feedback_source') == 'svin2' and status.get('truth_comparison') is False
+            and status.get('horizontal_valid') is True and status.get('time_status') == 'valid'
+            and status.get('reason') == 'selected_source_admitted')
+
+
 def apply_svin2_demo_budget(config: Path, *, iteration_limit: int = 4):
     if iteration_limit not in (2, 4):
         raise ValueError('expected the B0 demo budget of 2 or 4 optimization iterations')
