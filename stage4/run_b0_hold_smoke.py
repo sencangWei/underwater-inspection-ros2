@@ -293,6 +293,7 @@ def main():
     except (OSError, ValueError, KeyError, TypeError) as error:
         cli.error(str(error))
     paced_sim = None
+    render_runtime_marker = None
     if args.paced_simulator_build is not None:
         try:
             proof = json.loads(args.paced_simulator_build.read_text())
@@ -322,6 +323,10 @@ def main():
         if args.render_core_probe is not None:
             proof = json.loads(args.render_core_probe.read_text())
             core = Path(proof['library']).resolve()
+            render_runtime_marker = proof.get('runtime_marker')
+            if render_runtime_marker is not None and (
+                    not isinstance(render_runtime_marker, str) or not render_runtime_marker.strip()):
+                raise ValueError('invalid configured render-core runtime marker')
             frozen_core = run_comparison.CLOCK/'core-install/lib/libStonefish.so'
             if (sha256(core.read_bytes()).hexdigest() != proof['library_sha256']
                     or sha256(frozen_core.read_bytes()).hexdigest() != proof['baseline_sha256']):
@@ -368,6 +373,7 @@ def main():
                          estimator_width_height=STEREO_RASTERS[args.estimator_image_height or args.camera_height],
                          trace_visual_support=args.trace_visual_support,
                          render_core_probe=bool(args.render_core_probe),
+                         render_runtime_marker=render_runtime_marker,
                          stereo_gpu_trace=bool(args.render_core_probe and not args.omit_stereo_gpu_trace),
                          wall_pace=args.wall_pace, wall_timeout_s=args.wall_timeout_s)
     if args.physics_only:
@@ -402,6 +408,8 @@ def main():
             raise ValueError('requested native visual-support trace missing')
         if args.thrust_clock_build and THRUST_MARKER not in log:
             raise ValueError('requested native thruster source clock marker missing')
+        if render_runtime_marker and render_runtime_marker not in log:
+            raise ValueError('requested render-core runtime marker missing')
         if args.stereo_poll_build and args.stereo_poll_hz and f'STAGE4_STEREO_POLL_HZ={args.stereo_poll_hz}' not in log:
             raise ValueError('requested stereo poll rate proof missing')
         if args.render_tick_hz is not None and f'STAGE4_RENDER_TICK_HZ={args.render_tick_hz}' not in log:

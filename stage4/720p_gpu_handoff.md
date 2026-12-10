@@ -45,7 +45,11 @@ python3 stage4/audit_hold_visual_support.py "$run" --window whole --out "$run/vi
 
 新 GPU 的第一次着色器和场景初始化可能超过默认 65 秒外部进程看门狗。AutoDL #91 在场景加载时被该看门狗收尾，未进入 `/clock`。复跑用 `--wall-timeout-s 180` 给启动过程留时间，不更改 250 ms 准入、控制周期、10 秒保持或仿真墙钟速度。
 
+若 SDL `offscreen` 上装饰性加载线程争用 EGL 表面，使用 `stage4/build_hold_offscreen_loading.py --out .local/NEW_OFFSCREEN_BUILD` 生成隔离库。运行器可加 `--render-core-probe .local/NEW_OFFSCREEN_BUILD/build_provenance.json --omit-stereo-gpu-trace`。实际生效必须在日志中出现 `STAGE4_OFFSCREEN_LOADING_THREAD=disabled`。这只改无桌面启动过程，并跳过未构建的摇杆模块初始化。场景渲染、相机、声呐和物理仍在原入口运行。
+
 若进入任务，用 `audit_hold_latency.py --window task` 和 `audit_hold_visual_support.py --window task` 分别保存延迟与控制器所用位姿的特征统计。未进入任务改看 `--window prefix`；不要把启动阶段的特征数当作定点期间的证据。只有闭环完成才用 `audit_hold_smoke_truth.py` 计算真实误差。主要比对原生分辨率、配对率与断帧间隔、端到端反馈年龄与超时次数、以及刹车／回拉／保持是否完成。视觉审计报告的是每目关联到已初始化地标的观测数，不是几何内点数或达标门槛。B0 跑通后再到浑浊度和流场工况验证，不能用 B0 特征数承诺浑水可用。
+
+无桌面运行仍会录制 ROV 相机画面。结束后有 FFmpeg 的机器可用 `python3 stage4/export_hold_camera_clip.py "$run" --seconds 10 --out "$run/left_sensor.mp4"` 导出左目视频。它是原始录包的传感器视角，不是第三人称或按原间隔回放。性能判断仍看原始源戳审计。
 
 ## Intel 核显参照 · 2026-12-10
 
