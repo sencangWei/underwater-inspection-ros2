@@ -18,6 +18,7 @@ IMU = '/bluerov2/imu'
 PRESSURE = '/bluerov2/pressure'
 SONAR = '/bluerov2/msis/last_beam'
 MAPPING = '/stage3/map/octomap_full'
+GRID = '/stage3/map/octomap_grid'
 PLAN = '/plan'
 FEEDBACK = '/stage2/feedback/status'
 CURRENT = '/stage1_sim/current_velocity_applied'
@@ -189,14 +190,50 @@ def query_status(row):
     if (row.get('kind') != 'live_map_query' or not isinstance(row.get('three_d'), dict)
             or row.get('published_commands') is not False):
         return None
-    result = row['three_d'].get('result')
-    if result not in ('PATH','STOP'):
+    raw = row['three_d'].get('result')
+    if raw not in ('planned','PATH','STOP'):
         return None
     points = row.get('path_local_ned_m')
+    if raw == 'planned' and not (row['three_d'].get('all_segments_certified') is True
+                                 and isinstance(points,list) and len(points) >= 2):
+        return None
+    result = 'PATH' if raw == 'planned' else raw
     fixed = row.get('fixed_depth', {})
+    certified_plot = (result == 'PATH' and row['three_d'].get('all_segments_certified') is True
+                      and isinstance(points,list) and 2 <= len(points) <= 256
+                      and all(isinstance(p,list) and len(p)==3 and all(finite(v) is not None for v in p)
+                              for p in points))
     return dict(result=result, waypoint_count=len(points) if isinstance(points,list) else None,
                 fixed_depth_result=fixed.get('result') if isinstance(fixed,dict) else None,
+                certified_path_north_depth_m=[[p[0],p[2]] for p in points] if certified_plot else None,
                 execution='read_only_query_never_commands')
+
+
+def grid_projection(data, width, height, resolution, frame_id, limit=96):
+    """Bound display size without promoting unknown/partial blocks to free."""
+    res = finite(resolution)
+    if not (width > 0 and height > 0 and limit > 0 and res is not None and res > 0
+            and width*height <= 1024*1024 and len(data) == width*height):
+        return dict(valid=False,reason='invalid_or_oversized_grid')
+    stride = (max(width,height)+limit-1)//limit
+    cells = []
+    for top in range(0,height,stride):
+        for left in range(0,width,stride):
+            right = min(left+stride,width)
+            bottom = min(top+stride,height)
+            color = 0
+            for y in range(top,bottom):
+                start = y*width
+                row = data[start+left:start+right]
+                if any(50 <= v <= 100 for v in row):
+                    color = 100
+                    break
+                if any(v != 0 for v in row):
+                    color = -1
+            cells.append(color)
+    return dict(valid=True,frame_id=frame_id,raw_width=width,raw_height=height,resolution_m=res,
+                width=(width+stride-1)//stride,height=(height+stride-1)//stride,stride=stride,cells=cells,
+                scope='native OctoMap 2D top-view projection, display only; not the 3D planning map')
 
 
 def atomic_write(path, payload):
@@ -227,7 +264,8 @@ def terminal_line(data):
     fields = ('left_camera','right_camera','imu','bar30','ping360')
     return ('传感器 ' + ' | '.join(f'{label} {brief(streams[k],field)}' for label,k,field in zip(
         ('左目','右目','IMU','深度(m)','声呐'),fields,('height','height',None,'depth_m',None)))
-        + f' | 地图 {brief(streams["octomap"],"bytes")} | Nav2 {brief(streams["nav2_path"],"observation")}'
+        + f' | 地图 {brief(streams["octomap"],"bytes")} | 俯视投影 {brief(streams.get("occupancy_grid",{"state":"no_messages"}))}'
+        + f' | Nav2 {brief(streams["nav2_path"],"observation")}'
         + f' | 三维查询 {brief(data["three_d_query"],"result")} | 在线规划跟踪未核验'
         + f' | 已知地图真值跟踪 {brief(data.get("known_pipe_tracking",{"state":"no_messages"}),"event")}'
         + f' | 海流NED {brief(streams.get("current",{"state":"no_messages"}),"applied_ned_m_s")}'
@@ -238,7 +276,7 @@ def terminal_line(data):
 def run(args):
     import rclpy
     from geometry_msgs.msg import Vector3
-    from nav_msgs.msg import Path as NavPath
+    from nav_msgs.msg import OccupancyGrid, Path as NavPath
     from rclpy.node import Node
     from rclpy.qos import QoSProfile, ReliabilityPolicy
     from rosgraph_msgs.msg import Clock
@@ -249,7 +287,7 @@ def run(args):
     node = Node('stage4_live_demo_monitor')
     qos = QoSProfile(depth=1,reliability=ReliabilityPolicy.BEST_EFFORT)
     names = dict(left_camera=CAMERA_LEFT,right_camera=CAMERA_RIGHT,imu=IMU,bar30=PRESSURE,
-                 ping360=SONAR,feedback=FEEDBACK,current=CURRENT,octomap=MAPPING,nav2_path=PLAN)
+                 ping360=SONAR,feedback=FEEDBACK,current=CURRENT,octomap=MAPPING,occupancy_grid=GRID,nav2_path=PLAN)
     streams = {key:Stream() for key in names}
     pilot, query = JsonTail(args.pilot_log), JsonTail(args.query_log)
     hold, result, pipe = HoldStatus(), Stream(), KnownPipeStatus()
@@ -310,6 +348,8 @@ def run(args):
     bind('ping360',LaserScan,lambda m:dict(angle_rad=finite(m.angle_min),bin_count=len(m.intensities) or len(m.ranges),
                                          max_range_m=finite(m.range_max),scope='single beam, not full sweep'))
     bind('current',Vector3,lambda m:dict(applied_ned_m_s=vec3(m),scope='unstamped update; static field may be silent'))
+    bind('occupancy_grid',OccupancyGrid,lambda m:grid_projection(
+        m.data,m.info.width,m.info.height,m.info.resolution,m.header.frame_id))
     bind('nav2_path',NavPath,lambda m:dict(poses=len(m.poses),
         observation='path_published' if m.poses else 'empty_path_not_proof_of_stop',execution='not_verified'))
     node.create_subscription(String,FEEDBACK,on_feedback,qos)

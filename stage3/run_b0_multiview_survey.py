@@ -29,6 +29,11 @@ OFFSCREEN_MARKER = 'STAGE4_OFFSCREEN_LOADING_THREAD=disabled'
 DEMO_PACE = .60
 
 
+def has_runtime_marker(log, marker):
+    # The merged log can append a process's marker to an unfinished stderr line.
+    return re.search(re.escape(marker) + r'[ \t\r]*$', log, re.M) is not None
+
+
 def demo_cpu_mask(value):
     if str(STAGE4) not in sys.path:
         sys.path.append(str(STAGE4))
@@ -219,7 +224,7 @@ def main():
     if args.pipe_offscreen_core_build:
         edits.append((
             '            if args.covariance_target_qr and ',
-            f'            if {OFFSCREEN_MARKER!r} not in (out/\'run.log\').read_text().splitlines():\n'
+            f'            if not STAGE3_HAS_RUNTIME_MARKER((out/\'run.log\').read_text(), {OFFSCREEN_MARKER!r}):\n'
             "                summary['completed']=False\n"
             "                raise RuntimeError('requested offscreen-loading marker missing')\n"
             '            if args.covariance_target_qr and ',
@@ -227,7 +232,7 @@ def main():
     if args.pipe_demo_paced_build:
         edits.append((
             '            if args.covariance_target_qr and ',
-            f"            if 'STAGE4_SIM_WALL_PACE={DEMO_PACE:.3f}' not in (out/'run.log').read_text():\n"
+            f"            if not STAGE3_HAS_RUNTIME_MARKER((out/'run.log').read_text(), 'STAGE4_SIM_WALL_PACE={DEMO_PACE:.3f}'):\n"
             "                summary['completed']=False\n"
             "                raise RuntimeError('requested 0.60x wall pace marker missing')\n"
             "            if args.covariance_target_qr and ",
@@ -238,6 +243,7 @@ def main():
         src = src.replace(old, new)
     runner = ModuleType('_stage3_b0_multiview')
     runner.__file__ = str(SOURCE)
+    runner.STAGE3_HAS_RUNTIME_MARKER = has_runtime_marker
     runner.__dict__.update(STAGE3_OUTPUT=out, STAGE3_WALL_TIMEOUT=timeout_s)
     exec(compile(src, str(SOURCE), 'exec'), runner.__dict__)
     offscreen_core = None

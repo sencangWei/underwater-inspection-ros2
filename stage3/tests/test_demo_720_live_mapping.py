@@ -9,7 +9,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from run_b0_multiview_survey import (OFFSCREEN_MARKER, PHASE2, apply_demo_stereo,
-                                     demo_command, main, verified_offscreen_core)
+                                     demo_command, has_runtime_marker, main, verified_offscreen_core)
 
 
 def test_stereo_snapshot_keeps_native_raster(tmp_path):
@@ -63,6 +63,14 @@ def test_offscreen_core_requires_matching_marker_and_hashes(tmp_path):
     manifest.write_text(json.dumps({**proof, 'runtime_marker':'incorrect'}))
     with pytest.raises(ValueError, match='runtime marker'):
         verified_offscreen_core(manifest, frozen)
+
+
+def test_marker_survives_shared_console_line():
+    assert has_runtime_marker(
+        f'stdin is not a terminal device. Keyboard handling disabled.{OFFSCREEN_MARKER}\n',
+        OFFSCREEN_MARKER)
+    assert not has_runtime_marker(f'{OFFSCREEN_MARKER}-not-confirmed\n', OFFSCREEN_MARKER)
+    assert not has_runtime_marker('stdin is not a terminal device.\n', OFFSCREEN_MARKER)
 
 
 @pytest.mark.parametrize('extra', [

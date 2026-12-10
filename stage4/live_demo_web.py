@@ -22,9 +22,19 @@ h1{font-size:28px;margin-bottom:4px}h2{font-size:18px;margin-top:0}p{color:#bcd6
 section{padding:16px;background:#193443;border:1px solid #315464;border-radius:12px}#camera{grid-column:1/-1}img{display:block;max-width:100%;width:640px;border-radius:6px}
 dl{display:grid;grid-template-columns:116px 1fr;gap:7px;margin-bottom:0}dt{color:#a8c5d3}dd{margin:0;overflow-wrap:anywhere}small{color:#aac9d5}
 svg{width:100%;max-width:520px;height:auto;margin-top:10px}svg text{fill:#aac9d5;font-size:12px}
+canvas{width:100%;max-width:360px;image-rendering:pixelated;aspect-ratio:auto;margin-top:8px;border:1px solid #496574}
 </style><h1>水下机器人 · 实时演示</h1><p id="clock">等待监视器数据</p><main>
 <section><h2>传感器</h2><dl id="sensor"></dl></section>
 <section><h2>地图与规划</h2><dl id="mapping"></dl></section>
+<section><h2>在线占据图 · 二维俯视投影</h2><p id="grid_state">待地图数据</p>
+<canvas id="grid" hidden role="img" aria-label="当前 OctoMap 二维占据格投影"></canvas>
+<small>灰色未知，浅色空闲，橙色占据。俯视投影仅用于展示，不是三维规划地图。</small></section>
+<section id="query_chart" hidden><h2>在线三维查询 · 北向—深度</h2><p id="query_state"></p>
+<svg viewBox="0 0 360 142" role="img" aria-label="只读三维查询得到的已认证路线">
+<rect x="42" y="6" width="308" height="106" fill="#142c39" stroke="#496574"/>
+<polyline id="query_path" fill="none" stroke="#f3cc63" stroke-width="2"/>
+<text x="42" y="131">北向(m) →</text><text x="2" y="16">深度</text><text x="9" y="33">↓</text></svg>
+<small>只显示当前地图查询中通过净空认证的路线，不向机器人发控制命令。</small></section>
 <section><h2>锁点与抗流</h2><dl id="hold"></dl></section>
 <section><h2>已知地图绕管 · 真值控制对照</h2><dl id="pipe"></dl>
 <svg id="pipe_chart" viewBox="0 0 360 142" role="img" aria-label="北向和深度的计划与实际轨迹" hidden>
@@ -48,6 +58,32 @@ const display = (id, rows) => {
   const n=document.getElementById(id);n.replaceChildren();
   for (const [k,v] of rows) { const a=document.createElement('dt'), b=document.createElement('dd');a.textContent=k;b.textContent=v;n.append(a,b); }
 };
+function showGrid(stream) {
+  const v=stream?.values||{}, canvas=document.getElementById('grid');
+  const valid=v.valid===true&&Number.isInteger(v.width)&&Number.isInteger(v.height)&&v.width>0&&v.height>0&&
+    v.width<=96&&v.height<=96&&Array.isArray(v.cells)&&v.cells.length===v.width*v.height;
+  canvas.toggleAttribute('hidden',!valid);
+  text('grid_state',valid ? `${hz(stream)} · ${v.raw_width}×${v.raw_height} 格 · ${num(v.resolution_m)} m/格` : hz(stream));
+  if(!valid) return;
+  canvas.width=v.width;canvas.height=v.height;
+  const ctx=canvas.getContext('2d'), pixels=ctx.createImageData(v.width,v.height);
+  const unknown=[92,104,116,255],free=[197,228,231,255],occupied=[248,141,61,255];
+  for(let y=0;y<v.height;y++) for(let x=0;x<v.width;x++) {
+    const value=v.cells[y*v.width+x];
+    pixels.data.set(value===100?occupied:value===0?free:unknown,4*((v.height-1-y)*v.width+x));
+  }
+  ctx.putImageData(pixels,0,0);
+}
+function showQuery(query) {
+  const v=query?.values||{}, list=v.certified_path_north_depth_m;
+  const valid=Array.isArray(list)&&list.length>=2&&list.every(p=>Array.isArray(p)&&p.length===2&&p.every(Number.isFinite));
+  document.getElementById('query_chart').toggleAttribute('hidden',!valid);
+  if(!valid) return;
+  const ns=list.map(p=>p[0]), ds=list.map(p=>p[1]);
+  const n0=Math.min(...ns), d0=Math.min(...ds), nw=Math.max(.1,Math.max(...ns)-n0), dw=Math.max(.1,Math.max(...ds)-d0);
+  document.getElementById('query_path').setAttribute('points',list.map(p=>`${46+(p[0]-n0)*300/nw},${10+(p[1]-d0)*98/dw}`).join(' '));
+  text('query_state',`${hz(query)} · ${list.length} 个已认证航点 · 深度 ${num(d0)}–${num(Math.max(...ds))} m`);
+}
 function showPipe(info) {
   const p=info?.values||{}, pair=a=>Array.isArray(a)&&a.length===2&&a.every(Number.isFinite);
   const point=a=>Array.isArray(a)&&a.length===3 ? `N ${num(a[0])} / 深 ${num(a[2])} m` : '—';
@@ -75,6 +111,8 @@ function show(x) {
   display('mapping', [['三维占据图',sensorRow(s.octomap,mv.bytes==null?'':`${mv.bytes} 字节`)],
     ['Nav2 路径',sensorRow(s.nav2_path,pv.poses==null?'':`${pv.poses} 个姿态`)],
     ['三维查询',sensorRow(q,qv.result ? `${qv.result}（只读，不驱动）`:'')],['在线规划跟踪','此面板不作核验']]);
+  showGrid(s.occupancy_grid);
+  showQuery(q);
   showPipe(x.known_pipe_tracking);
   const modes={manual:'手柄',brake:'刹车',return:'回拉',hold:'保持'};
   display('hold', [['控制状态',sensorRow(h,v.event==='run_failed' ? '已退出 '+v.reason : modes[v.mode]||v.mode)],

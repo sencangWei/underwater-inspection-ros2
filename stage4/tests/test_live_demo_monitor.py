@@ -5,7 +5,7 @@ import sys
 import pytest
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from live_demo_monitor import NS, HoldStatus, JsonTail, KnownPipeStatus, Stream, atomic_write, query_status, source_value, terminal_line
+from live_demo_monitor import NS, HoldStatus, JsonTail, KnownPipeStatus, Stream, atomic_write, grid_projection, query_status, source_value, terminal_line
 
 
 def test_waiting_stale_future_and_unique_receipt_spacing():
@@ -73,6 +73,35 @@ def test_known_live_query_is_never_labelled_as_tracking(decision):
     assert data['execution'] == 'read_only_query_never_commands'
     assert query_status({**event,'published_commands':True}) is None
     assert query_status({}) is None
+
+
+def test_certified_native_planned_result_is_displayed_without_following():
+    event = dict(kind='live_map_query', published_commands=False,
+                 three_d={'result':'planned', 'all_segments_certified':True},
+                 fixed_depth={'result':'STOP'}, path_local_ned_m=[[0.,0.,2.5], [1.,0.,3.5]])
+    observed = query_status(event)
+    assert observed['result'] == 'PATH' and observed['waypoint_count'] == 2
+    assert observed['execution'] == 'read_only_query_never_commands'
+    assert observed['certified_path_north_depth_m'] == [[0.,2.5],[1.,3.5]]
+    assert query_status(dict(event, three_d={'result':'planned'})) is None
+    assert query_status(dict(event, path_local_ned_m=[[0.,0.,2.5],[float('nan'),0.,3.5]]))[
+        'certified_path_north_depth_m'] is None
+
+
+def test_grid_downsampling_preserves_block_occupancy_and_unknown():
+    cells = [0,-1,0,100, 0,0,-1,0,
+             0,0,0,12, 0,0,0,0]
+    p = grid_projection(cells,4,4,.1,'map',limit=2)
+    assert (p['width'],p['height'],p['stride']) == (2,2,2)
+    assert p['cells'] == [-1,100,0,-1]
+    assert 'not the 3D planning map' in p['scope']
+
+
+def test_grid_rectangular_edge_and_malformed_input():
+    assert grid_projection([0,-1,100,0,0,0],3,2,.1,'map',limit=2)['cells'] == [-1,100]
+    assert grid_projection([],3,2,.1,'map')['valid'] is False
+    assert grid_projection([0],1,1,float('nan'),'map')['valid'] is False
+    assert grid_projection([0],1,1,.1,'map')['cells'] == [0]
 
 
 def test_tail_retries_partial_line_and_handles_file_replacement(tmp_path):
