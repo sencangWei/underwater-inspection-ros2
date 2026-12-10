@@ -74,3 +74,7 @@ python3 stage4/audit_hold_visual_support.py "$run" --window whole --out "$run/vi
 云端退出时的 SIGSEGV 崩溃由 GDB 定位在 EGL 被释放后的 `OpenGLConsole` 析构。隔离构建 `build_hold_offscreen_loading.py --orderly-teardown` 在 offscreen EGL 仍有效时释放场景、GUI、渲染管线与 GL 控制台，保留普通日志控制台。默认构建和非 offscreen 后端不改。不将过去录包收尾异常改写为通过。
 
 [4090D 原速与逐次故障证据](../evidence/phase4/4090d_original_rate_20261210/README.md) · [实际起点查询](../stage3/live_bay_actual_start.md)
+
+### 后续原速定位试验
+
+#109～#112 原生 720p 实测原速，均未完成估计锁点。#109 匹配入队中位 0.19 ms，瓶颈已不是旧版启动积压，而在单帧检测、关联及后端尾部耗时。Map 地标质量快路不改变 Hessian，仅减少不需要的导数，A/B 中位 96.15→92.02 ms，但没有跨过控制时效线。显式 `--physics-workers 4` 是已有 Stonefish solver 的独立超订阅诊断，不是新的默认。勿用本实验宣称 1× 通过。 [逐次证据](../evidence/phase4/4090d_latency_t2_720p_20261210/README.md)

@@ -390,3 +390,9 @@ OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 stage3/run_t2_acoustic_submap_r
 ```
 
 #19 恢复局部 19→20，但它与 20→21 共用原始波束，不能并列发布为独立因子。#18 独立录包没有新增通过。保留原前端，不启用在线子图回退。
+
+## 4090D 原生 720p T2 声学复验
+
+`run_t2_sector_capture.py --native-720p` 可在已验证的 offscreen 核心录制双目与内参、声呐逐束、IMU、Bar30 和源时钟。新采只用已核对 T2 水型及流场的隔离场景和程序运动夹具。它不修改 `stage1/config/T2.yaml`，不验证自由艇抗流。用 `score_t2_sector_capture.py --causal-warm-start --oscillation-retry --task-only-support` 重评实际回波，再用 `replay_t2_fixture_inertial.py --evaluate-truth --white-gyro-fixture` 在该验证过的零偏置夹具数据上独立比较 IMU 和声呐＋IMU。原始包放云机数据盘，不占根分区。
+
+云端两次各录 383 对原生双目，时钟实测 1×。扩大末段扇区仍未获得末段可用约束，不采纳。最长有效声呐更新空档仍需靠连续的多结构观测缩短，不使用放宽配准门填补。 [新采与逐束证据](../evidence/phase4/4090d_latency_t2_720p_20261210/README.md)
