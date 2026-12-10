@@ -1,4 +1,4 @@
-"""Simulation-only standardized Joy stimulus and B0 truth hold control probe."""
+"""Simulation-only standardized Joy stimulus and B0 station-hold probe."""
 
 from collections import OrderedDict
 from math import atan2, cos, sin
@@ -14,7 +14,7 @@ from stonefish_control.controllers.position_controller import PositionController
 from visualization_msgs.msg import Marker
 
 from hold_smoke_topics import CONTACTS, CONTACT_PREFIX, JOY_TOPIC
-from station_hold import JoystickSample, PoseSample, StationHold, VelocitySample
+from station_hold import HoldCommand, JoystickSample, PoseSample, StationHold, VelocitySample, fresh
 
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -26,6 +26,10 @@ RELEASE_S=4.5
 NOMINAL_PUSH_SPEED_MPS=.30
 HOLD_NS=10_000_000_000
 RUN_LIMIT_NS=24_000_000_000
+RELEASE_SETTLE_LIMIT_NS=4_000_000_000
+RELEASE_SETTLE_NS=600_000_000
+# B0 native SVIn2 has nominal 100 ms keyframes with 90–110 ms observed spacing.
+MAX_RELEASE_BRACKET_NS = {'truth': 60_000_000, 'svin2': 120_000_000}
 
 
 def world_xy(yaw, xy):
@@ -41,8 +45,11 @@ def wrap(v):
 class HoldSmoke(base.Pilot):
     def __init__(self,*args,**kwargs):
         super().__init__(*args,**kwargs)
-        if self.args.feedback_source!='truth':
-            raise ValueError('hold smoke accepts only the explicit B0 truth comparison')
+        pace = float(os.environ.get('STAGE4_SIM_WALL_PACE', '1'))
+        if pace < 1.:
+            self.timer.timer_period_ns = round(20_000_000 / pace)
+        if self.args.feedback_source not in MAX_RELEASE_BRACKET_NS:
+            raise ValueError('hold smoke requires a single explicit B0 feedback source')
         gains=base.params(self.args.config/'hybrid_controller.yaml')
         dyn=base.params(self.args.config/'dynamics_params.yaml')
         vel=gains['velocity_mode']
@@ -59,7 +66,11 @@ class HoldSmoke(base.Pilot):
         self.joy=None
         self.last_generated_tick=0
         self.last_mode=None
+        self.smoke_started=None
+        self.settled_since=None
+        self.settle_epoch=None
         self.hold_since=None
+        self.pending_release=None
         self.contact=None
         for name in CONTACTS:
             self.create_subscription(Marker, CONTACT_PREFIX+name, self.on_contact, 10)
@@ -86,29 +97,58 @@ class HoldSmoke(base.Pilot):
         msg.axes=[1. if PUSH_FROM_S<=elapsed<RELEASE_S else 0.,0.,0.,0.]
         self.joy_pub.publish(msg)
 
-    def fail(self, reason):
+    def report(self, name, **fields):
+        if name == 'task_started' and self.args.feedback_source == 'svin2' and self.smoke_started is None:
+            name = 'support_released'
+        super().report(name, **fields)
+
+    def send(self, fx=0., fy=0., fz=0., yaw=0.):
+        if self.started is not None and self.smoke_started is None and self.args.feedback_source == 'svin2':
+            # Never start movement during the estimator's physical release transient.
+            fx, fy, yaw = 0., 0., 0.
+        super().send(fx, fy, fz, yaw)
+
+    def fail(self, reason, **fields):
         self.send()
-        self.report('run_failed',reason=reason)
+        self.report('run_failed',reason=reason,**fields)
         self.exit_code=2
+
+    def selected_status(self, status):
+        return (status.get('feedback_source') == self.args.feedback_source
+                and status.get('truth_comparison') is (self.args.feedback_source == 'truth')
+                and status.get('horizontal_valid') is True
+                and status.get('time_status') == 'valid')
+
+    def admitted(self):
+        sample = super().admitted()
+        if sample is None:
+            return None
+        newest = self.health[next(reversed(self.health))]
+        chosen = self.health[sample[2]]
+        if (0<=self.tick-sample[2]<=self.hold.config.pose_max_age_ns
+                and self.selected_status(newest) and self.selected_status(chosen)
+                and chosen['clock_map_id'] == newest['clock_map_id']):
+            return sample
+        return None
 
     def alignment(self, t, epoch):
         # Only use matched valid feedback in the same epoch. Depth is the
         # last causal pressure sample, with its actual age preserved in the log.
         ticks=[ts for ts in self.health.keys() & self.odom.keys()
                if self.health[ts].get('clock_map_id')==epoch
-               and self.health[ts].get('horizontal_valid') is True
-               and self.health[ts].get('time_status')=='valid']
+               and self.selected_status(self.health[ts])]
         lo=max((s for s in ticks if s<=t),default=None)
         hi=min((s for s in ticks if s>=t),default=None)
         z=max((s for s in self.pressures if s<=t),default=None)
-        if lo is None or hi is None or z is None or hi-lo>60_000_000 or t-z>150_000_000:
-            return None,None
+        if (lo is None or hi is None or z is None
+                or hi-lo>MAX_RELEASE_BRACKET_NS[self.args.feedback_source] or t-z>150_000_000):
+            return None,None,None
         a,b=[self.odom[s].pose.pose for s in (lo,hi)]
         off=0. if hi==lo else (t-lo)/(hi-lo)
         xy=tuple(getattr(a.position,k)+off*(getattr(b.position,k)-getattr(a.position,k)) for k in ('x','y'))
         yaw=lambda q:Rotation.from_quat([q.x,q.y,q.z,q.w]).as_euler('xyz')[2]
         ya,yb=yaw(a.orientation),yaw(b.orientation)
-        return PoseSample(t,epoch,xy,self.pressures[z],wrap(ya+off*wrap(yb-ya))), t-z
+        return PoseSample(t,epoch,xy,self.pressures[z],wrap(ya+off*wrap(yb-ya))), t-z, (lo,hi)
 
     def step(self):
         if self.exit_code is not None:
@@ -123,39 +163,104 @@ class HoldSmoke(base.Pilot):
             return
         dt=min(.04,(self.tick-self.prev)/base.NS)
         self.prev=self.tick
-        elapsed=(self.tick-self.started)/base.NS
-        if self.tick-self.started>RUN_LIMIT_NS:
-            return self.fail('did_not_hold_for_10s_before_smoke_deadline')
-        self.emit_joy(elapsed)
         sample=self.admitted()
         depth=self.pressure
-        if not (sample and depth and 0<=self.tick-depth[0]<=150_000_000):
-            return self.fail('unavailable_truth_feedback_or_bar30')
+        depth_ok=bool(depth and 0<=self.tick-depth[0]<=150_000_000)
+        if self.smoke_started is None:
+            if self.args.feedback_source == 'truth':
+                self.smoke_started=self.started
+            else:
+                if self.contact:
+                    return self.fail('b0_contact_during_support_release',contact=self.contact)
+                if self.tick-self.started>RELEASE_SETTLE_LIMIT_NS:
+                    return self.fail('svin2_did_not_settle_after_support_release')
+                if sample is None or not depth_ok:
+                    self.settled_since=None
+                    self.settle_epoch=None
+                    return self.send(fz=self.z_ff if depth_ok else 0.)
+                pose,_,stamp=sample
+                epoch=self.health[stamp]['clock_map_id']
+                if not self.in_open_b0(pose[:2],depth[1]):
+                    return self.fail('b0_fixture_corridor_during_support_release')
+                if self.settled_since is None or self.settle_epoch != epoch:
+                    self.settled_since=self.tick
+                    self.settle_epoch=epoch
+                if self.tick-self.settled_since<RELEASE_SETTLE_NS:
+                    return self.send(fz=self.z_ff)
+                self.anchor=np.array([pose[0],pose[1],depth[1],pose[5]])
+                self.smoke_started=self.tick
+                self.loss=False
+                self.loss_count=0
+                self.z_integral=0.
+                self.report('task_started',anchor=self.anchor.tolist(),post_release_settle_ns=self.tick-self.started)
+        elapsed=(self.tick-self.smoke_started)/base.NS
+        if self.tick-self.smoke_started>RUN_LIMIT_NS:
+            return self.fail('did_not_hold_for_10s_before_smoke_deadline')
+        if sample is None or not depth_ok:
+            status=self.health[next(reversed(self.health))] if self.health else {}
+            return self.fail('unavailable_selected_feedback_or_bar30',
+                             latest_router_reason=status.get('reason'),
+                             latest_router_source_ns=status.get('source_ns'),
+                             pressure_stamp_ns=depth[0] if depth else None)
+        self.emit_joy(elapsed)
         pose,vel,stamp=sample
         status=self.health[stamp]
-        if not (0<=self.tick-stamp<=250_000_000 and status['time_status']=='valid'
-                and status['truth_comparison'] is True):
-            return self.fail('unadmitted_truth_source_stamp')
         epoch=status['clock_map_id']
         p=PoseSample(stamp,epoch,tuple(pose[:2]),depth[1],pose[5])
         v=VelocitySample(stamp,epoch,world_xy(pose[5],vel[:2]))
 
         if self.contact or not self.in_open_b0(p.ne_m,p.depth_m):
             return self.fail('b0_contact_or_fixture_corridor')
-        # Don't skip a centre-edge on DDS jitter. A short queue lets the
-        # exact trigger time be bracketed by arriving admitted poses.
-        upcoming=min((s for s in self.joys if s<=stamp and
-                      (self.joy is None or s>self.joy.stamp_ns)),default=None)
-        if upcoming is not None:
-            self.joy=self.joys[upcoming]
-        if self.joy is None:
-            return self.send(fz=self.z_ff)
-        edge,pressure_age=self.alignment(self.joy.stamp_ns,epoch)
+        if self.args.feedback_source == 'svin2':
+            next_joy=next(reversed(self.joys.values()),None)
+            if next_joy is None:
+                return self.send(fz=self.z_ff)
+            cfg=self.hold.config
+            if not fresh(next_joy.stamp_ns,self.tick,cfg.input_max_age_ns):
+                return self.fail('invalid_or_stale_joystick')
+            pressed=lambda j: any(abs(axis)>cfg.joystick_deadzone for axis in j.axes)
+            if pressed(next_joy):
+                self.pending_release=None
+            elif self.joy is not None and pressed(self.joy) and self.pending_release is None:
+                # Keep the first centre edge, even if more centred packets arrive.
+                self.pending_release=next((j for j in self.joys.values()
+                                           if j.stamp_ns>self.joy.stamp_ns and not pressed(j)),None)
+            if self.pending_release is not None:
+                trigger=self.pending_release
+                if not fresh(trigger.stamp_ns,self.tick,cfg.input_max_age_ns):
+                    return self.fail('release_pose_not_aligned_before_input_expiry',
+                                     release_joy_stamp_ns=trigger.stamp_ns,latest_pose_stamp_ns=stamp)
+                edge,pressure_age,bracket=self.alignment(trigger.stamp_ns,epoch)
+                if edge is None:
+                    if self.last_mode!='brake':
+                        self.velocity.reset()
+                        self.z_integral=0.
+                    # Centre already arrived. Brake on the still-admitted velocity
+                    # immediately, but never invent or extrapolate a lock point.
+                    return self.apply(HoldCommand('brake','awaiting_release_pose'),pose,vel,p,v,dt,
+                                      depth,trigger,None,None)
+                self.joy=trigger
+                self.pending_release=None
+            else:
+                self.joy=next_joy
+                edge=pressure_age=bracket=None
+        else:
+            # Preserve the original dense truth comparison behaviour.
+            upcoming=min((s for s in self.joys if s<=stamp and
+                          (self.joy is None or s>self.joy.stamp_ns)),default=None)
+            if upcoming is not None:
+                self.joy=self.joys[upcoming]
+            if self.joy is None:
+                return self.send(fz=self.z_ff)
+            edge,pressure_age,bracket=self.alignment(self.joy.stamp_ns,epoch)
         planned=self.hold.step(self.tick,self.joy,p,v,enabled=True,trigger_pose=edge,
             can_move=lambda d:self.in_open_b0(np.asarray(p.ne_m)+.65*np.array(d),p.depth_m))
         if planned.reason not in {'locked_on_release','braking','returning','holding','rebrake',
                                    'return_direction_restricted','manual','no_fresh_release_edge'}:
             return self.fail(planned.reason)
+        return self.apply(planned,pose,vel,p,v,dt,depth,self.joy,pressure_age,bracket)
+
+    def apply(self, planned, pose, vel, p, v, dt, depth, joy, pressure_age, bracket):
         reset=planned.reset_integrators or (self.last_mode=='brake' and planned.mode=='return')
         if reset:
             self.velocity.reset()
@@ -179,7 +284,9 @@ class HoldSmoke(base.Pilot):
                     lock_stamp_ns=planned.target.stamp_ns if planned.target else None,
                     lock_depth_m=planned.target.depth_m if planned.target else None,
                     lock_yaw_rad=planned.target.yaw_rad if planned.target else None,
-                    reset_integrators=reset, pose_stamp_ns=stamp,joy_stamp_ns=self.joy.stamp_ns,
+                    reset_integrators=reset, pose_stamp_ns=p.stamp_ns,joy_stamp_ns=joy.stamp_ns,
+                    feedback_epoch=p.epoch, depth_stamp_ns=depth[0],
+                    lock_pose_bracket_ns=bracket if planned.reason=='locked_on_release' else None,
                     pressure_age_ns_at_release=pressure_age if planned.reason=='locked_on_release' else None,
                     filtered_speed_mps=planned.filtered_speed_mps,velocity_reference_body_mps=speed,
                     depth_m=depth[1],yaw_rad=pose[5],

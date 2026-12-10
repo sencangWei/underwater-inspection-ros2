@@ -1,4 +1,4 @@
-"""Score an isolated B0 scripted-joystick truth hold smoke, not BR/H acceptance."""
+"""Score an isolated B0 scripted-joystick hold smoke, not BR/H acceptance."""
 
 import argparse
 import json
@@ -29,7 +29,7 @@ def vector(row, field, size):
     return tuple(values)
 
 
-def read_rows(path):
+def read_rows(path, feedback_source):
     with path.open() as stream:
         for n,line in enumerate(stream,1):
             if not line.strip():
@@ -38,8 +38,8 @@ def read_rows(path):
                 row = json.loads(line)
                 if row.get('event') not in EVENTS:
                     continue
-                if row.get('feedback_source') != 'truth':
-                    raise ValueError('only explicit truth feedback may be scored')
+                if row.get('feedback_source') != feedback_source:
+                    raise ValueError(f'only explicit {feedback_source} feedback may be scored')
                 stamp(row)
                 if row['event'] == 'hold_sample':
                     if row.get('mode') not in MODES:
@@ -88,13 +88,19 @@ def hold_window(samples, initial, lock, task_end):
     return elapsed,max_error,math.dist(final,lock),final
 
 
-def score(source_dir):
-    rows=list(read_rows(Path(source_dir)/'pilot.jsonl'))
+def score(source_dir, feedback_source='truth'):
+    if feedback_source not in ('truth','svin2'):
+        raise ValueError('unsupported feedback source')
+    rows=list(read_rows(Path(source_dir)/'pilot.jsonl', feedback_source))
     samples=[r for r in rows if r['event']=='hold_sample']
     if any(stamp(a)>=stamp(b) for a,b in zip(samples,samples[1:])):
         raise ValueError('hold_sample source stamps must be strictly increasing')
     releases=[r for r in samples if r.get('reason')=='locked_on_release']
     release=releases[0] if releases else None
+    early_brake=next((r for r in samples
+                      if release and r['mode']=='brake' and r.get('reason')=='awaiting_release_pose'
+                      and r.get('joy_stamp_ns')==release.get('lock_stamp_ns')
+                      and stamp(r)<stamp(release)),None)
     finish=next((r for r in rows if r['event']=='task_finished'),None)
     run_finish=next((r for r in rows if r['event']=='run_finished'),None)
     failed=any(r['event']=='run_failed' for r in rows)
@@ -124,18 +130,20 @@ def score(source_dir):
                 final_10_s_horizontal_error_below_0p10_m=bool(duration>=HOLD_SECONDS
                     and final_error is not None and final_error<FINAL_ERROR_LIMIT_M))
     return dict(
-        case='B0',feedback_source='truth',
+        case='B0',feedback_source=feedback_source,
+        metric_frame='controller feedback, not independent physical evaluation',
         scope='scripted simulated joystick functional smoke only, not manual BR/H acceptance',
         passed=all(checks.values()),checks=checks,control_samples=len(samples),release_events=len(releases),
         lock_ne_m=lock,lock_source_ns=lock_time,
-        first_brake_source_ns=stamp(release) if release else None,
+        first_brake_source_ns=stamp(early_brake or release) if release else None,
+        lock_latch_source_ns=stamp(release) if release else None,
         first_return_source_ns=stamp(returning) if returning else None,
         first_hold_source_ns=stamp(holding) if holding else None,
         latch_record_offset_s=(stamp(release)-lock_time)/NS if latch_ok else None,
-        actual_horizontal_speed_at_release_mps=math.hypot(*release['velocity_ne_mps']) if release else None,
+        feedback_horizontal_speed_at_latch_mps=math.hypot(*release['velocity_ne_mps']) if release else None,
         release_wrench_command_frd=release['wrench_frd'] if release else None,
         horizontal_speed_at_first_return_mps=math.hypot(*returning['velocity_ne_mps']) if returning else None,
-        brake_to_first_return_s=(stamp(returning)-stamp(release))/NS if returning else None,
+        brake_to_first_return_s=(stamp(returning)-stamp(early_brake or release))/NS if returning else None,
         overshoot_at_first_return_m=math.dist(returning['ne_m'],lock) if returning and lock else None,
         release_to_hold_s=(stamp(holding)-lock_time)/NS if holding and latch_ok else None,
         continuous_hold_s=duration,hold_window_s=HOLD_SECONDS,maximum_allowed_sample_gap_s=MAX_SAMPLE_GAP_NS/NS,
@@ -147,8 +155,9 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('source_dir',type=Path)
     parser.add_argument('--out',type=Path)
+    parser.add_argument('--feedback-source',choices=('truth','svin2'),default='truth')
     args=parser.parse_args()
-    data=score(args.source_dir)
+    data=score(args.source_dir, feedback_source=args.feedback_source)
     summary=json.dumps(data,indent=2,allow_nan=False)+'\n'
     if args.out:
         with args.out.open('x') as stream:

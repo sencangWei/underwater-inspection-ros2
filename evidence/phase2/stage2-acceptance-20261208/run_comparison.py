@@ -112,7 +112,8 @@ def spawn(log,processes,label,argv,extra_env=None):
     return proc
 
 
-def main(argv=None, *, output_dir=None, pilot_script=None, extra_topics=(), snapshot_extra=None):
+def main(argv=None, *, output_dir=None, pilot_script=None, extra_topics=(), snapshot_extra=None,
+         full_qr_native=None, wall_timeout_s=None):
     cli=argparse.ArgumentParser(description=__doc__)
     cli.add_argument('case',choices=('B0','T2'))
     cli.add_argument('feedback_source',choices=('truth','svin2'))
@@ -149,6 +150,9 @@ def main(argv=None, *, output_dir=None, pilot_script=None, extra_topics=(), snap
     if (args.sequence<=0 or not 1<=args.domain<=232 or args.domain==73 or
         Path(os.environ.get('STAGE1_BRIDGE_BUILD_ROOT','')).resolve()!=CLOCK):
         cli.error('use isolated 1.6 source-clock build, new sequence and DDS domain')
+    if full_qr_native is not None and (args.feedback_source!='svin2' or not args.square_root
+                                       or args.horizontal_marginals or not full_qr_native.is_file()):
+        cli.error('full QR requires an existing native SVIn2 executable and full square-root mode')
     if args.feedback_source=='svin2' and not NATIVE.is_file():
         cli.error('measured native covariance binary is unavailable')
     if args.horizontal_marginals and args.feedback_source!='svin2':
@@ -239,6 +243,8 @@ def main(argv=None, *, output_dir=None, pilot_script=None, extra_topics=(), snap
                 env={'STAGE2_PUBLISH_COVARIANCE':'1','STAGE2_VIO_STARTUP_MODE':'supported_stationary',
                      'STAGE2_DEPTH_FACTOR_TRACE':'1','STAGE2_MSIS_TRACE':'1',
                      'LD_LIBRARY_PATH':f'{native_build}:{libs}:{os.environ["LD_LIBRARY_PATH"]}'}
+                if full_qr_native is not None:
+                    env['STAGE2_SQRT_FULL_TARGET_QR']='1'
                 if args.trace_native:
                     env.update(STAGE2_VIO_STATE_TRACE='1', STAGE2_COVARIANCE_TRACE='1',STAGE2_SONAR_FACTOR_TRACE='1',
                                STAGE2_VISUAL_ASSOCIATION_TRACE='1', STAGE2_VIO_SOLVER_TRACE='1')
@@ -266,7 +272,7 @@ def main(argv=None, *, output_dir=None, pilot_script=None, extra_topics=(), snap
                 if args.covariance_target_qr:
                     env['STAGE2_SQRT_TARGET_QR']='1'
                 left_topic='/stage2/fault/left_image' if args.fault_left_camera else '/bluerov2/stereo/left/image_color'
-                launch('svin2',[NATIVE,'--ros-args','-r','__ns:=/stage2_vio','-p','use_sim_time:=true',
+                launch('svin2',[full_qr_native or NATIVE,'--ros-args','-r','__ns:=/stage2_vio','-p','use_sim_time:=true',
                     '-r','/tf:=/stage2_vio/private_tf','-r','/tf_static:=/stage2_vio/private_tf_static',
                     '-p',f'config_filename:={cfg}/svin2-application.yaml','-p','synchronized_compressed_images:=false',
                     '-r',f'camera0:={left_topic}','-r','camera1:=/bluerov2/stereo/right/image_color',
@@ -278,10 +284,11 @@ def main(argv=None, *, output_dir=None, pilot_script=None, extra_topics=(), snap
                     *(['-p','sonar_beam_topic:=/stage2_vio/private_unused_range'] if args.relative_sonar_only else []),
                     '-p','sonar_beam_threshold_u8:=18','-p','sonar_beam_near_limit_m:=8.0',
                     '-p','sonar_beam_min_run:=3','-p','sonar_beam_trace:=true'],env)
-                summary['svin2_sha256']=sha256(NATIVE.read_bytes()).hexdigest()
+                summary['svin2_sha256']=sha256((full_qr_native or NATIVE).read_bytes()).hexdigest()
                 summary['joint_sonar_factor']=args.joint_sonar
                 summary['direct_backward_rank']=args.backward_rank
-                summary['covariance_algorithm']=('horizontal_sparse_target_qr' if args.covariance_target_qr
+                summary['covariance_algorithm']=('full_target_qr' if full_qr_native is not None
+                                                    else 'horizontal_sparse_target_qr' if args.covariance_target_qr
                                                     else 'horizontal_square_root' if args.horizontal_marginals
                                                     else 'square_root' if args.square_root else 'schur')
             launch('router',route)
@@ -292,6 +299,8 @@ def main(argv=None, *, output_dir=None, pilot_script=None, extra_topics=(), snap
                                 '-p','use_sim_time:=true'])
             launch('graph',[sys.executable,HERE/'capture_graph.py',out/'graph.json'])
             end=time.monotonic()+65
+            if wall_timeout_s is not None:
+                end=time.monotonic()+wall_timeout_s
             while pilot.poll() is None and time.monotonic()<end:
                 dead=[(k,p.returncode) for k,p in processes if k not in ('pilot','graph') and p.poll() is not None]
                 if dead:
@@ -319,6 +328,9 @@ def main(argv=None, *, output_dir=None, pilot_script=None, extra_topics=(), snap
                     raise RuntimeError('verified pinned-prefix source trace missing or crossed actual support release')
             if not summary['completed']:
                 summary['failure']='pilot finished capture, but selected feedback lost control validity'
+            if full_qr_native is not None and 'STAGE2_COVARIANCE_SQRT_FULL_TARGET_QR enabled=1' not in (out/'run.log').read_text():
+                summary['completed']=False
+                raise RuntimeError('requested full-state QR marker missing')
             if args.covariance_target_qr and 'STAGE2_COVARIANCE_SQRT_TARGET_QR' not in (out/'run.log').read_text():
                 summary['completed']=False
                 raise RuntimeError('requested covariance QR evidence missing from native initialization')

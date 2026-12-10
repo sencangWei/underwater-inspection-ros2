@@ -40,7 +40,7 @@ def test_score_distinct_brake_return_hold_and_ten_seconds(tmp_path):
     write_log(tmp_path,log_rows())
     result=score(tmp_path)
     assert result['passed']
-    assert result['actual_horizontal_speed_at_release_mps']==.34
+    assert result['feedback_horizontal_speed_at_latch_mps']==.34
     assert result['brake_to_first_return_s']==.4
     assert result['overshoot_at_first_return_m']==pytest.approx(.17)
     assert result['release_to_hold_s']==.8
@@ -96,3 +96,28 @@ def test_does_not_count_time_when_return_direction_is_blocked(tmp_path):
     rows[8]['translation_permitted']=False
     write_log(tmp_path,rows)
     assert not score(tmp_path)['checks']['continuous_hold_at_least_10_s']
+
+
+
+def test_svin2_scores_only_explicit_estimated_feedback(tmp_path):
+    rows=log_rows()
+    for row in rows:
+        row['feedback_source']='svin2'
+    write_log(tmp_path,rows)
+    result=score(tmp_path,feedback_source='svin2')
+    assert result['passed'] and result['feedback_source']=='svin2'
+    assert 'not independent physical evaluation' in result['metric_frame']
+
+
+def test_provisional_brake_and_source_aligned_lock_are_distinct(tmp_path):
+    rows=log_rows()
+    rows[0]['source_ns']=NS+100_000_000
+    provisional=sample(NS+20_000_000,'brake','awaiting_release_pose')
+    provisional.update(lock_stamp_ns=None,lock_ne_m=None,joy_stamp_ns=NS)
+    rows.insert(0,provisional)
+    write_log(tmp_path,rows)
+    result=score(tmp_path)
+    assert result['passed']
+    assert result['first_brake_source_ns']==NS+20_000_000
+    assert result['lock_latch_source_ns']==NS+100_000_000
+    assert result['brake_to_first_return_s']==.38

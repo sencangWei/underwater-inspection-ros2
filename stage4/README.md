@@ -8,7 +8,7 @@
 
 ## B0 自由艇体功能冒烟
 
-本运行使用程序发布标准 ROS Joy 消息，在 B0 启动支撑解除后前推、回中，并记录现有推进器分配器驱动自由艇体的实测仿真响应。只允许真值水平反馈和独立 Bar30 压力深度。回中源戳锁点，先给零水平速度参考刹车，再在已知空旷走廊内回拉。走廊与场景接触订阅是本地实验保护，不是在线感知避障。不会接入活动飞控。
+本运行使用程序发布标准 ROS Joy 消息，在 B0 启动支撑解除后前推、回中，并记录现有推进器分配器驱动自由艇体的实测仿真响应。默认使用真值水平反馈。SVIn2 对照须显式切换，深度始终用独立 Bar30 压力。回中源戳锁点，先给零水平速度参考刹车，再在已知空旷走廊内回拉。走廊与场景接触订阅是本地实验保护，不是在线感知避障。不会接入活动飞控。
 
 在已有源戳版 Stonefish 1.6 构建的仓库根目录运行。DDS 域须为空闲隔离域，序号换到新值。
 
@@ -20,6 +20,20 @@ python3 stage4/run_b0_hold_smoke.py --sequence 4 --domain 214
 ```
 
 运行保留原始 ROS bag、控制 JSONL、启动日志和配置快照。退出为零要求通过 `hold_score.json` 的脚本功能检查，状态依次为刹车、回拉、保持，持续保持至少 10 秒。结果不计入正式人工表 A，也不能证明 SVIn2 表 B 或抗流达标。保持状态持续时间不等于全程在 ±5 cm 内。
+
+## SVIn2 反馈与离线真值审计
+
+在相同 B0 工况下，`--feedback-source svin2` 启动阶段二四路估计与准入路由，控制端不订阅真值。启动支撑解除后先保持零水平指令，在同一估计源历元连续新鲜至少 600 ms 才开始 Joy 刺激。位置和速度继续使用 250 ms 时效门。新鲜 Joy 回中后，只要估计速度仍准入，先发零速度参考制动。锁点必须等到同历元准入状态夹住 Joy 源戳后才成立。B0 原生估计约 10 Hz，允许的夹点间距 120 ms，不使用外推或真值退路。若移动后反馈失效，该试次中止。
+
+```bash
+build=evidence/phase3/T2_svin2_full_target_qr_build_01/summary.json
+python3 stage4/run_b0_hold_smoke.py --sequence 10 --domain 213 \
+    --feedback-source svin2 --svin2-full-qr-build "$build"
+run=evidence/phase4/B0_svin2_hold_smoke_10
+python3 stage4/audit_hold_smoke_truth.py "$run" --out "$run/truth_audit.json"
+```
+
+可选 QR 构建由阶段三的谱系摘要校验，不覆盖阶段二默认构建。若要复现实验室降墙钟节奏对照，先用 `stage4/build_hold_paced_sim.py --out .local/NEW_BUILD` 建隔离仿真二进制，再给运行器加 `--wall-pace .60 --paced-simulator-build .local/NEW_BUILD/build_provenance.json`。保持的是仿真源钟下的 100 Hz 物理和 50 Hz 控制周期，降速只用于功能与算力分离，不能作为实时性能证据。控制评分是估计系统内部值，离线评分以仿真记录中 Joy 回中时的真实位置为基准，两者不能混报。
 
 ## 早期独立规划演示 · 不计定点验收
 
