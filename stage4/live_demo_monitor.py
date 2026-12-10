@@ -143,6 +143,48 @@ class HoldStatus:
             hold_peak_offset_m=self.peak, first_sample_at_or_after_10s=self.at_10s))
 
 
+class KnownPipeStatus:
+    """A separate P01 truth-control trace; never qualifies an online map or Nav2 path."""
+
+    def __init__(self):
+        self.latest = Stream()
+        self.trace = deque(maxlen=512)
+
+    def on_row(self, row, now_ns):
+        plan = row.get('plan_id')
+        t = source_value(row.get('source_ns'))
+        event = row.get('event')
+        if (t is None or row.get('feedback_source') != 'truth' or not isinstance(plan,str) or not plan
+                or event not in ('known_pipe_tracking','known_pipe_goal_reached','run_failed')):
+            return
+        last = self.latest.values
+        if last and t < self.latest.source_ns:
+            return
+        if event == 'known_pipe_tracking':
+            actual, target = row.get('actual_ned_m'), row.get('target_ned_m')
+            pose_t = source_value(row.get('actual_pose_source_ns'))
+            def valid(point):
+                return isinstance(point,list) and len(point) == 3 and all(finite(x) is not None for x in point)
+            if not valid(actual) or not valid(target) or pose_t is None or not 0 <= t-pose_t <= NS//4:
+                return
+            if last.get('plan_id') == plan:
+                if t == self.latest.source_ns or last['event'] != 'known_pipe_tracking':
+                    return
+            else:
+                self.trace.clear()
+            self.trace.append(dict(target_north_depth_m=[target[0],target[2]],
+                                   actual_north_depth_m=[actual[0],actual[2]]))
+            self.latest.observe(t,now_ns,dict(event=event,plan_id=plan,actual_pose_source_ns=pose_t,
+                target_ned_m=target,actual_ned_m=actual,goal_distance_m=finite(row.get('goal_distance_m'))))
+        elif last.get('plan_id') == plan:
+            self.latest.observe(t,now_ns,{**last,'event':event,'final_error_m':finite(row.get('final_error_m')),
+                                         'reason':row.get('reason')})
+
+    def status(self, now_ns, clock_ns, age_limit):
+        return dict(scope='P01 known-map tracking, explicit simulator truth control comparison only',
+                    **self.latest.status(now_ns,clock_ns,age_limit),north_depth_trace=list(self.trace))
+
+
 def query_status(row):
     if (row.get('kind') != 'live_map_query' or not isinstance(row.get('three_d'), dict)
             or row.get('published_commands') is not False):
@@ -186,7 +228,8 @@ def terminal_line(data):
     return ('传感器 ' + ' | '.join(f'{label} {brief(streams[k],field)}' for label,k,field in zip(
         ('左目','右目','IMU','深度(m)','声呐'),fields,('height','height',None,'depth_m',None)))
         + f' | 地图 {brief(streams["octomap"],"bytes")} | Nav2 {brief(streams["nav2_path"],"observation")}'
-        + f' | 三维查询 {brief(data["three_d_query"],"result")} | 跟踪未核验'
+        + f' | 三维查询 {brief(data["three_d_query"],"result")} | 在线规划跟踪未核验'
+        + f' | 已知地图真值跟踪 {brief(data.get("known_pipe_tracking",{"state":"no_messages"}),"event")}'
         + f' | 海流NED {brief(streams.get("current",{"state":"no_messages"}),"applied_ned_m_s")}'
         + f' | 锁点 {brief(data["hold"],"mode")} | 控制反馈偏移(m) {brief(data["hold"],"controller_horizontal_lock_offset_m")}'
         + f' | 反馈 {feedback.get("reason") or "待数据"}')
@@ -209,15 +252,15 @@ def run(args):
                  ping360=SONAR,feedback=FEEDBACK,current=CURRENT,octomap=MAPPING,nav2_path=PLAN)
     streams = {key:Stream() for key in names}
     pilot, query = JsonTail(args.pilot_log), JsonTail(args.query_log)
-    hold, result = HoldStatus(), Stream()
+    hold, result, pipe = HoldStatus(), Stream(), KnownPipeStatus()
     clock_ns = None
 
     def on_clock(msg):
-        nonlocal clock_ns, hold, result
+        nonlocal clock_ns, hold, result, pipe
         sample = source_value(stamp(msg.clock))
         if sample is not None and clock_ns is not None and sample < clock_ns:
             streams.update({key:Stream() for key in names})
-            hold, result = HoldStatus(), Stream()
+            hold, result, pipe = HoldStatus(), Stream(), KnownPipeStatus()
         clock_ns = sample
 
     def bind(key, kind, values):
@@ -243,7 +286,11 @@ def run(args):
         except ValueError:
             return
         if isinstance(row,dict):
-            hold.on_row(row,monotonic_ns())
+            now = monotonic_ns()
+            if row.get('plan_id'):
+                pipe.on_row(row,now)
+            else:
+                hold.on_row(row,now)
 
     map_note = None
     try:
@@ -272,7 +319,10 @@ def run(args):
     def emit():
         now = monotonic_ns()
         for row in pilot.read():
-            hold.on_row(row,now)
+            if row.get('plan_id'):
+                pipe.on_row(row,now)
+            else:
+                hold.on_row(row,now)
         for row in query.read():
             decision = query_status(row)
             if decision is not None:
@@ -282,6 +332,7 @@ def run(args):
                     clock_state='no_messages' if clock_ns is None else 'seen', map_support=map_note,
                     streams={k:dict(topic=names[k], **v.status(now,clock_ns,args.stale_after)) for k,v in streams.items()},
                     three_d_query=result.status(now,clock_ns,args.stale_after),
+                    known_pipe_tracking=pipe.status(now,clock_ns,args.stale_after),
                     hold=dict(input=str(args.pilot_log) if args.pilot_log else PILOT,
                               **hold.latest.status(now,clock_ns,args.stale_after)),
                     trajectory_execution='not_verified_by_monitor')

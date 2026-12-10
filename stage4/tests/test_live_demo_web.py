@@ -21,7 +21,9 @@ def test_loopback_routes_and_stale_preview(tmp_path):
         worker.start()
         try:
             with urlopen(base+'/',timeout=2) as page:
-                assert '水下机器人'.encode() in page.read()
+                html = page.read().decode()
+                assert '水下机器人' in html and '已知地图绕管 · 真值控制对照' in html
+                assert '在线规划跟踪' in html and 'pipe_actual' in html
                 assert page.headers['X-Content-Type-Options']=='nosniff'
             with pytest.raises(HTTPError) as missing:
                 urlopen(base+'/status.json',timeout=2)

@@ -5,7 +5,7 @@ import sys
 import pytest
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from live_demo_monitor import NS, HoldStatus, JsonTail, Stream, atomic_write, query_status, source_value, terminal_line
+from live_demo_monitor import NS, HoldStatus, JsonTail, KnownPipeStatus, Stream, atomic_write, query_status, source_value, terminal_line
 
 
 def test_waiting_stale_future_and_unique_receipt_spacing():
@@ -104,3 +104,23 @@ def test_terminal_shows_waiting_without_misrepresenting_it_as_stop():
     txt = terminal_line({'streams':streams,'hold':waiting,'three_d_query':waiting})
     assert '声呐 待数据' in txt and '跟踪未核验' in txt
     assert 'STOP' not in txt
+
+
+def test_known_pipe_only_accepts_valid_truth_tracking_and_keeps_plan_identity():
+    pipe = KnownPipeStatus()
+    row = dict(event='known_pipe_tracking',feedback_source='truth',plan_id='p01-a',source_ns=2*NS,
+               actual_pose_source_ns=2*NS-20_000_000,target_ned_m=[1.,0.,3.],actual_ned_m=[.9,0.,2.8],
+               goal_distance_m=.11)
+    pipe.on_row({**row,'feedback_source':'svin2'},2*NS)
+    pipe.on_row({**row,'actual_pose_source_ns':NS},2*NS)
+    assert pipe.status(2*NS,2*NS,1)['state']=='no_messages'
+    pipe.on_row(row,2*NS)
+    pipe.on_row(dict(event='known_pipe_goal_reached',feedback_source='truth',plan_id='other',source_ns=2*NS),2*NS)
+    got = pipe.status(2*NS,2*NS,1)
+    assert got['values']['event']=='known_pipe_tracking'
+    assert got['north_depth_trace']==[{'target_north_depth_m':[1.,3.],'actual_north_depth_m':[.9,2.8]}]
+    pipe.on_row(dict(event='known_pipe_goal_reached',feedback_source='truth',plan_id='p01-a',source_ns=2*NS,
+                     final_error_m=.09),2*NS)
+    assert pipe.latest.values['event']=='known_pipe_goal_reached'
+    assert pipe.latest.values['final_error_m']==.09
+    assert 'truth control comparison' in got['scope']

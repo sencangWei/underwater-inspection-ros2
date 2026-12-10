@@ -26,6 +26,7 @@ REFERENCE = HERE / 'contour_multiview_reference.py'
 WALL_TIMEOUT = 96
 STAGE4 = ROOT / 'stage4'
 OFFSCREEN_MARKER = 'STAGE4_OFFSCREEN_LOADING_THREAD=disabled'
+DEMO_PACE = .60
 
 
 def demo_cpu_mask(value):
@@ -78,6 +79,17 @@ def verified_offscreen_core(provenance, frozen_core):
     return core
 
 
+def verified_paced_simulator(provenance, frozen_simulator):
+    proof = json.loads(provenance.read_text())
+    candidate = Path(proof['binary']).resolve()
+    if (candidate.name != frozen_simulator.name
+            or sha256(frozen_simulator.read_bytes()).hexdigest() != proof['baseline_sha256']
+            or sha256(candidate.read_bytes()).hexdigest() != proof['binary_sha256']
+            or proof.get('scope') != 'SetRealtimeFactor before startup only; not a realtime performance run'):
+        raise ValueError('isolated Stage 4 pacing build does not match the frozen simulator')
+    return candidate
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--domain', type=int, default=231)
@@ -102,6 +114,8 @@ def main():
                     help='apply the experimental workload limit without reducing native 720p resolution')
     ap.add_argument('--pipe-offscreen-core-build', type=Path,
                     help='pin the Stage 4 offscreen-loading-only core for live mapping')
+    ap.add_argument('--pipe-demo-paced-build', type=Path,
+                    help='explicit 0.60x wall-paced live rehearsal, never a realtime performance run')
     ap.add_argument('--pipe-native-cpus', type=demo_cpu_mask,
                     help='assign SVIn2 to comma-separated CPU IDs for native 720p live mapping')
     ap.add_argument('--pipe-aux-cpus', type=demo_cpu_mask,
@@ -131,6 +145,8 @@ def main():
         ap.error('720p, demo budget and offscreen options require --pipe-bay-live-map')
     if args.pipe_demo_estimator_budget and args.pipe_camera_height != 720:
         ap.error('--pipe-demo-estimator-budget requires --pipe-camera-height 720')
+    if args.pipe_demo_paced_build and not (args.pipe_camera_height == 720 and args.pipe_bay_live_map):
+        ap.error('the paced rehearsal requires the explicit native 720p live bay')
     split_cpus = args.pipe_native_cpus is not None or args.pipe_aux_cpus is not None
     explicit_dispatch = split_cpus or args.pipe_dispatch_on_pair
     if explicit_dispatch and not (args.pipe_camera_height == 720 and args.pipe_bay_live_map):
@@ -150,6 +166,8 @@ def main():
                  HERE/'side_pillar_survey_reference.py' if args.side_pillars else REFERENCE)
     task_s = PIPE_SECONDS if args.cross_pipe else SIDE_PILLAR_SECONDS if args.side_pillars else TASK_SECONDS
     timeout_s = 112 if args.cross_pipe else 106 if args.side_pillars else WALL_TIMEOUT
+    if args.pipe_demo_paced_build:
+        timeout_s /= DEMO_PACE
     route = ('cross-pipe multiview acquisition with an independently scripted reference' if args.cross_pipe else
              'main and side pillars from overlapping right-hand views' if args.side_pillars else
              'east to north face plus shallow and deep pressure targets')
@@ -206,6 +224,14 @@ def main():
             "                raise RuntimeError('requested offscreen-loading marker missing')\n"
             '            if args.covariance_target_qr and ',
         ))
+    if args.pipe_demo_paced_build:
+        edits.append((
+            '            if args.covariance_target_qr and ',
+            f"            if 'STAGE4_SIM_WALL_PACE={DEMO_PACE:.3f}' not in (out/'run.log').read_text():\n"
+            "                summary['completed']=False\n"
+            "                raise RuntimeError('requested 0.60x wall pace marker missing')\n"
+            "            if args.covariance_target_qr and ",
+        ))
     for old, new in edits:
         if src.count(old) != 1:
             raise RuntimeError('comparison runner output or timeout contract changed')
@@ -215,6 +241,13 @@ def main():
     runner.__dict__.update(STAGE3_OUTPUT=out, STAGE3_WALL_TIMEOUT=timeout_s)
     exec(compile(src, str(SOURCE), 'exec'), runner.__dict__)
     offscreen_core = None
+    paced_simulator = None
+    if args.pipe_demo_paced_build:
+        try:
+            paced_simulator = verified_paced_simulator(args.pipe_demo_paced_build,
+                runner.CLOCK/'bridge-install/lib/stonefish_ros2/stonefish_simulator')
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            ap.error(f'invalid pacing build: {error}')
     if args.pipe_offscreen_core_build:
         try:
             offscreen_core = verified_offscreen_core(args.pipe_offscreen_core_build,
@@ -271,6 +304,8 @@ def main():
             shutil.copy2(args.pipe_full_qr_build,conf/'native-build.json')
         if offscreen_core:
             shutil.copy2(args.pipe_offscreen_core_build,conf/'offscreen-core-build.json')
+        if paced_simulator:
+            shutil.copy2(args.pipe_demo_paced_build,conf/'paced-simulator-build.json')
         if explicit_dispatch:
             schedule = {'native_cpus': sorted(args.pipe_native_cpus or ()),
                         'aux_cpus': sorted(args.pipe_aux_cpus or ()),
@@ -292,6 +327,8 @@ def main():
             demo += f'camera_profile=720p-native\ndemo_estimator_budget={int(args.pipe_demo_estimator_budget)}\n'
         if offscreen_core:
             demo += f'offscreen_runtime_marker={OFFSCREEN_MARKER}\n'
+        if paced_simulator:
+            demo += f'demo_wall_pace={DEMO_PACE:.2f}\nrealtime_performance=false\n'
         (conf / 'survey-profile.txt').write_text(
             f'feedback=svin2\nseconds={task_s}\nwall_timeout_s={timeout_s}\n'
             f'route={route}\nflags={" ".join(PROFILE)}\n{demo}')
@@ -313,6 +350,9 @@ def main():
                     spawn_original(log,processes,name,command,runtime_environment(RUNTIME))
         if label == 'stonefish' and graphics_env:
             env = {**(env or {}),**graphics_env}
+        if label == 'stonefish' and paced_simulator:
+            cmd = [str(paced_simulator), *cmd[1:]]
+            env = {**(env or {}), 'STAGE4_SIM_WALL_PACE': f'{DEMO_PACE:.3f}'}
         if label == 'stonefish' and offscreen_core:
             # Only the simulator loads the isolated core. Keep nominal rendering and
             # the existing runtime's patched SDL path after the verified core.
