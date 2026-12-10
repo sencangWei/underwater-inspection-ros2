@@ -162,6 +162,12 @@ class StationHold:
         self._low_since = None
         self._command = ZERO
 
+    def pause_feedback(self):
+        """A neutral cycle breaks speed dwell and the velocity ramp, not the lock."""
+        self._low_since = None
+        self._speed_stamp = self._speed_raw = self._speed = None
+        self._command = ZERO
+
     def _automatic(self, reason, *, reset=False, permitted=False):
         return HoldCommand(self._mode, reason, self._command, self._target,
                            reset, translation_permitted=permitted, filtered_speed_mps=self._speed)

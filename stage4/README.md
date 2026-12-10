@@ -44,6 +44,7 @@ python3 stage4/audit_hold_smoke_truth.py "$run" --out "$run/truth_audit.json"
 ### 原速诊断选项
 
 - `--dispatch-on-pair` 让 SVIn2 同戳的位姿和质量到齐后立即运行原有准入检查，周期心跳与独立压力保持原节奏。仍拒绝过期、未来戳、无效协方差与跨历元数据。该开关不承担补足定位的职责。
+- `--demo-pose-gap-neutral` 仅用于原生 720p 原速 B0 演示，维持原 250 ms 准入。位姿刚过期时仅输出一拍零水平／零艏向和独立新鲜 Bar30 支持的悬浮推力。30 ms 内没有同历元的下一有效位姿和新鲜 Joy，就按原保护停下。该拍打断连续保持计时，不得当作定位延迟已修复。与前述独立双消息到齐用的 `--demo-pair-neutral` 互斥。
 - `build_hold_stereo_timing_core.py` 从冻结 1.6 重链接独立探针。传入 `--render-core-probe` 可以按双目原戳记录提交、围栏和回读时间。GPU 围栏耗时包含排队、执行和轮询等待，不是 shader 的运行时间。可用 `--omit-stereo-gpu-trace` 做同配置无逐眼日志对照。
 - `--render-profile spectrum-on-draw` 或 `spectrum-optical-only` 仅对无波浪海洋的探针生效。没有新画面或只有声呐绘制时分别省略波谱纹理计算。波相位、每次绘制的粒子积分与水流上传保持，恢复光学绘制时仍计算波谱。开启波浪时沿用原有路径，避免影响水深、压力或水动力。
 - `build_hold_fast_stereo_poll.py` 是另外一个独立桥接探针，可以在同一 GL 线程更频繁地轮询完成围栏，也可调整完整绘制回调。改变完整绘制周期的结果须单列，不假定粒子逐像素等价，也不能以请求频率代替录包里的实际频率。

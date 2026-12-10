@@ -1,0 +1,191 @@
+{
+  "B0_svin2_hold_smoke_42": {
+    "feedback": "svin2",
+    "valid_pilot_samples": 1030,
+    "pilot_samples_0_to_40ms_age": 0,
+    "pilot_sample_age_ms": {
+      "min": 70.0,
+      "median": 140.0,
+      "p95_nearest_rank": 200.0,
+      "max": 240.0
+    },
+    "distinct_observed_stamps_per_epoch": 207,
+    "first_observed_sample_age_ms": {
+      "min": 70.0,
+      "median": 100.0,
+      "p95_nearest_rank": 140.0,
+      "max": 160.0
+    },
+    "within_epoch_stamp_advances": 206,
+    "within_50ms": 0,
+    "within_50ms_on_10ms_grid": 0,
+    "within_epoch_gap_ms": {
+      "min": 80.0,
+      "median": 100.0,
+      "p95_nearest_rank": 110.0,
+      "max": 110.0
+    }
+  },
+  "rehearsal_20261210/cloud_b0_102": {
+    "feedback": "svin2",
+    "valid_pilot_samples": 1096,
+    "pilot_samples_0_to_40ms_age": 0,
+    "pilot_sample_age_ms": {
+      "min": 90.0,
+      "median": 150.0,
+      "p95_nearest_rank": 190.0,
+      "max": 210.0
+    },
+    "distinct_observed_stamps_per_epoch": 221,
+    "first_observed_sample_age_ms": {
+      "min": 90.0,
+      "median": 110.0,
+      "p95_nearest_rank": 130.0,
+      "max": 190.0
+    },
+    "within_epoch_stamp_advances": 220,
+    "within_50ms": 0,
+    "within_50ms_on_10ms_grid": 0,
+    "within_epoch_gap_ms": {
+      "min": 80.0,
+      "median": 100.0,
+      "p95_nearest_rank": 110.0,
+      "max": 120.0
+    }
+  },
+  "4090d_latency_t2_720p_20261210/b0_109": {
+    "feedback": "svin2",
+    "valid_pilot_samples": 389,
+    "pilot_samples_0_to_40ms_age": 0,
+    "pilot_sample_age_ms": {
+      "min": 110.0,
+      "median": 180.0,
+      "p95_nearest_rank": 230.0,
+      "max": 240.0
+    },
+    "distinct_observed_stamps_per_epoch": 78,
+    "first_observed_sample_age_ms": {
+      "min": 110.0,
+      "median": 140.0,
+      "p95_nearest_rank": 160.0,
+      "max": 180.0
+    },
+    "within_epoch_stamp_advances": 77,
+    "within_50ms": 0,
+    "within_50ms_on_10ms_grid": 0,
+    "within_epoch_gap_ms": {
+      "min": 80.0,
+      "median": 100.0,
+      "p95_nearest_rank": 110.0,
+      "max": 110.0
+    }
+  },
+  "b0-720p-followthrough-20261210/B0_svin2_hold_smoke_115_failed": {
+    "feedback": "svin2",
+    "valid_pilot_samples": 9,
+    "pilot_samples_0_to_40ms_age": 0,
+    "pilot_sample_age_ms": {
+      "min": 140.0,
+      "median": 200.0,
+      "p95_nearest_rank": 240.0,
+      "max": 240.0
+    },
+    "distinct_observed_stamps_per_epoch": 2,
+    "first_observed_sample_age_ms": {
+      "min": 140.0,
+      "median": 160.0,
+      "p95_nearest_rank": 180.0,
+      "max": 180.0
+    },
+    "within_epoch_stamp_advances": 1,
+    "within_50ms": 0,
+    "within_50ms_on_10ms_grid": 0,
+    "within_epoch_gap_ms": {
+      "min": 100.0,
+      "median": 100.0,
+      "p95_nearest_rank": 100.0,
+      "max": 100.0
+    }
+  },
+  "b0-720p-followthrough-20261210/B0_svin2_hold_smoke_117_failed": {
+    "feedback": "svin2",
+    "valid_pilot_samples": 7,
+    "pilot_samples_0_to_40ms_age": 0,
+    "pilot_sample_age_ms": {
+      "min": 160.0,
+      "median": 220.0,
+      "p95_nearest_rank": 240.0,
+      "max": 240.0
+    },
+    "distinct_observed_stamps_per_epoch": 2,
+    "first_observed_sample_age_ms": {
+      "min": 160.0,
+      "median": 190.0,
+      "p95_nearest_rank": 220.0,
+      "max": 220.0
+    },
+    "within_epoch_stamp_advances": 1,
+    "within_50ms": 0,
+    "within_50ms_on_10ms_grid": 0,
+    "within_epoch_gap_ms": {
+      "min": 100.0,
+      "median": 100.0,
+      "p95_nearest_rank": 100.0,
+      "max": 100.0
+    }
+  },
+  "T5_truth_hold_physics_67": {
+    "feedback": "truth",
+    "valid_pilot_samples": 944,
+    "pilot_samples_0_to_40ms_age": 944,
+    "pilot_sample_age_ms": {
+      "min": 20.0,
+      "median": 30.0,
+      "p95_nearest_rank": 30.0,
+      "max": 40.0
+    },
+    "distinct_observed_stamps_per_epoch": 944,
+    "first_observed_sample_age_ms": {
+      "min": 20.0,
+      "median": 30.0,
+      "p95_nearest_rank": 30.0,
+      "max": 40.0
+    },
+    "within_epoch_stamp_advances": 943,
+    "within_50ms": 943,
+    "within_50ms_on_10ms_grid": 943,
+    "within_epoch_gap_ms": {
+      "min": 10.0,
+      "median": 20.0,
+      "p95_nearest_rank": 20.0,
+      "max": 30.0
+    }
+  },
+  "T5_truth_hold_physics_68": {
+    "feedback": "truth",
+    "valid_pilot_samples": 943,
+    "pilot_samples_0_to_40ms_age": 943,
+    "pilot_sample_age_ms": {
+      "min": 10.0,
+      "median": 10.0,
+      "p95_nearest_rank": 20.0,
+      "max": 20.0
+    },
+    "distinct_observed_stamps_per_epoch": 943,
+    "first_observed_sample_age_ms": {
+      "min": 10.0,
+      "median": 10.0,
+      "p95_nearest_rank": 20.0,
+      "max": 20.0
+    },
+    "within_epoch_stamp_advances": 942,
+    "within_50ms": 942,
+    "within_50ms_on_10ms_grid": 942,
+    "within_epoch_gap_ms": {
+      "min": 10.0,
+      "median": 20.0,
+      "p95_nearest_rank": 20.0,
+      "max": 30.0
+    }
+  }
+}

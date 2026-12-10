@@ -1,0 +1,50 @@
+{
+  "scope": "three sealed original B0 #91 maps, local single-thread batched CSV versus native binary decode",
+  "runs": [
+    {
+      "map_source_ns": 19857665264213000,
+      "payload_sha256": "ec22b4f564d7f765a0f68b15d2ad5db28c0fc963492e41853d8fc86a6842323b",
+      "volume_sha256": "ad0f567a10fd8debfd8e14a302c31504a5ddcf1cba8549aa248f15ae7c845dfa",
+      "shape": [
+        64,
+        67,
+        46
+      ],
+      "exact_parity": true,
+      "decode_ms": {
+        "csv": 144.174,
+        "native_binary": 25.996
+      }
+    },
+    {
+      "map_source_ns": 19857666764213000,
+      "payload_sha256": "61cf546f26b69d1abc6bf92d78b53903c73e1e9fe0f5fd43573006afcf200f71",
+      "volume_sha256": "e0ca93a21d35752001c8247d0be22c03870f7aa6fcbf11fae9e099ee41094875",
+      "shape": [
+        64,
+        67,
+        46
+      ],
+      "exact_parity": true,
+      "decode_ms": {
+        "csv": 141.309,
+        "native_binary": 25.176
+      }
+    },
+    {
+      "map_source_ns": 19857670264213000,
+      "payload_sha256": "446b91af06bdac5bd562b282ba7a12041d0f32982183cfcafc7daf3ec099a6a2",
+      "volume_sha256": "9b6e78a4067752af193eeeb91f88e359c86b1f02bafb93f64d5fad09732edc51",
+      "shape": [
+        64,
+        67,
+        46
+      ],
+      "exact_parity": true,
+      "decode_ms": {
+        "csv": 144.037,
+        "native_binary": 22.493
+      }
+    }
+  ]
+}

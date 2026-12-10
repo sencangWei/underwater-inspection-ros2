@@ -6,6 +6,7 @@ from pathlib import Path
 
 
 LIMITS = {'numKeyframes': (5, 3), 'maxIterations': (10, 4), 'maxNoKeypoints': (400, 160)}
+POSE_GAP_NEUTRAL_NS = 30_000_000
 
 
 def pending_pose_notice(status, now, epoch, last_pose, has_pose, max_age):
@@ -17,6 +18,36 @@ def pending_pose_notice(status, now, epoch, last_pose, has_pose, max_age):
             and status.get('feedback_source') == 'svin2' and status.get('truth_comparison') is False
             and status.get('horizontal_valid') is True and status.get('time_status') == 'valid'
             and status.get('reason') == 'selected_source_admitted')
+
+
+def demo_pose_epoch(status, epoch):
+    return (isinstance(epoch, str) and bool(epoch) and status.get('clock_map_id') == epoch
+            and status.get('feedback_source') == 'svin2' and status.get('truth_comparison') is False)
+
+
+def brief_pose_gap(status, now, epoch, last_pose, max_age):
+    """The last admitted pose just aged out, with no other reported failure."""
+    checked = status.get('source_clock_ns')
+    if (not demo_pose_epoch(status, epoch) or type(last_pose) is not int or last_pose <= 0
+            or status.get('source_ns') != last_pose or type(checked) is not int
+            or not 0 <= now-checked <= POSE_GAP_NEUTRAL_NS
+            or not 0 < now-last_pose-max_age <= POSE_GAP_NEUTRAL_NS):
+        return False
+    if status.get('reason') == 'selected_source_admitted':
+        return (status.get('horizontal_valid') is True and status.get('time_status') == 'valid'
+                and 0 <= checked-last_pose <= max_age)
+    return (status.get('reason') == status.get('time_reason') == 'stale_source_stamp'
+            and status.get('horizontal_valid') is False and status.get('time_status') == 'invalid'
+            and checked-last_pose > max_age)
+
+
+def recovered_pose_gap(status, now, gap, epoch, last_pose, stamp, max_age, max_step):
+    """An already joined and admitted state replaced the stale one within a cycle."""
+    return (demo_pose_epoch(status, epoch) and status.get('source_ns') == stamp
+            and status.get('reason') == 'selected_source_admitted'
+            and status.get('horizontal_valid') is True and status.get('time_status') == 'valid'
+            and 0 < now-gap <= POSE_GAP_NEUTRAL_NS and 0 <= now-stamp <= max_age
+            and 0 < stamp-last_pose <= max_step)
 
 
 def apply_svin2_demo_budget(config: Path, *, iteration_limit: int = 4, keyframe_limit: int = 3,

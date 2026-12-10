@@ -1,0 +1,404 @@
+{
+  "scope": "sealed original #86 sequence, offline fixed route alternatives over original current maps, no motion commanded or replayed",
+  "path_before": [
+    [
+      0.5926410556736498,
+      -0.1340085945291028,
+      3.2606178311716714
+    ],
+    [
+      0.640157213614969,
+      -0.165962209784767,
+      3.2520793452353063
+    ],
+    [
+      1.1398675709197141,
+      -0.06519782033038093,
+      3.552306104620711
+    ],
+    [
+      1.1392873977536442,
+      0.2348385546889359,
+      3.852269173062117
+    ],
+    [
+      1.7384133728060653,
+      0.8357112883514078,
+      3.852482283704489
+    ],
+    [
+      2.438262913482088,
+      1.1366565171905125,
+      3.2527801762638675
+    ],
+    [
+      2.4000000000000004,
+      1.0999999999999999,
+      3.2500000000000004
+    ]
+  ],
+  "path_after": [
+    [
+      0.5926410556736498,
+      -0.1340085945291028,
+      3.2606178311716714
+    ],
+    [
+      0.640157213614969,
+      -0.165962209784767,
+      3.2520793452353063
+    ],
+    [
+      1.1398675709197141,
+      -0.06519782033038093,
+      3.552306104620711
+    ],
+    [
+      1.1392873977536442,
+      0.2348385546889359,
+      3.852269173062117
+    ],
+    [
+      1.7384133728060653,
+      0.8357112883514078,
+      3.852482283704489
+    ],
+    [
+      2.438262913482088,
+      1.1366565171905125,
+      3.2527801762638675
+    ],
+    [
+      2.4000000000000004,
+      1.0999999999999999,
+      3.2500000000000004
+    ]
+  ],
+  "first_center_direct_skip_certified": false,
+  "samples": [
+    {
+      "source_ns": 19858619404757999,
+      "map_source_ns": 19858618974758000,
+      "actual_ned_m": [
+        0.600180692370653,
+        -0.13552059618558437,
+        3.2597094923621244
+      ],
+      "recorded_target_ned_m": [
+        0.640157213614969,
+        -0.165962209784767,
+        3.2520793452353063
+      ],
+      "recomputed_target_ned_m": [
+        0.640157213614969,
+        -0.165962209784767,
+        3.2520793452353063
+      ],
+      "original_target_direct_edge": true,
+      "new_target_direct_edge": true,
+      "actual_to_next_waypoint_certified": false
+    },
+    {
+      "source_ns": 19858619614758000,
+      "map_source_ns": 19858618974758000,
+      "actual_ned_m": [
+        0.6070911382179186,
+        -0.13719883170572744,
+        3.2585818620306464
+      ],
+      "recorded_target_ned_m": [
+        0.640157213614969,
+        -0.165962209784767,
+        3.2520793452353063
+      ],
+      "recomputed_target_ned_m": [
+        0.640157213614969,
+        -0.165962209784767,
+        3.2520793452353063
+      ],
+      "original_target_direct_edge": true,
+      "new_target_direct_edge": true,
+      "actual_to_next_waypoint_certified": false
+    },
+    {
+      "source_ns": 19858619824757997,
+      "map_source_ns": 19858618974758000,
+      "actual_ned_m": [
+        0.6131273999445849,
+        -0.13855254161026842,
+        3.256657116669691
+      ],
+      "recorded_target_ned_m": [
+        0.640157213614969,
+        -0.165962209784767,
+        3.2520793452353063
+      ],
+      "recomputed_target_ned_m": [
+        0.640157213614969,
+        -0.165962209784767,
+        3.2520793452353063
+      ],
+      "original_target_direct_edge": true,
+      "new_target_direct_edge": true,
+      "actual_to_next_waypoint_certified": false
+    },
+    {
+      "source_ns": 19858622104757998,
+      "map_source_ns": 19858620974758000,
+      "actual_ned_m": [
+        0.6636144905834663,
+        -0.1515959417230688,
+        3.2285601424383126
+      ],
+      "recorded_target_ned_m": [
+        0.640157213614969,
+        -0.165962209784767,
+        3.2520793452353063
+      ],
+      "recomputed_target_ned_m": null,
+      "original_target_direct_edge": true,
+      "new_target_direct_edge": false,
+      "actual_to_next_waypoint_certified": false
+    },
+    {
+      "source_ns": 19858622314757999,
+      "map_source_ns": 19858620974758000,
+      "actual_ned_m": [
+        0.6651680843487162,
+        -0.15219579321157767,
+        3.226044963925143
+      ],
+      "recorded_target_ned_m": [
+        0.640157213614969,
+        -0.165962209784767,
+        3.2520793452353063
+      ],
+      "recomputed_target_ned_m": null,
+      "original_target_direct_edge": true,
+      "new_target_direct_edge": false,
+      "actual_to_next_waypoint_certified": false
+    },
+    {
+      "source_ns": 19858625944757998,
+      "map_source_ns": 19858625474758000,
+      "actual_ned_m": [
+        0.6885267100836804,
+        -0.15801805913845587,
+        3.1845251281841938
+      ],
+      "recorded_target_ned_m": [
+        0.640157213614969,
+        -0.165962209784767,
+        3.2520793452353063
+      ],
+      "recomputed_target_ned_m": null,
+      "original_target_direct_edge": true,
+      "new_target_direct_edge": false,
+      "actual_to_next_waypoint_certified": false
+    },
+    {
+      "source_ns": 19858626194757998,
+      "map_source_ns": 19858625474758000,
+      "actual_ned_m": [
+        0.692110385469506,
+        -0.15888564366459715,
+        3.1802183927636754
+      ],
+      "recorded_target_ned_m": [
+        0.640157213614969,
+        -0.165962209784767,
+        3.2520793452353063
+      ],
+      "recomputed_target_ned_m": null,
+      "original_target_direct_edge": true,
+      "new_target_direct_edge": false,
+      "actual_to_next_waypoint_certified": false
+    },
+    {
+      "source_ns": 19858626404757999,
+      "map_source_ns": 19858625474758000,
+      "actual_ned_m": [
+        0.6926045835030857,
+        -0.1597630043844784,
+        3.1790690555750385
+      ],
+      "recorded_target_ned_m": [
+        0.640157213614969,
+        -0.165962209784767,
+        3.2520793452353063
+      ],
+      "recomputed_target_ned_m": null,
+      "original_target_direct_edge": true,
+      "new_target_direct_edge": false,
+      "actual_to_next_waypoint_certified": false
+    },
+    {
+      "source_ns": 19858626614758000,
+      "map_source_ns": 19858625474758000,
+      "actual_ned_m": [
+        0.6921757134538633,
+        -0.15954914383083493,
+        3.178984242146436
+      ],
+      "recorded_target_ned_m": [
+        0.640157213614969,
+        -0.165962209784767,
+        3.2520793452353063
+      ],
+      "recomputed_target_ned_m": null,
+      "original_target_direct_edge": true,
+      "new_target_direct_edge": false,
+      "actual_to_next_waypoint_certified": false
+    },
+    {
+      "source_ns": 19858626824757997,
+      "map_source_ns": 19858625474758000,
+      "actual_ned_m": [
+        0.6911294769240204,
+        -0.15994534122621742,
+        3.178891494540918
+      ],
+      "recorded_target_ned_m": [
+        0.640157213614969,
+        -0.165962209784767,
+        3.2520793452353063
+      ],
+      "recomputed_target_ned_m": null,
+      "original_target_direct_edge": true,
+      "new_target_direct_edge": false,
+      "actual_to_next_waypoint_certified": false
+    },
+    {
+      "source_ns": 19858632544757999,
+      "map_source_ns": 19858632174758000,
+      "actual_ned_m": [
+        0.6802960670134307,
+        -0.16452346195367734,
+        3.1351157064226856
+      ],
+      "recorded_target_ned_m": [
+        0.640157213614969,
+        -0.165962209784767,
+        3.2520793452353063
+      ],
+      "recomputed_target_ned_m": [
+        0.640157213614969,
+        -0.165962209784767,
+        3.2520793452353063
+      ],
+      "original_target_direct_edge": true,
+      "new_target_direct_edge": true,
+      "actual_to_next_waypoint_certified": false
+    },
+    {
+      "source_ns": 19858632744757999,
+      "map_source_ns": 19858632174758000,
+      "actual_ned_m": [
+        0.6796358001915992,
+        -0.16471062051010846,
+        3.1340138567905824
+      ],
+      "recorded_target_ned_m": [
+        0.640157213614969,
+        -0.165962209784767,
+        3.2520793452353063
+      ],
+      "recomputed_target_ned_m": [
+        0.640157213614969,
+        -0.165962209784767,
+        3.2520793452353063
+      ],
+      "original_target_direct_edge": true,
+      "new_target_direct_edge": true,
+      "actual_to_next_waypoint_certified": false
+    },
+    {
+      "source_ns": 19858632954758000,
+      "map_source_ns": 19858632174758000,
+      "actual_ned_m": [
+        0.6793184492020965,
+        -0.16453667870314956,
+        3.1336059444269395
+      ],
+      "recorded_target_ned_m": [
+        0.640157213614969,
+        -0.165962209784767,
+        3.2520793452353063
+      ],
+      "recomputed_target_ned_m": [
+        0.640157213614969,
+        -0.165962209784767,
+        3.2520793452353063
+      ],
+      "original_target_direct_edge": true,
+      "new_target_direct_edge": true,
+      "actual_to_next_waypoint_certified": false
+    },
+    {
+      "source_ns": 19858633194757998,
+      "map_source_ns": 19858632174758000,
+      "actual_ned_m": [
+        0.6789461992972489,
+        -0.16423525780199977,
+        3.1341259894542963
+      ],
+      "recorded_target_ned_m": [
+        0.640157213614969,
+        -0.165962209784767,
+        3.2520793452353063
+      ],
+      "recomputed_target_ned_m": [
+        0.640157213614969,
+        -0.165962209784767,
+        3.2520793452353063
+      ],
+      "original_target_direct_edge": true,
+      "new_target_direct_edge": true,
+      "actual_to_next_waypoint_certified": false
+    },
+    {
+      "source_ns": 19858633414757997,
+      "map_source_ns": 19858632174758000,
+      "actual_ned_m": [
+        0.6788260558220183,
+        -0.16387854398168472,
+        3.1350660761670692
+      ],
+      "recorded_target_ned_m": [
+        0.640157213614969,
+        -0.165962209784767,
+        3.2520793452353063
+      ],
+      "recomputed_target_ned_m": [
+        0.640157213614969,
+        -0.165962209784767,
+        3.2520793452353063
+      ],
+      "original_target_direct_edge": true,
+      "new_target_direct_edge": true,
+      "actual_to_next_waypoint_certified": false
+    },
+    {
+      "source_ns": 19858633614758000,
+      "map_source_ns": 19858632174758000,
+      "actual_ned_m": [
+        0.6795338393889604,
+        -0.16463065377735006,
+        3.1364684138829952
+      ],
+      "recorded_target_ned_m": [
+        0.640157213614969,
+        -0.165962209784767,
+        3.2520793452353063
+      ],
+      "recomputed_target_ned_m": [
+        0.640157213614969,
+        -0.165962209784767,
+        3.2520793452353063
+      ],
+      "original_target_direct_edge": true,
+      "new_target_direct_edge": true,
+      "actual_to_next_waypoint_certified": false
+    }
+  ]
+}

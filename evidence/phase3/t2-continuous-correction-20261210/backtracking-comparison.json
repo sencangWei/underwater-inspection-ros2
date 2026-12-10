@@ -1,0 +1,128 @@
+{
+  "01": {
+    "baseline": {
+      "support": {
+        "factors": 11,
+        "max_internal_update_gap_s": 7.700000003,
+        "max_support_age_after_first_update_s": 8.369999999,
+        "max_stale_span_including_start_s": 5.280000001,
+        "fresh_count": 1264
+      },
+      "seam": {
+        "rms_m": 0.3204267272470488,
+        "end_error_m": 0.5620159816168199,
+        "max_step_m": 0.00941117341155322,
+        "max_at_acceptance_step_m": 0.009008634553065373,
+        "max_step_dt_s": 0.02
+      }
+    },
+    "backtracking": {
+      "support": {
+        "factors": 11,
+        "max_internal_update_gap_s": 7.700000003,
+        "max_support_age_after_first_update_s": 8.369999999,
+        "max_stale_span_including_start_s": 5.280000001,
+        "fresh_count": 1264
+      },
+      "seam": {
+        "rms_m": 0.3204267272470488,
+        "end_error_m": 0.5620159816168199,
+        "max_step_m": 0.00941117341155322,
+        "max_at_acceptance_step_m": 0.009008634553065373,
+        "max_step_dt_s": 0.02
+      }
+    },
+    "added": [],
+    "displaced": []
+  },
+  "04": {
+    "baseline": {
+      "support": {
+        "factors": 11,
+        "max_internal_update_gap_s": 6.5,
+        "max_support_age_after_first_update_s": 7.380000002,
+        "max_stale_span_including_start_s": 5.380000002,
+        "fresh_count": 1212
+      },
+      "seam": {
+        "rms_m": 0.3004768585423463,
+        "end_error_m": 0.3972715293444592,
+        "max_step_m": 0.010745847129292437,
+        "max_at_acceptance_step_m": 0.010745847129292437,
+        "max_step_dt_s": 0.02
+      }
+    },
+    "backtracking": {
+      "support": {
+        "factors": 11,
+        "max_internal_update_gap_s": 5.0,
+        "max_support_age_after_first_update_s": 5.880000002,
+        "max_stale_span_including_start_s": 5.380000002,
+        "fresh_count": 1288
+      },
+      "seam": {
+        "rms_m": 0.2923225294630362,
+        "end_error_m": 0.3858011111189756,
+        "max_step_m": 0.010136207990249719,
+        "max_at_acceptance_step_m": 0.010136207990249719,
+        "max_step_dt_s": 0.02
+      }
+    },
+    "added": [
+      {
+        "task_s": 33.589999998,
+        "body_displacement_error_offline_m": 0.00995023771288434,
+        "velocity_rank_ratio": [
+          0.31308941774663746,
+          0.3992720098628887
+        ],
+        "heldout_inliers": [
+          4,
+          6
+        ],
+        "heldout_plane_rms_m": 0.014847214793243137
+      },
+      {
+        "task_s": 36.589999998,
+        "body_displacement_error_offline_m": 0.01866261482327743,
+        "velocity_rank_ratio": [
+          0.35790167961106556,
+          0.3303757224132616
+        ],
+        "heldout_inliers": [
+          5,
+          6
+        ],
+        "heldout_plane_rms_m": 0.02503446629285393
+      }
+    ],
+    "displaced": [
+      {
+        "task_s": 35.089999998,
+        "body_displacement_error_offline_m": 0.00956894900214804,
+        "velocity_rank_ratio": [
+          0.4744355370398847,
+          0.40994384013807106
+        ],
+        "heldout_inliers": [
+          6,
+          4
+        ],
+        "heldout_plane_rms_m": 0.023203765259251642
+      },
+      {
+        "task_s": 38.089999998,
+        "body_displacement_error_offline_m": 0.022448375249107862,
+        "velocity_rank_ratio": [
+          0.3485486861708868,
+          0.3520155226138236
+        ],
+        "heldout_inliers": [
+          3,
+          3
+        ],
+        "heldout_plane_rms_m": 0.018162852191558294
+      }
+    ]
+  }
+}

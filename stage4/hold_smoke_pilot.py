@@ -122,6 +122,17 @@ class HoldSmoke(base.Pilot):
             from demo_svin2_profile import pending_pose_notice
             self.pending_pose_notice = pending_pose_notice
         self.pair_neutral_tick = None
+        self.demo_pose_gap_neutral = os.environ.get('STAGE4_DEMO_POSE_GAP_NEUTRAL') == '1'
+        self.pose_gap_tick = None
+        if self.demo_pose_gap_neutral:
+            from demo_svin2_profile import brief_pose_gap, recovered_pose_gap
+            lane = json.loads((self.args.config/'render_lane.json').read_text())
+            if (self.args.feedback_source!='svin2' or pace!=1. or self.demo_pair_neutral
+                    or lane.get('demo_pose_gap_neutral') is not True
+                    or lane.get('camera_height')!=720 or lane.get('estimator_image_height')!=720
+                    or lane.get('event_pair_dispatch') is not True):
+                raise ValueError('pose-gap neutral is only for the original-rate native 720p B0 estimate demo')
+            self.brief_pose_gap, self.recovered_pose_gap = brief_pose_gap, recovered_pose_gap
         self.last_admitted_pose = None
         self.last_admitted_epoch = None
         self.contact=None
@@ -333,6 +344,24 @@ class HoldSmoke(base.Pilot):
             return
         if sample is None or not depth_ok:
             status=self.health[next(reversed(self.health))] if self.health else {}
+            if self.pose_gap_tick is not None:
+                return self.fail('pose_gap_neutral_not_recovered', latest_router_reason=status.get('reason'))
+            if (self.demo_pose_gap_neutral and depth_ok and 0<=time.monotonic()-depth[2]<=.15
+                    and sample is None and not self.contact and self.brief_pose_gap(
+                        status,self.tick,self.last_admitted_epoch,self.last_admitted_pose,
+                        self.hold.config.pose_max_age_ns)):
+                self.pose_gap_tick = self.tick
+                self.loss_count += 1
+                self.hold_since = None
+                self.hold.pause_feedback()
+                self.velocity.reset()
+                self.z_integral = 0.
+                self.emit_joy(elapsed)
+                self.send(fz=self.z_ff)
+                self.report('pose_gap_neutral', old_pose_stamp_ns=self.last_admitted_pose,
+                            depth_stamp_ns=depth[0], feedback_epoch=self.last_admitted_epoch,
+                            wrench_frd=(0.,0.,self.z_ff,0.), latest_router_reason=status.get('reason'))
+                return
             if (self.demo_pair_neutral and depth_ok and sample is None and not self.contact
                     and self.pair_neutral_tick is None
                     and self.pending_pose_notice(status, self.tick, self.last_admitted_epoch,
@@ -351,10 +380,26 @@ class HoldSmoke(base.Pilot):
         if self.pair_neutral_tick is not None and not 0 < self.tick-self.pair_neutral_tick <= 30_000_000:
             return self.fail('pair_join_neutral_cycle_timeout')
         self.pair_neutral_tick = None
-        self.emit_joy(elapsed)
         pose,vel,stamp=sample
         status=self.health[stamp]
         epoch=status['clock_map_id']
+        if self.pose_gap_tick is not None:
+            next_joy=next(reversed(self.joys.values()),None)
+            cfg=self.hold.config
+            if (self.contact or not 0<=time.monotonic()-depth[2]<=.15 or next_joy is None
+                    or next_joy.stamp_ns<self.pose_gap_tick
+                    or not fresh(next_joy.stamp_ns,self.tick,cfg.input_max_age_ns)
+                    or not self.recovered_pose_gap(status,self.tick,self.pose_gap_tick,
+                        self.last_admitted_epoch,self.last_admitted_pose,stamp,cfg.pose_max_age_ns,
+                        MAX_RELEASE_BRACKET_NS['svin2'])):
+                return self.fail('pose_gap_neutral_not_recovered', newest_pose_stamp_ns=stamp)
+            pause=self.tick-self.pose_gap_tick
+            self.recovery_count += 1
+            self.paused_ns += pause
+            self.report('pose_gap_recovered', new_pose_stamp_ns=stamp, old_pose_stamp_ns=self.last_admitted_pose,
+                        feedback_epoch=epoch, pause_ns=pause, joy_stamp_ns=next_joy.stamp_ns)
+            self.pose_gap_tick = None
+        self.emit_joy(elapsed)
         self.last_admitted_pose, self.last_admitted_epoch = stamp, epoch
         p=PoseSample(stamp,epoch,tuple(pose[:2]),depth[1],pose[5])
         v=VelocitySample(stamp,epoch,world_xy(pose[5],vel[:2]))
@@ -481,7 +526,8 @@ class HoldSmoke(base.Pilot):
                                  if self.hold_since is not None and self.disturbance_observed is not None else None)
         if observation_begin is not None and self.tick-observation_begin>=HOLD_NS:
             self.finished=self.tick
-            self.report('task_finished',loss_count=0,recovery_count=0,task_reference_completed=True,paused_ns=0)
+            self.report('task_finished',loss_count=self.loss_count,recovery_count=self.recovery_count,
+                        task_reference_completed=True,paused_ns=self.paused_ns)
 
     def in_open_b0(self, ne, depth):
         # Surveyed simulation corridor for this fixture only, not live sensing.

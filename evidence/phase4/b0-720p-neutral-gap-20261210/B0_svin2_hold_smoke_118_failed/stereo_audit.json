@@ -1,0 +1,337 @@
+{
+  "run": ".local/b0-720p-guard-raw.MJhtwK/B0_svin2_hold_smoke_118_failed",
+  "scope": "Acquisition metadata, exact source-stamp pairing and frozen configuration only. No pixel content, SVIn2 feature tracking, accuracy, or closed-loop claims.",
+  "expected": {
+    "width": 1280,
+    "height": 720,
+    "encoding": "rgb8",
+    "hfov_deg": 75.0,
+    "k": [
+      834.0642386183716,
+      0,
+      640.0,
+      0,
+      834.0642386183716,
+      360.0,
+      0,
+      0,
+      1
+    ],
+    "require_native_raster": true
+  },
+  "streams": {
+    "left_image": {
+      "topic": "/bluerov2/stereo/left/image_color",
+      "observed": {
+        "unique": 145,
+        "first_source_ns": 33097436433631000,
+        "last_source_ns": 33097450833630996,
+        "hz": 10.000000002777778,
+        "source_gaps": {
+          "n": 144,
+          "median_ms": 100.0,
+          "p95_ms": 110.0,
+          "min_ms": 79.999996,
+          "max_ms": 110.000004,
+          "negative": 0
+        }
+      },
+      "metadata": [
+        {
+          "frame_id": "bluerov2/camera_left",
+          "width": 1280,
+          "height": 720,
+          "encoding": "rgb8",
+          "is_bigendian": 0,
+          "step": 3840,
+          "data_bytes": 2764800,
+          "payload_complete": true,
+          "count": 145,
+          "first_source_ns": 33097436433631000
+        }
+      ],
+      "timing_flags": {},
+      "common_window": {
+        "unique": 145,
+        "first_source_ns": 33097436433631000,
+        "last_source_ns": 33097450833630996,
+        "hz": 10.000000002777778,
+        "source_gaps": {
+          "n": 144,
+          "median_ms": 100.0,
+          "p95_ms": 110.0,
+          "min_ms": 79.999996,
+          "max_ms": 110.000004,
+          "negative": 0
+        }
+      },
+      "excluded_before": 0,
+      "excluded_after": 0
+    },
+    "left_info": {
+      "topic": "/bluerov2/stereo/left/camera_info",
+      "observed": {
+        "unique": 145,
+        "first_source_ns": 33097436433631000,
+        "last_source_ns": 33097450833630996,
+        "hz": 10.000000002777778,
+        "source_gaps": {
+          "n": 144,
+          "median_ms": 100.0,
+          "p95_ms": 110.0,
+          "min_ms": 79.999996,
+          "max_ms": 110.000004,
+          "negative": 0
+        }
+      },
+      "metadata": [
+        {
+          "frame_id": "bluerov2/camera_left",
+          "width": 1280,
+          "height": 720,
+          "k": [
+            834.0642386183716,
+            0.0,
+            640.0,
+            0.0,
+            834.0642386183716,
+            360.0,
+            0.0,
+            0.0,
+            1.0
+          ],
+          "p": [
+            834.0642386183716,
+            0.0,
+            640.0,
+            0.0,
+            0.0,
+            834.0642386183716,
+            360.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            0.0
+          ],
+          "distortion_model": "plumb_bob",
+          "count": 145,
+          "first_source_ns": 33097436433631000
+        }
+      ],
+      "timing_flags": {},
+      "common_window": {
+        "unique": 145,
+        "first_source_ns": 33097436433631000,
+        "last_source_ns": 33097450833630996,
+        "hz": 10.000000002777778,
+        "source_gaps": {
+          "n": 144,
+          "median_ms": 100.0,
+          "p95_ms": 110.0,
+          "min_ms": 79.999996,
+          "max_ms": 110.000004,
+          "negative": 0
+        }
+      },
+      "excluded_before": 0,
+      "excluded_after": 0
+    },
+    "right_image": {
+      "topic": "/bluerov2/stereo/right/image_color",
+      "observed": {
+        "unique": 145,
+        "first_source_ns": 33097436433631000,
+        "last_source_ns": 33097450833630996,
+        "hz": 10.000000002777778,
+        "source_gaps": {
+          "n": 144,
+          "median_ms": 100.0,
+          "p95_ms": 110.0,
+          "min_ms": 79.999996,
+          "max_ms": 110.000004,
+          "negative": 0
+        }
+      },
+      "metadata": [
+        {
+          "frame_id": "bluerov2/camera_right",
+          "width": 1280,
+          "height": 720,
+          "encoding": "rgb8",
+          "is_bigendian": 0,
+          "step": 3840,
+          "data_bytes": 2764800,
+          "payload_complete": true,
+          "count": 145,
+          "first_source_ns": 33097436433631000
+        }
+      ],
+      "timing_flags": {},
+      "common_window": {
+        "unique": 145,
+        "first_source_ns": 33097436433631000,
+        "last_source_ns": 33097450833630996,
+        "hz": 10.000000002777778,
+        "source_gaps": {
+          "n": 144,
+          "median_ms": 100.0,
+          "p95_ms": 110.0,
+          "min_ms": 79.999996,
+          "max_ms": 110.000004,
+          "negative": 0
+        }
+      },
+      "excluded_before": 0,
+      "excluded_after": 0
+    },
+    "right_info": {
+      "topic": "/bluerov2/stereo/right/camera_info",
+      "observed": {
+        "unique": 145,
+        "first_source_ns": 33097436433631000,
+        "last_source_ns": 33097450833630996,
+        "hz": 10.000000002777778,
+        "source_gaps": {
+          "n": 144,
+          "median_ms": 100.0,
+          "p95_ms": 110.0,
+          "min_ms": 79.999996,
+          "max_ms": 110.000004,
+          "negative": 0
+        }
+      },
+      "metadata": [
+        {
+          "frame_id": "bluerov2/camera_right",
+          "width": 1280,
+          "height": 720,
+          "k": [
+            834.0642386183716,
+            0.0,
+            640.0,
+            0.0,
+            834.0642386183716,
+            360.0,
+            0.0,
+            0.0,
+            1.0
+          ],
+          "p": [
+            834.0642386183716,
+            0.0,
+            640.0,
+            0.0,
+            0.0,
+            834.0642386183716,
+            360.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            0.0
+          ],
+          "distortion_model": "plumb_bob",
+          "count": 145,
+          "first_source_ns": 33097436433631000
+        }
+      ],
+      "timing_flags": {},
+      "common_window": {
+        "unique": 145,
+        "first_source_ns": 33097436433631000,
+        "last_source_ns": 33097450833630996,
+        "hz": 10.000000002777778,
+        "source_gaps": {
+          "n": 144,
+          "median_ms": 100.0,
+          "p95_ms": 110.0,
+          "min_ms": 79.999996,
+          "max_ms": 110.000004,
+          "negative": 0
+        }
+      },
+      "excluded_before": 0,
+      "excluded_after": 0
+    }
+  },
+  "violations": {},
+  "scene_config": {
+    "path": ".local/b0-720p-guard-raw.MJhtwK/B0_svin2_hold_smoke_118_failed/config_snapshot/robot.scn",
+    "cameras": {
+      "left": {
+        "width": 1280,
+        "height": 720,
+        "hfov_deg": 75.0,
+        "rate_hz": 10.0
+      },
+      "right": {
+        "width": 1280,
+        "height": 720,
+        "hfov_deg": 75.0,
+        "rate_hz": 10.0
+      }
+    },
+    "matches_requested": true
+  },
+  "svin2_config": {
+    "path": ".local/b0-720p-guard-raw.MJhtwK/B0_svin2_hold_smoke_118_failed/config_snapshot/svin2-application.yaml",
+    "native_full_raster": true,
+    "image_dimension": [
+      [
+        1280,
+        720
+      ],
+      [
+        1280,
+        720
+      ]
+    ],
+    "focal_length": [
+      [
+        834.0642386183716,
+        834.0642386183717
+      ],
+      [
+        834.0642386183716,
+        834.0642386183717
+      ]
+    ],
+    "principal_point": [
+      [
+        640.0,
+        360.0
+      ],
+      [
+        640.0,
+        360.0
+      ]
+    ],
+    "resize_factor": 1.0
+  },
+  "bag_splits": [
+    "raw/raw_0.db3"
+  ],
+  "pairing": {
+    "window_policy": "intersection of recorded left/right image source spans",
+    "window_ns": [
+      33097436433631000,
+      33097450833630996
+    ],
+    "exact_pair_cadence": {
+      "unique": 145,
+      "first_source_ns": 33097436433631000,
+      "last_source_ns": 33097450833630996,
+      "hz": 10.000000002777778,
+      "source_gaps": {
+        "n": 144,
+        "median_ms": 100.0,
+        "p95_ms": 110.0,
+        "min_ms": 79.999996,
+        "max_ms": 110.000004,
+        "negative": 0
+      }
+    }
+  },
+  "passed": true
+}

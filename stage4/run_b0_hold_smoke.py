@@ -328,7 +328,8 @@ def cpu_mask(value):
 @contextmanager
 def placement(runner, native_cpus, aux_cpus, simulator=None, render_env=None, dispatch=False,
               native_trace=False, proportional_brake=False, limit_brake_integral=False,
-              trace_visual_support=False, demo_pair_neutral=False, projection_prefilter=False):
+              trace_visual_support=False, demo_pair_neutral=False, projection_prefilter=False,
+              demo_pose_gap_neutral=False):
     original = runner.spawn
 
     def spawn(log, jobs, label, argv, extra_env=None):
@@ -347,7 +348,8 @@ def placement(runner, native_cpus, aux_cpus, simulator=None, render_env=None, di
         if label == 'pilot':
             extra_env = {**(extra_env or {}), 'STAGE4_PROPORTIONAL_BRAKE': str(int(proportional_brake)),
                          'STAGE4_LIMIT_BRAKE_INTEGRAL': str(int(limit_brake_integral)),
-                         'STAGE4_DEMO_PAIR_NEUTRAL': str(int(demo_pair_neutral))}
+                         'STAGE4_DEMO_PAIR_NEUTRAL': str(int(demo_pair_neutral)),
+                         'STAGE4_DEMO_POSE_GAP_NEUTRAL': str(int(demo_pose_gap_neutral))}
         mask = native_cpus if label == 'svin2' else aux_cpus
         if mask:
             argv = ['taskset', '--cpu-list', ','.join(map(str, sorted(mask))), *argv]
@@ -364,6 +366,8 @@ def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument('--sequence', required=True, type=int)
     cli.add_argument('--domain', required=True, type=int)
+    cli.add_argument('--evidence-root', type=Path, default=ROOT/'evidence/phase4',
+                     help='existing filesystem for the run record and raw bag')
     cli.add_argument('--feedback-source', choices=('truth', 'svin2'), default='truth')
     cli.add_argument('--physics-only', action='store_true',
                      help='no OpenGL or optical/sonar sensors, truth control probe only')
@@ -412,8 +416,11 @@ def main():
                      help='isolated B0 A/B with a lower per-eye feature cap, keeping native 720p and 10 Hz')
     cli.add_argument('--physics-workers', type=int, choices=(4,),
                      help='isolate a four-worker Stonefish physics pool on the native 720p B0 lane')
-    cli.add_argument('--demo-pair-neutral', action='store_true',
+    neutral = cli.add_mutually_exclusive_group()
+    neutral.add_argument('--demo-pair-neutral', action='store_true',
                      help='one zero-horizontal cycle awaiting a valid notified odometry pair, B0 demo only')
+    neutral.add_argument('--demo-pose-gap-neutral', action='store_true',
+                     help='one zero-horizontal B0 cycle after actual pose expiry, requiring a newer state to resume')
     cli.add_argument('--trace-visual-support', action='store_true',
                      help='record native per-eye feature and initialized-landmark observations')
     cli.add_argument('--wall-pace', type=float, default=1., help='diagnostic simulated seconds per wall second')
@@ -453,6 +460,9 @@ def main():
         cli.error('physics worker comparison requires --demo-estimator-budget')
     if args.demo_pair_neutral and not (args.demo_estimator_budget and args.dispatch_on_pair):
         cli.error('demo neutral pair join requires the explicit estimator budget and exact-pair dispatch')
+    if args.demo_pose_gap_neutral and not (args.case=='B0' and args.demo_estimator_budget
+            and args.dispatch_on_pair and args.wall_pace==1. and args.estimator_image_height is None):
+        cli.error('demo pose-gap neutral requires original-rate native 720p B0 estimator and exact pairs')
     if (args.estimator_image_height is not None
             and (args.feedback_source != 'svin2' or args.case!='B0'
                  or (args.camera_height,args.estimator_image_height) not in ESTIMATOR_RESIZE)):
@@ -486,7 +496,10 @@ def main():
     profile = SVIN2_PROFILE if source == 'svin2' else ()
     lane = ('hold_disturbance' if args.current_after_hold else
             'hold_physics' if args.physics_only else 'hold_smoke')
-    out = ROOT / 'evidence/phase4' / f'{args.case}_{source}_{lane}_{args.sequence:02d}'
+    evidence_root=args.evidence_root.resolve()
+    if not evidence_root.is_dir():
+        cli.error('--evidence-root must be an existing directory')
+    out = evidence_root / f'{args.case}_{source}_{lane}_{args.sequence:02d}'
     try:
         native = (verified_full_qr(args.svin2_full_qr_build, run_comparison.NATIVE)
                   if args.svin2_full_qr_build is not None else None)
@@ -588,6 +601,7 @@ def main():
                          projection_prefilter=args.projection_prefilter,
                          physics_workers=args.physics_workers,
                          demo_pair_neutral=args.demo_pair_neutral,
+                         demo_pose_gap_neutral=args.demo_pose_gap_neutral,
                          trace_visual_support=args.trace_visual_support,
                          render_core_probe=bool(args.render_core_probe),
                          render_runtime_marker=render_runtime_marker,
@@ -608,7 +622,7 @@ def main():
     with placement(run_comparison, args.native_cpus, args.aux_cpus, paced_sim, render_env,
                    args.dispatch_on_pair, args.svin2_native_timing_build is not None,
                    args.proportional_brake,args.limit_brake_integral,args.trace_visual_support,args.demo_pair_neutral,
-                   args.projection_prefilter):
+                   args.projection_prefilter,demo_pose_gap_neutral=args.demo_pose_gap_neutral):
         capture_exit = run_comparison.main(
             [args.case, source, str(args.sequence), '--domain', str(args.domain), *profile],
             output_dir=out,
@@ -661,6 +675,8 @@ def main():
         result = score(out, feedback_source=source)
         result['case'] = args.case
         result['requested_sim_seconds_per_wall_second'] = args.wall_pace
+        if args.demo_pose_gap_neutral:
+            result['demo_pose_gap_neutral_enabled'] = True
     except (OSError, ValueError) as error:
         result = dict(case=args.case, feedback_source=source, passed=False, error=str(error))
     with (out / 'hold_score.json').open('x', encoding='utf-8') as stream:

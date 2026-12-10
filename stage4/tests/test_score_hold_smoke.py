@@ -109,6 +109,26 @@ def test_svin2_scores_only_explicit_estimated_feedback(tmp_path):
     assert 'not independent physical evaluation' in result['metric_frame']
 
 
+def test_svin2_neutral_cycle_is_not_continuous_hold_even_with_small_sample_gap(tmp_path):
+    rows=log_rows()
+    for row in rows:
+        row['feedback_source']='svin2'
+    t=rows[20]['source_ns']
+    gap=dict(event='pose_gap_neutral', source_ns=t+20_000_000, feedback_source='svin2',
+             wrench_frd=[0.,0.,-1.,0.])
+    resumed=dict(event='pose_gap_recovered', source_ns=t+40_000_000, feedback_source='svin2',
+                 pause_ns=20_000_000)
+    rows[21:21]=[gap,resumed]
+    write_log(tmp_path,rows)
+    result=score(tmp_path,feedback_source='svin2')
+    assert not result['passed'] and result['continuous_hold_s']<10
+    assert result['pose_gap_neutral_cycles']==result['pose_gap_recoveries']==1
+    gap['wrench_frd'][0]=1.
+    write_log(tmp_path,rows)
+    with pytest.raises(ValueError,match='without horizontal or yaw wrench'):
+        score(tmp_path,feedback_source='svin2')
+
+
 def test_provisional_brake_and_source_aligned_lock_are_distinct(tmp_path):
     rows=log_rows()
     rows[0]['source_ns']=NS+100_000_000

@@ -6,7 +6,7 @@ import numpy as np
 from scipy.spatial.transform import Rotation
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from t2_sector_warm_start import damped_iterate, retry, transported_seed
+from t2_sector_warm_start import backtracking_iterate, backtracking_retry, damped_iterate, retry, transported_seed
 
 
 def test_causal_seed_rejects_late_or_stale_prior_and_transports_heading():
@@ -43,3 +43,32 @@ def test_damping_breaks_two_cycle_without_faking_step_convergence():
     assert np.allclose(damped_iterate(fitter, [], [.1, .05], 1., None), [0., 0.])
     fitter.R['maximum_iterations_per_gate'] = 2
     assert damped_iterate(fitter, [], [.1, .05], 1., None) is None
+
+
+def test_backtracking_rejects_out_of_bound_step_and_rechecks_unscaled_convergence():
+    desired = np.array([.1,.2])
+    rows = np.tile(np.eye(2),(2,1))
+    fitter = SimpleNamespace(
+        R=dict(correspondence_gate_m=[.45],maximum_iterations_per_gate=2,
+               huber_transition_m=.1,search_maximum_translation_m=1.),
+        POLICY=dict(maximum_horizontal_speed_mps=.3,convergence_translation_m=.001),
+        held_mask=lambda indices: np.zeros(indices.shape,dtype=bool),
+        clouds=lambda _data,v,_retain,_surfels: (v,v),
+        compare=lambda a,_b,_gate: (rows@(a-desired),.25*rows,np.ones(4)),
+    )
+    data = [(None,np.arange(4),None)]*2
+    assert np.allclose(backtracking_iterate(fitter,data,[0.,0.],1.,None),desired)
+    fitter.R['maximum_iterations_per_gate'] = 1
+    assert backtracking_iterate(fitter,data,[0.,0.],1.,None) is None
+
+
+def test_backtracking_only_retries_no_solution_and_restores_original_solver():
+    old_iterator = lambda *_: None
+    result = {'status':'rejected','reason':'ambiguous_velocity_minima'}
+    fitter = SimpleNamespace(iterate=old_iterator,fit=lambda *_,**__: result)
+    assert backtracking_retry(fitter,result,[],1.,0.) is result
+    base = {'status':'rejected','reason':'no_bounded_converged_velocity_fit'}
+    trial = backtracking_retry(fitter,base,[],1.,0.)
+    assert trial['status']=='rejected'
+    assert trial['reason']==base['reason'] and trial['backtracking_status']==result['reason']
+    assert fitter.iterate is old_iterator

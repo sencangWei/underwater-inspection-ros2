@@ -8,6 +8,7 @@ import math
 from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
+from time import perf_counter
 
 import numpy as np
 from nav_msgs.msg import Odometry
@@ -25,6 +26,7 @@ from export_b0_octomap_3d import check_native_file, map_stamp
 from local_mapping_odom import admitted_stamp, source_ns
 from project_guarded_native_b0 import RUNTIME, compile_decoder
 from run_native_3d_plan import CLEARANCE_M, CertifiedSpace, FLIP, load_leaves, query
+from import_octomap_leaves import load_native_binary_leaves
 from online_plan_handoff import (LivePose, MapKey, admit_route, live_input_rejection,
                                  request_from_live_pose)
 from online_bay_tracking import LEASE_TOPIC, certificate_hash, follow_target, native_identity
@@ -78,15 +80,17 @@ def live_request(now, stamp, message, alignment, transforms, epoch, pose, max_ma
     return request_from_live_pose(now,key,pose,max_map_age_ns=max_map_age_ns),None
 
 
-def decode_volume(decoder, message):
+def decode_volume(decoder, message, *, binary=False):
     data = message.data.tobytes()
     with TemporaryDirectory(prefix='b0-live-3d-query-') as path:
-        files = [Path(path)/name for name in ('payload.bin','native.ot','leaves.csv')]
+        files = [Path(path)/name for name in ('payload.bin','native.ot','leaves')]
         files[0].write_bytes(data)
-        subprocess.run([str(decoder),str(message.resolution),*map(str,files)],
+        subprocess.run([str(decoder),str(message.resolution),*map(str,files),
+                        *(['--binary-leaves'] if binary else [])],
                        check=True,capture_output=True,timeout=2.5)
         check_native_file(files[1],data)
-        return load_leaves(files[2],message.resolution,message.header.frame_id)
+        read_leaves=load_native_binary_leaves if binary else load_leaves
+        return read_leaves(files[2],message.resolution,message.header.frame_id)
 
 
 def decode_and_query(decoder, message, alignment, task, request=None):
@@ -127,23 +131,37 @@ def decode_and_query(decoder, message, alignment, task, request=None):
     return row
 
 
+def drop_start_voxel_center(path, cert):
+    """The A* connector should not act as a stop point if the next leg is clear."""
+    volume=cert.volume
+    if (len(path)>2 and path[1]==volume.center(volume.index(path[0]))
+            and cert.edge_free(path[0],path[2])):
+        return [path[0],*path[2:]]
+    return path
+
+
 def certify_tracking_map(decoder,message,alignment,task,request,path):
     r,t,_=alignment
-    volume=decode_volume(decoder,message)
+    started=perf_counter()
+    volume=decode_volume(decoder,message,binary=True)
+    decoded=perf_counter()
     cert=CertifiedSpace(volume,CLEARANCE_M)
+    prepared=perf_counter()
     world=lambda p: FLIP*(r.apply(FLIP*np.asarray(p))+t)
     local=lambda p: tuple(FLIP*r.inv().apply(FLIP*np.asarray(p)-t))
     edge=lambda a,b: cert.edge_free(world(a),world(b))
     if not path or follow_target(request.start_ned_m,path,edge) is None:
         planning=query(volume,world(request.start_ned_m),world(ENDPOINTS[1]),cert=cert)
-        path=tuple(local(p) for p in planning['path_ned_m'])
+        path=tuple(local(p) for p in drop_start_voxel_center(planning['path_ned_m'],cert))
         if path:
             path=(request.start_ned_m,*path[1:])
             handoff=admit_route(task[1],request,path,request.map_key,
                 LivePose(request.pose_source_ns,('local_ned','bluerov2/base_link'),request.start_ned_m,
                 task[4]),max_map_age_ns=task[5],max_join_m=.20,edge_free=edge)
             path=handoff.path_ned_m
-    return (path,edge)
+    return (path,edge,dict(decode_ms=round((decoded-started)*1000,1),
+                          clearance_ms=round((prepared-decoded)*1000,1),
+                          path_ms=round((perf_counter()-prepared)*1000,1)))
 
 
 def latest_task(path):
@@ -191,6 +209,7 @@ class Observer(Node):
         self.track_job_identity=None
         self.track_attempt=None
         self.track_epoch=None
+        self.track_last_event=None
         if self.tracking:
             self.guidance=self.create_publisher(String,LEASE_TOPIC,1)
             self.track_pool=ThreadPoolExecutor(max_workers=1)
@@ -218,6 +237,13 @@ class Observer(Node):
                 self.latest_native=newest
                 self.latest_tracking_message=message if newest is not None else None
 
+    def track_event(self,now,event,stamp=None,**details):
+        key=(event,stamp,details.get('reason'))
+        if self.track_last_event==key:
+            return
+        self.track_last_event=key
+        self.persist(dict(kind='tracking_'+event,source_ns=now,source_stamp_ns=stamp,**details))
+
     def track(self):
         start,finish=latest_task(self.pilot)
         if finish is None:
@@ -231,22 +257,30 @@ class Observer(Node):
             self.track_cache=None
             self.track_attempt=None
         if self.track_running is not None and self.track_running.done():
+            job_stamp,job_start=self.track_job_started
             try:
                 result=self.track_running.result()
+                self.track_event(now,'job_completed',job_stamp,
+                                 runtime_ms=round((perf_counter()-job_start)*1000,1),
+                                 latest_native_ns=self.latest_native[0] if self.latest_native else None,
+                                 path_points=len(result[0]),**result[2])
                 if self.track_job_identity[1]==epoch:
-                    self.track_cache=result
+                    self.track_cache=result[:2]
                     self.track_path=self.track_cache[0]
-            except (ValueError,OSError,RuntimeError,subprocess.SubprocessError):
+            except (ValueError,OSError,RuntimeError,subprocess.SubprocessError) as error:
+                self.track_event(now,'job_failed',job_stamp,reason=str(error))
                 self.track_cache=None
                 self.track_path=()
             self.track_running=None
         newest=self.latest_native
         if newest is None:
+            self.track_event(now,'waiting',reason='native_map_unavailable')
             return
         stamp,digest,resolution=newest
         msg=self.latest_tracking_message
         alignment=stable_alignment(self.transform,stamp)
         if msg is None or alignment is None:
+            self.track_event(now,'waiting',stamp,reason='map_tf_unbracketed')
             return
         pose_ns=status.get('source_ns')
         value=self.routed_poses.get(pose_ns)
@@ -254,6 +288,7 @@ class Observer(Node):
         request,reason=live_request(now,stamp,msg,alignment,self.transform,
                                     self.map_epochs.get(stamp),pose,self.max_map_age_ns)
         if reason:
+            self.track_event(now,'waiting',stamp,reason=reason,pose_source_ns=pose_ns)
             return
         current=(request.map_key.revision,epoch,resolution)
         path,edge=self.track_cache or ((),None)
@@ -267,18 +302,22 @@ class Observer(Node):
         if self.track_running is None and (self.track_job_identity!=current or retry):
             self.track_job_identity=current
             self.track_attempt=(now,pos)
+            self.track_job_started=(stamp,perf_counter())
             self.track_cache=None
+            self.track_event(now,'job_dispatched',stamp,pose_source_ns=pose_ns,start_ned_m=pos)
             task=(stamp,now,start,finish,status,self.max_map_age_ns)
             self.track_running=self.track_pool.submit(certify_tracking_map,self.decoder,msg,alignment,task,request,
                                                        self.track_path)
             return
         if target is None:
+            self.track_event(now,'waiting',stamp,reason='job_running' if self.track_running else 'no_certified_target')
             return
         row=dict(issued_ns=now,pose_source_ns=pose_ns,pose_ned_m=pos,map_source_ns=stamp,
                  native_payload_sha256=digest,native_resolution_m=resolution,
                  tf_sha256=certificate_hash(*alignment[:2]),clock_map_id=epoch,
                  target_ned_m=target,goal_ned_m=ENDPOINTS[1])
         self.guidance.publish(String(data=json.dumps(row,allow_nan=False)))
+        self.track_event(now,'lease_published',stamp,pose_source_ns=pose_ns,target_ned_m=target)
 
     def on_tf(self, message):
         for item in message.transforms:

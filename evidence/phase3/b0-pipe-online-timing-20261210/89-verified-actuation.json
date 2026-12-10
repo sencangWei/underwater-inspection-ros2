@@ -1,0 +1,70 @@
+{
+  "run": "B0_svin2_cross_pipe_survey_89_failed",
+  "scope": "paced simulation; proximity by source stamp is not a causality or timing calibration",
+  "light_recording": true,
+  "raw_stereo_recorded": [],
+  "handoff_task_s": 67.0,
+  "post_survey_s": 30.0,
+  "terminal_event": {
+    "event": "run_failed",
+    "source_ns": 19858194116218001,
+    "feedback_source": "svin2",
+    "reason": "live_bay_tracking_timeout"
+  },
+  "route_goal_observed": false,
+  "runner_completed": false,
+  "stops": {
+    "no_current_certified_target": 1
+  },
+  "guidance_messages": 0,
+  "tracking_started": 0,
+  "tracking_samples": 0,
+  "tracking_sample_map_pose_pairs_with_no_lease": 0,
+  "post_handoff_wrenches": 2498,
+  "nonzero_horizontal_wrenches": 0,
+  "nonzero_horizontal_wrenches_with_eligible_source_time_lease": 0,
+  "post_handoff_measured_thrust_samples": 3000,
+  "measurable_force_with_recent_nonzero_wrench_direction_matches": 0,
+  "measurable_force_with_recent_nonzero_wrench_samples": 0,
+  "peak_commanded_xy_n": 0.0,
+  "peak_measured_xy_n": 1.342803973871333,
+  "independent_bar30_depth": {
+    "samples": 300,
+    "first_m": 3.253595380290504,
+    "final_m": 3.209727640593561,
+    "min_m": 3.198378405839315,
+    "max_m": 3.253595380290504,
+    "latched_m": 3.250805446594582,
+    "max_abs_from_latch_m": 0.05242704075526694
+  },
+  "estimated_pose": {
+    "first_ned_m": [
+      0.5414060508980563,
+      -0.125860043587704,
+      3.2180982725167517
+    ],
+    "last_ned_m": [
+      0.6211904072654609,
+      -0.16647935033828165,
+      3.1828699442656188
+    ],
+    "displacement_m": 0.09621074115309643,
+    "displacement_xy_m": 0.08952916620777024,
+    "samples": 300
+  },
+  "truth_only_for_offline_comparison": {
+    "first_ned_m": [
+      -4.594816235813974,
+      -0.07325587516698039,
+      3.2507659767615453
+    ],
+    "last_ned_m": [
+      -4.4373869053190065,
+      -0.0987058199057617,
+      3.2138713962048033
+    ],
+    "displacement_m": 0.16368538072093908,
+    "displacement_xy_m": 0.15947317576100642,
+    "samples": 3001
+  }
+}

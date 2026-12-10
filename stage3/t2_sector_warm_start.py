@@ -93,3 +93,80 @@ def damping_retry(fit, base, data, dt, yaw, **args):
     if result["status"] != "accepted":
         return dict(base, damping_status=result["reason"], damping_fit=result)
     return dict(result, damping_status="accepted")
+
+
+def backtracking_iterate(fit, data, initial, dt, surfels):
+    """Reevaluate the robust training cost after each bounded ICP trial step."""
+    v = np.asarray(initial,dtype=float)
+    transition = fit.R["huber_transition_m"]
+
+    def huber(e):
+        e = abs(e)
+        return np.where(e<=transition,.5*e**2,transition*(e-.5*transition))
+
+    counts = sum(int(np.count_nonzero(~fit.held_mask(indices))) for _,indices,_ in data)
+
+    def evaluate(velocity,gate):
+        train = fit.clouds(data,velocity,lambda bins: ~fit.held_mask(bins),surfels)
+        first, second = (fit.compare(*train[::direction],gate) for direction in (1,-1))
+        if min(len(first[0]),len(second[0]))<3:
+            return None
+        errors = np.r_[first[0],second[0]]
+        jacobian = np.vstack((first[1],second[1]))
+        # Missing correspondences must not make a trial step look better by
+        # shrinking its training population.
+        objective = float(huber(errors).sum()+(counts-len(errors))*huber(gate))
+        return objective,errors,jacobian
+
+    for gate in fit.R["correspondence_gate_m"]:
+        current = evaluate(v,gate)
+        if current is None:
+            return None
+        for _ in range(fit.R["maximum_iterations_per_gate"]):
+            cost,errors,jacobian = current
+            weight = np.sqrt(np.minimum(1,transition/np.maximum(abs(errors),1e-12)))
+            step,_,rank,_ = np.linalg.lstsq(weight[:,None]*jacobian,-weight*errors,rcond=1e-7)
+            if rank < 2:
+                return None
+            if np.linalg.norm(step)*dt <= fit.POLICY["convergence_translation_m"]:
+                # Same full, unscaled step is required to establish convergence.
+                candidate = v+step
+                if in_bounds(fit,candidate,dt):
+                    v = candidate
+                    break
+                return None
+            for scale in (1.,.5,.25,.125):
+                candidate = v+scale*step
+                if not in_bounds(fit,candidate,dt):
+                    continue
+                reduced = evaluate(candidate,gate)
+                if reduced is not None and reduced[0]<cost:
+                    v,current = candidate,reduced
+                    break
+            else:
+                return None
+        else:
+            return None
+    return v
+
+
+def in_bounds(fit, velocity, dt):
+    speed = np.linalg.norm(velocity)
+    return (speed<=fit.POLICY["maximum_horizontal_speed_mps"]
+            and speed*dt<=fit.R["search_maximum_translation_m"])
+
+
+def backtracking_retry(fit, base, data, dt, yaw, **args):
+    if base.get("reason") != NO_FIT:
+        return base
+    # Retry only no-solution exits. Original multi-start, final validation,
+    # held-out, ambiguity and speed gates still run unchanged.
+    original = fit.iterate
+    fit.iterate = lambda data, seed, spacing, surfels: backtracking_iterate(fit,data,seed,spacing,surfels)
+    try:
+        result = fit.fit(data,dt,yaw,**args)
+    finally:
+        fit.iterate = original
+    if result["status"] != "accepted":
+        return dict(base,backtracking_status=result["reason"],backtracking_fit=result)
+    return dict(result,backtracking_status="accepted")

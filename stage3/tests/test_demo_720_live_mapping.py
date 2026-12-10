@@ -10,7 +10,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from run_b0_multiview_survey import (BAY_SECONDS, HERE, OFFSCREEN_MARKER, PHASE2, apply_demo_stereo,
-                                     bay_live_query_jobs, demo_command, has_runtime_marker,
+                                     bay_live_query_jobs, bay_map_config, demo_command, has_runtime_marker,
                                      main, tracking_record_topics, verified_offscreen_core)
 from pipe_functional_bay import BAY_KNOTS, BAY_OBSERVED_START_KNOTS, BAY_OBSERVED_START_SECONDS
 from pipe_survey_reference import reference, within_corridor
@@ -24,6 +24,14 @@ def test_light_tracking_recording_only_removes_two_raw_image_payloads():
     topics=retained+['/bluerov2/stereo/left/image_color','/bluerov2/stereo/right/image_color']
     assert tracking_record_topics(topics,True)==retained
     assert tracking_record_topics(topics,False)==topics
+
+
+def test_stationary_map_refresh_needs_new_observations_not_new_stamps():
+    before=bay_map_config(False)['/**']['ros__parameters']
+    after=bay_map_config(True)['/**']['ros__parameters']
+    assert before['RGBD/LinearUpdate']=='0.05'
+    assert after==dict(before,**{'RGBD/LinearUpdate':'0','RGBD/AngularUpdate':'0'})
+    assert after['Rtabmap/DetectionRate']=='2' and after['Grid/RayTracing']=='true'
 
 
 def test_stereo_snapshot_keeps_native_raster(tmp_path):

@@ -34,6 +34,18 @@ def tracking_record_topics(topics, light):
     return [topic for topic in topics if not light or topic not in RAW_STEREO_IMAGES]
 
 
+def bay_map_config(refresh_stationary):
+    from run_b0_rtab_rate_replay import config_for
+
+    config = config_for('linear-half-2hz',octomap_raytrace=True)
+    if refresh_stationary:
+        parameters=config['/**']['ros__parameters']
+        # Use new sensor observations even without vehicle motion. Keep the
+        # 2 Hz processing cap and do not re-stamp a cached map downstream.
+        parameters.update({'RGBD/LinearUpdate':'0','RGBD/AngularUpdate':'0'})
+    return config
+
+
 def has_runtime_marker(log, marker):
     # The merged log can append a process's marker to an unfinished stderr line.
     return re.search(re.escape(marker) + r'[ \t\r]*$', log, re.M) is not None
@@ -146,6 +158,8 @@ def main():
                     help='tracking-only source-time budget, 5 to 30 s (default 30)')
     ap.add_argument('--pipe-track-light-recording',action='store_true',
                     help='omit only raw stereo image payloads from the tracker proof bag, not from live acquisition')
+    ap.add_argument('--pipe-bay-refresh-stationary-map',action='store_true',
+                    help='try fresh RTAB-Map observations while stopped, still at 2 Hz')
     ap.add_argument('--pipe-camera-height', type=int, choices=(720,),
                     help='use native 1280x720 stereo in the live functional bay')
     ap.add_argument('--pipe-demo-estimator-budget', action='store_true',
@@ -201,6 +215,8 @@ def main():
         ap.error('--pipe-bay-track-seconds requires tracking and a duration of 5 to 30 source seconds')
     if args.pipe_track_light_recording and not args.pipe_bay_track:
         ap.error('--pipe-track-light-recording requires the tracker proof lane')
+    if args.pipe_bay_refresh_stationary_map and not args.pipe_bay_track:
+        ap.error('--pipe-bay-refresh-stationary-map requires the tracker proof lane')
     tracking_s=args.pipe_bay_track_seconds or 30
     split_cpus = args.pipe_native_cpus is not None or args.pipe_aux_cpus is not None
     explicit_dispatch = split_cpus or args.pipe_dispatch_on_pair
@@ -335,7 +351,7 @@ def main():
     if args.pipe_bay_live_map:
         import yaml
         from run_b0_live_rtabmap import DERIVED, RUNTIME, mapping_jobs, runtime_environment
-        from run_b0_rtab_rate_replay import OCTOMAP_3D_TOPIC, config_for
+        from run_b0_rtab_rate_replay import OCTOMAP_3D_TOPIC
         if not (RUNTIME/'opt/ros/humble/lib/rtabmap_slam/rtabmap').is_file():
             ap.error('the archived RTAB-Map runtime is unavailable')
 
@@ -361,7 +377,7 @@ def main():
         if args.pipe_functional_bay:
             install_bay(scene)
         if args.pipe_bay_live_map:
-            (conf/'rtabmap.yaml').write_text(yaml.safe_dump(config_for('linear-half-2hz',octomap_raytrace=True)))
+            (conf/'rtabmap.yaml').write_text(yaml.safe_dump(bay_map_config(args.pipe_bay_refresh_stationary_map)))
             (result/'stage3_observer').mkdir()
             (conf/'rtabmap_commands.json').write_text(json.dumps(live_jobs(result,conf),indent=2)+'\n')
             (conf/'map_source.txt').write_text('Stonefish live stereo and SVIn2 only; no replay or known-map feed\n')
@@ -386,13 +402,13 @@ def main():
         if args.pipe_functional_bay:
             filenames.add('pipe_functional_bay.py')
         if args.pipe_bay_live_query:
-            filenames.add('probe_live_bay_3d.py')
+            filenames.update(('probe_live_bay_3d.py','export_octomap_leaves.cpp'))
         if args.pipe_bay_approach_brake:
             filenames.add('bay_approach_brake.py')
         for filename in sorted(filenames):
             shutil.copy2(HERE / filename, conf / filename)
         if args.pipe_bay_track:
-            for filename in ('online_bay_tracking.py','online_plan_handoff.py'):
+            for filename in ('online_bay_tracking.py','online_plan_handoff.py','import_octomap_leaves.py'):
                 shutil.copy2(STAGE4 / filename, conf / filename)
         if args.pipe_track_light_recording:
             (conf/'tracking_recording_scope.json').write_text(json.dumps(dict(

@@ -1,0 +1,367 @@
+{
+  "run": "B0_svin2_hold_smoke_118_failed",
+  "label": null,
+  "profile": {
+    "case": "B0",
+    "feedback_source": "svin2",
+    "svin2_sha256": "401a87cadadf82b3320e45469aa708fcfb1c188c7ed02d89507785aacac7959d",
+    "covariance_algorithm": "full_target_qr",
+    "stereo_rate_hz": null,
+    "completed": false
+  },
+  "window": {
+    "phase": "task",
+    "source_start_ns": 33097443413631000,
+    "source_end_ns": 33097450713631000,
+    "terminal": {
+      "event": "run_failed",
+      "source_ns": 33097450713631000,
+      "feedback_source": "svin2",
+      "reason": "pose_gap_neutral_not_recovered",
+      "latest_router_reason": "stale_source_stamp"
+    },
+    "state_counts": {
+      "manual": 222,
+      "brake": 138
+    }
+  },
+  "window_s": 7.3,
+  "wall_window_s": 7.296713117,
+  "clock": {
+    "unique": 1451,
+    "duplicates": 0,
+    "source_regressions": 0,
+    "usable": true,
+    "mapped_sim_seconds_per_wall_second": 1.0004504607687454
+  },
+  "timing_basis": "Exact source-stamp joins. Capture wall time approximated by interpolation of recorder /clock receipts. Receipt deltas are not CPU or GPU execution times.",
+  "bag_splits": 1,
+  "topics": {
+    "left": {
+      "unique": 73,
+      "duplicates": 0,
+      "source_regressions": 0
+    },
+    "right": {
+      "unique": 73,
+      "duplicates": 0,
+      "source_regressions": 0
+    },
+    "native": {
+      "unique": 73,
+      "duplicates": 0,
+      "source_regressions": 0
+    },
+    "feedback": {
+      "unique": 73,
+      "duplicates": 0,
+      "source_regressions": 0
+    }
+  },
+  "stereo_pairs": 73,
+  "complete_stereo_native_feedback_stamps": 73,
+  "missing_left_partner": 0,
+  "missing_right_partner": 0,
+  "clock_to_pair": {
+    "n": 73,
+    "median_ms": 52.886021,
+    "p95_ms": 59.589969799999956,
+    "min_ms": 49.643142,
+    "max_ms": 68.393955,
+    "negative": 0
+  },
+  "pair_to_native": {
+    "n": 73,
+    "median_ms": 79.064225,
+    "p95_ms": 105.34519799999998,
+    "min_ms": 60.407999,
+    "max_ms": 115.311293,
+    "negative": 0
+  },
+  "native_to_feedback": {
+    "n": 73,
+    "median_ms": 4.73596,
+    "p95_ms": 11.033392199999996,
+    "min_ms": 0.017394,
+    "max_ms": 12.79358,
+    "negative": 0
+  },
+  "clock_to_feedback": {
+    "n": 73,
+    "median_ms": 137.492269,
+    "p95_ms": 161.6200828,
+    "min_ms": 116.626751,
+    "max_ms": 171.869944,
+    "negative": 0
+  },
+  "clock_to_native": {
+    "n": 73,
+    "median_ms": 132.668634,
+    "p95_ms": 157.2380054,
+    "min_ms": 111.599276,
+    "max_ms": 167.311541,
+    "negative": 0
+  },
+  "clock_to_stereo_publish_log": {
+    "n": 0
+  },
+  "stereo_publish_log_to_pair_receipt": {
+    "n": 0
+  },
+  "admitted_initial_age_ms": {
+    "n": 73,
+    "median_ms": 129.999998,
+    "p95_ms": 150.000001,
+    "min_ms": 99.999998,
+    "max_ms": 170.0,
+    "negative": 0
+  },
+  "control_feedback_source_age_ms": {
+    "n": 360,
+    "median_ms": 180.0,
+    "p95_ms": 230.50000180000012,
+    "min_ms": 119.999998,
+    "max_ms": 250.0,
+    "negative": 0
+  },
+  "admission_starvation": {
+    "definition": "replacement output_ns minus previous source_ns, consecutive admissions in same epoch; source time",
+    "age_before_replacement_ms": {
+      "n": 72,
+      "median_ms": 229.999998,
+      "p95_ms": 254.50000020000002,
+      "min_ms": 199.999998,
+      "max_ms": 270.0,
+      "negative": 0
+    },
+    "above_250_ms": 7,
+    "gate_ms": 250.0,
+    "admissions_missing_required_provenance": 0,
+    "slowest_intervals": [
+      {
+        "previous_source_ns": 33097450443631000,
+        "previous_output_ns": 33097450593630999,
+        "replacement_source_ns": 33097450543631000,
+        "replacement_output_ns": 33097450713631000,
+        "age_before_replacement_ns": 270000000
+      },
+      {
+        "previous_source_ns": 33097443933631000,
+        "previous_output_ns": 33097444073631000,
+        "replacement_source_ns": 33097444033631000,
+        "replacement_output_ns": 33097444193631001,
+        "age_before_replacement_ns": 260000001
+      },
+      {
+        "previous_source_ns": 33097443533631000,
+        "previous_output_ns": 33097443663631000,
+        "replacement_source_ns": 33097443643631000,
+        "replacement_output_ns": 33097443793630999,
+        "age_before_replacement_ns": 259999999
+      },
+      {
+        "previous_source_ns": 33097443643631000,
+        "previous_output_ns": 33097443793630999,
+        "replacement_source_ns": 33097443743630996,
+        "replacement_output_ns": 33097443903630998,
+        "age_before_replacement_ns": 259999998
+      },
+      {
+        "previous_source_ns": 33097443333630996,
+        "previous_output_ns": 33097443483631000,
+        "replacement_source_ns": 33097443433631000,
+        "replacement_output_ns": 33097443583630998,
+        "age_before_replacement_ns": 250000002
+      },
+      {
+        "previous_source_ns": 33097443743630996,
+        "previous_output_ns": 33097443903630998,
+        "replacement_source_ns": 33097443843631000,
+        "replacement_output_ns": 33097443993630998,
+        "age_before_replacement_ns": 250000002
+      },
+      {
+        "previous_source_ns": 33097446243630996,
+        "previous_output_ns": 33097446353631001,
+        "replacement_source_ns": 33097446343631000,
+        "replacement_output_ns": 33097446493630998,
+        "age_before_replacement_ns": 250000002
+      },
+      {
+        "previous_source_ns": 33097447733631000,
+        "previous_output_ns": 33097447833630998,
+        "replacement_source_ns": 33097447843631000,
+        "replacement_output_ns": 33097447983631000,
+        "age_before_replacement_ns": 250000000
+      },
+      {
+        "previous_source_ns": 33097445343631000,
+        "previous_output_ns": 33097445473630998,
+        "replacement_source_ns": 33097445443631000,
+        "replacement_output_ns": 33097445593630999,
+        "age_before_replacement_ns": 249999999
+      },
+      {
+        "previous_source_ns": 33097450343631000,
+        "previous_output_ns": 33097450473630998,
+        "replacement_source_ns": 33097450443631000,
+        "replacement_output_ns": 33097450593630999,
+        "age_before_replacement_ns": 249999999
+      }
+    ]
+  },
+  "stale_windows": 4,
+  "router_stale_episodes": [
+    {
+      "start_source_ns": 33097443783631001,
+      "old_sample_ns": 33097443533631000,
+      "first_age_ms": 250.000001,
+      "stale_checks": 1,
+      "replacement_source_ns": 33097443643631000,
+      "replacement_clock_ns": 33097443793630999,
+      "stale_to_replacement_ms": 9.999998
+    },
+    {
+      "start_source_ns": 33097443993630998,
+      "old_sample_ns": 33097443743630996,
+      "first_age_ms": 250.000002,
+      "stale_checks": 1,
+      "replacement_source_ns": 33097443843631000,
+      "replacement_clock_ns": 33097443993630998,
+      "stale_to_replacement_ms": 0.0
+    },
+    {
+      "start_source_ns": 33097444193631001,
+      "old_sample_ns": 33097443933631000,
+      "first_age_ms": 260.000001,
+      "stale_checks": 1,
+      "replacement_source_ns": 33097444033631000,
+      "replacement_clock_ns": 33097444193631001,
+      "stale_to_replacement_ms": 0.0
+    },
+    {
+      "start_source_ns": 33097450693631001,
+      "old_sample_ns": 33097450443631000,
+      "first_age_ms": 250.000001,
+      "stale_checks": 2,
+      "replacement_source_ns": 33097450543631000,
+      "replacement_clock_ns": 33097450713631000,
+      "stale_to_replacement_ms": 19.999999
+    }
+  ],
+  "router_reasons": {
+    "selected_source_admitted": 434,
+    "stale_source_stamp": 5
+  },
+  "stereo_pub_callback_ms": {
+    "n": 0
+  },
+  "graphics": {
+    "scope": "whole log, not restricted to selected source window",
+    "graphics_windows": [],
+    "stereo_async_camera_totals": [
+      {
+        "submitted": 145.0,
+        "completed": 145.0,
+        "not_ready": 4.0
+      },
+      {
+        "submitted": 145.0,
+        "completed": 145.0,
+        "not_ready": 0.0
+      }
+    ],
+    "stereo_gpu_by_source_stamp": {
+      "definition": "Simulator steady-clock elapsed times, exact snapshot/source stamp/eye; completion observed at poll",
+      "eyes": 0,
+      "complete_eyes": 0,
+      "eye_conflicts": 0,
+      "invalid_lines": 0,
+      "phases": {
+        "draw_begin_to_readback_submit_ms": {
+          "n": 0
+        },
+        "readback_submit_to_fence_ready_ms": {
+          "n": 0
+        },
+        "fence_ready_to_readback_done_ms": {
+          "n": 0
+        },
+        "draw_begin_to_readback_done_ms": {
+          "n": 0
+        },
+        "draw_begin_to_readback_begin_ms": {
+          "n": 0
+        },
+        "readback_begin_to_readback_submit_ms": {
+          "n": 0
+        }
+      },
+      "stereo_pair_first_draw_to_last_done_ms": {
+        "n": 0
+      }
+    }
+  },
+  "slowest_camera_stamps": [
+    {
+      "source_ns": 33097444733631000,
+      "clock_to_pair_ms": 68.393955,
+      "pair_to_native_ms": 79.064225,
+      "native_to_feedback_ms": 0.024799
+    },
+    {
+      "source_ns": 33097447533631000,
+      "clock_to_pair_ms": 63.796125,
+      "pair_to_native_ms": 81.454044,
+      "native_to_feedback_ms": 0.026236
+    },
+    {
+      "source_ns": 33097445033631000,
+      "clock_to_pair_ms": 62.797669,
+      "pair_to_native_ms": 84.800489,
+      "native_to_feedback_ms": 10.849389
+    },
+    {
+      "source_ns": 33097445133631000,
+      "clock_to_pair_ms": 62.572094,
+      "pair_to_native_ms": 81.437268,
+      "native_to_feedback_ms": 0.022619
+    },
+    {
+      "source_ns": 33097443933631000,
+      "clock_to_pair_ms": 57.601887,
+      "pair_to_native_ms": 99.974327,
+      "native_to_feedback_ms": 0.038623
+    },
+    {
+      "source_ns": 33097448933631000,
+      "clock_to_pair_ms": 57.227225,
+      "pair_to_native_ms": 65.101248,
+      "native_to_feedback_ms": 5.037492
+    },
+    {
+      "source_ns": 33097445633631000,
+      "clock_to_pair_ms": 56.540156,
+      "pair_to_native_ms": 72.830389,
+      "native_to_feedback_ms": 4.508286
+    },
+    {
+      "source_ns": 33097448133631000,
+      "clock_to_pair_ms": 56.488138,
+      "pair_to_native_ms": 91.867337,
+      "native_to_feedback_ms": 0.025168
+    },
+    {
+      "source_ns": 33097445733631000,
+      "clock_to_pair_ms": 56.316666,
+      "pair_to_native_ms": 77.753238,
+      "native_to_feedback_ms": 4.60984
+    },
+    {
+      "source_ns": 33097449833630996,
+      "clock_to_pair_ms": 56.248182,
+      "pair_to_native_ms": 70.368019,
+      "native_to_feedback_ms": 5.189386
+    }
+  ]
+}

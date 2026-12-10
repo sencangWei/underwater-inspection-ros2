@@ -1,0 +1,9 @@
+/**:
+  ros__parameters:
+    Grid/3D: 'true'
+    Grid/CellSize: '0.1'
+    Grid/RayTracing: 'true'
+    Grid/Sensor: '1'
+    RGBD/AngularUpdate: '0'
+    RGBD/LinearUpdate: '0'
+    Rtabmap/DetectionRate: '2'

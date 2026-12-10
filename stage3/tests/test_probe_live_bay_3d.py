@@ -48,17 +48,19 @@ def test_tracking_guidance_requires_finish_and_current_native_certificate(tmp_pa
     start=(0.,0.,3.)
     status={'clock_map_id':epoch,'source_ns':pose_ns}
     rows=[]
+    trace=[]
     observer=SimpleNamespace(pilot=pilot,get_clock=lambda: SimpleNamespace(now=lambda: SimpleNamespace(nanoseconds=now)),
        latest_status=status,track_epoch=epoch,track_cache=None,track_running=None,track_path=(),
        latest_native=(stamp,digest,.1),latest_tracking_message=object(),transform={stamp:tf()},
        routed_poses={pose_ns:(LOCAL_FRAMES,start)},map_epochs={stamp:epoch},max_map_age_ns=1_500_000_000,
-       track_job_identity=None,track_attempt=None,decoder=None,
+       track_job_identity=None,track_attempt=None,decoder=None,track_last_event=None,persist=trace.append,
        guidance=SimpleNamespace(publish=lambda message:rows.append(json.loads(message.data))))
+    observer.track_event=lambda *args,**details: probe.Observer.track_event(observer,*args,**details)
     def request(*args):
         key=probe.MapKey(stamp,'stage3_map',epoch,digest+':tf')
         return SimpleNamespace(map_key=key,start_ned_m=start,pose_source_ns=pose_ns),None
     monkeypatch.setattr(probe,'live_request',request)
-    monkeypatch.setattr(probe,'certify_tracking_map',lambda *_: ((start,probe.ENDPOINTS[1]),lambda *_: True))
+    monkeypatch.setattr(probe,'certify_tracking_map',lambda *_: ((start,probe.ENDPOINTS[1]),lambda *_: True,{'decode_ms':1.}))
     observer.track_pool=SimpleNamespace(submit=lambda method,*args: SimpleNamespace(done=lambda: True,result=lambda: method(*args)))
     pilot.write_text(json.dumps(dict(event='task_started',source_ns=10))+'\n')
     probe.Observer.track(observer)
@@ -68,6 +70,8 @@ def test_tracking_guidance_requires_finish_and_current_native_certificate(tmp_pa
     assert observer.track_running is not None and not rows
     probe.Observer.track(observer)
     assert len(rows)==1 and rows[0]['map_source_ns']==stamp and rows[0]['pose_source_ns']==pose_ns
+    assert [event['kind'] for event in trace]==['tracking_job_dispatched','tracking_job_completed','tracking_lease_published']
+    assert trace[1]['latest_native_ns']==stamp and trace[1]['path_points']==2
     assert rows[0]['native_resolution_m']==.1
     assert np.linalg.norm(np.asarray(rows[0]['target_ned_m'])-start)<=.16+1e-9
     observer.track_cache=(),(lambda *_: True)
@@ -146,3 +150,18 @@ def test_decode_uses_current_start_only_when_requested_and_preserves_map_convent
     assert row['authorized_for_control'] is False and row['published_commands'] is False
     assert 'frozen_local_ned_endpoints' not in row
     assert old['frozen_local_ned_endpoints']==ENDPOINTS and old['three_d']['start_ned_m']!=tuple(actual_start)
+
+
+def test_tracking_skips_only_redundant_start_cell_center_with_certified_edge():
+    volume=Volume(np.full((36,36,36),FREE),(-3.,-4.,0.),.1,'local_ned')
+    a=(-.62,-1.34,1.21)
+    center=volume.center(volume.index(a))
+    b=(-.23,-1.43,1.60)
+    c=(-.19,-1.21,1.66)
+    cert=probe.CertifiedSpace(volume,.55)
+    route=[a,center,b,c]
+    assert probe.drop_start_voxel_center(route,cert)==[a,b,c]
+    cert.edge_free=lambda start,end: (start,end)!=(a,b)
+    assert probe.drop_start_voxel_center(route,cert)==route
+    cert.edge_free=lambda *_: True
+    assert probe.drop_start_voxel_center([a,b,c],cert)==[a,b,c]

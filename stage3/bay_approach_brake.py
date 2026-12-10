@@ -47,6 +47,10 @@ def attach_approach_brake(pilot):
 
     def shaped(target, pose, velocity, dt):
         nonlocal last_log
+        # The guard owns the scripted entrance only. The certified tracker
+        # reuses this PID but must cross the former survey end station.
+        if pilot.finished is not None:
+            return original(target,pose,velocity,dt)
         elapsed = (pilot.tick-pilot.started-pilot.paused_ns)/1e9
         if elapsed < BAY_SECONDS:
             return original(target,pose,velocity,dt)

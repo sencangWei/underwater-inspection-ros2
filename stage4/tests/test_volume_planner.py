@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from import_octomap_leaves import load_leaves
+from import_octomap_leaves import load_leaves, load_native_binary_leaves
 from volume_planner import CertifiedSpace, FREE, OCCUPIED, UNKNOWN, Volume
 
 
@@ -54,3 +54,35 @@ def test_octree_lattice_is_not_assumed_if_invalid(tmp_path):
     leaves.write_text('x_m,y_m,z_m,size_m,occupied\n.26,.15,.15,.1,0\n')
     with pytest.raises(ValueError,match='align'):
         load_leaves(leaves,.1,'stage3_map')
+
+
+@pytest.mark.parametrize('pair',[
+    ['.15,.15,.15,.1,0','.15,.15,.15,.1,1'],
+    ['.1,.1,.1,.2,0','.15,.15,.15,.1,1'],
+    ['.15,.15,.15,.1,1','.1,.1,.1,.2,0'],
+    ['.1,.1,.1,.2,0','.2,.2,.2,.4,1'],
+])
+def test_octree_leaf_overlap_stays_rejected_when_batching_lattice_checks(tmp_path,pair):
+    leaves=tmp_path/'leaves.csv'
+    leaves.write_text('x_m,y_m,z_m,size_m,occupied\n'+'\n'.join(pair)+'\n')
+    with pytest.raises(ValueError,match='overlap'):
+        load_leaves(leaves,.1,'stage3_map')
+
+
+def test_native_binary_handoff_matches_csv_and_rejects_truncation(tmp_path):
+    csv=tmp_path/'leaves.csv'
+    csv.write_text('x_m,y_m,z_m,size_m,occupied\n.2,.2,.2,.2,0\n.45,.15,.15,.1,1\n')
+    binary=tmp_path/'leaves.bin'
+    rows=np.array([[.2,.2,.2,.2,0.],[.45,.15,.15,.1,1.]])
+    encoded=rows.tobytes()
+    binary.write_bytes(encoded)
+    a,b=load_leaves(csv,.1,'stage3_map'),load_native_binary_leaves(binary,.1,'stage3_map')
+    np.testing.assert_array_equal(a.origin,b.origin)
+    np.testing.assert_array_equal(a.voxels,b.voxels)
+    binary.write_bytes(encoded[:-1])
+    with pytest.raises(ValueError,match='incomplete'):
+        load_native_binary_leaves(binary,.1,'stage3_map')
+    rows[1,4]=2.
+    binary.write_bytes(rows.tobytes())
+    with pytest.raises(ValueError,match='invalid'):
+        load_native_binary_leaves(binary,.1,'stage3_map')

@@ -42,7 +42,7 @@ def test_only_approach_shaping_clears_longitudinal_integral_and_records():
         return np.array([5.,1.,9.,0.,0.,2.]),{}
     ctl.compute_control = nominal
     rows = []
-    pilot = SimpleNamespace(position=ctl,started=1,paused_ns=0,anchor=[0.,0.,2.5,0.],
+    pilot = SimpleNamespace(position=ctl,started=1,finished=None,paused_ns=0,anchor=[0.,0.,2.5,0.],
                             tick=int(BAY_SECONDS*1e9),report=lambda event,**d: rows.append((event,d)))
     attach_approach_brake(pilot)
     args = (None,[.58,0.,3.2,0.,0.,0.],[.16,0.],.02)
@@ -54,3 +54,8 @@ def test_only_approach_shaping_clears_longitudinal_integral_and_records():
     assert ctl.integral[0] == 0.
     assert ctl.integral[1] == pytest.approx(2.2)
     assert rows[0][0] == 'survey_approach_brake'
+    pilot.finished = pilot.tick
+    pilot.tick += 300_000_000
+    assert ctl.compute_control(*args)[0][0] == 5.
+    assert ctl.integral[0] == .5
+    assert len(rows) == 1

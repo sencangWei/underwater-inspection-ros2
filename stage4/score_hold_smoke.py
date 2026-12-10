@@ -11,7 +11,7 @@ HOLD_SECONDS = 10
 MAX_SAMPLE_GAP_NS = 250_000_000
 FINAL_ERROR_LIMIT_M = .10
 MODES = {'manual', 'brake', 'return', 'hold'}
-EVENTS = {'hold_sample', 'task_finished', 'run_finished', 'run_failed'}
+EVENTS = {'hold_sample', 'task_finished', 'run_finished', 'run_failed', 'pose_gap_neutral', 'pose_gap_recovered'}
 
 
 def stamp(row):
@@ -49,6 +49,10 @@ def read_rows(path, feedback_source):
                     vector(row,'wrench_frd',4)
                     if row.get('lock_ne_m') is not None:
                         vector(row,'lock_ne_m',2)
+                if row['event'] == 'pose_gap_neutral':
+                    fx,fy,_,yaw=vector(row,'wrench_frd',4)
+                    if feedback_source!='svin2' or any((fx,fy,yaw)):
+                        raise ValueError('only estimated neutral pauses without horizontal or yaw wrench may be scored')
                 yield row
             except (AttributeError, KeyError, ValueError, TypeError) as error:
                 raise ValueError(f'{path}:{n}: {error}') from error
@@ -123,13 +127,19 @@ def score(source_dir, feedback_source='truth'):
                  and all(stamp(b)-stamp(a)<=MAX_SAMPLE_GAP_NS for a,b in zip(phases,phases[1:])))
     lock_preserved=bool(latch_ok and phases and all(
         r.get('lock_ne_m')==lock and r.get('lock_stamp_ns')==lock_time for r in phases))
-    duration,max_error,final_error,final_ne=hold_window(samples,holding,lock,end) if holding and lock else (0.,None,None,None)
+    neutral=[stamp(r) for r in rows if r['event']=='pose_gap_neutral']
+    recovery=[r for r in rows if r['event']=='pose_gap_recovered']
+    # A neutral interruption is not a hold sample or slow feedback. End the
+    # first uninterrupted lock window even if the next pose arrives in 20 ms.
+    end_of_hold=min([end]+[t-1 for t in neutral if holding and t>=stamp(holding)])
+    duration,max_error,final_error,final_ne=(hold_window(samples,holding,lock,end_of_hold)
+                                            if holding and lock else (0.,None,None,None))
     checks=dict(single_aligned_release_and_reset=latch_ok,task_and_run_finished=termination_ok,
                 ordered_brake_return_hold=ordered,lock_preserved_through_transition=lock_preserved,
                 continuous_hold_at_least_10_s=duration>=HOLD_SECONDS,
                 final_10_s_horizontal_error_below_0p10_m=bool(duration>=HOLD_SECONDS
                     and final_error is not None and final_error<FINAL_ERROR_LIMIT_M))
-    return dict(
+    result = dict(
         case='B0',feedback_source=feedback_source,
         metric_frame='controller feedback, not independent physical evaluation',
         scope='scripted simulated joystick functional smoke only, not manual BR/H acceptance',
@@ -149,6 +159,10 @@ def score(source_dir, feedback_source='truth'):
         continuous_hold_s=duration,hold_window_s=HOLD_SECONDS,maximum_allowed_sample_gap_s=MAX_SAMPLE_GAP_NS/NS,
         max_hold_horizontal_error_m=max_error,final_hold_horizontal_error_m=final_error,final_hold_ne_m=final_ne,
         horizontal_error_window_definition='through first 10 hold seconds (interpolated endpoint) or available partial interval')
+    if neutral or recovery:
+        result.update(pose_gap_neutral_cycles=len(neutral),pose_gap_recoveries=len(recovery),
+                      pose_gap_neutral_source_ns=neutral)
+    return result
 
 
 def main():
