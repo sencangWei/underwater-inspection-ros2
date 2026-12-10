@@ -2,6 +2,7 @@
 
 import argparse
 from copy import deepcopy
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -23,6 +24,8 @@ from t2_short_range_beam import BINS as SHORT_BINS, MAX_M as SHORT_RANGE_M, PING
 SOURCE = ROOT / 'evidence/phase3/T2_svin2_lateral_capture_07_failed'
 BRIDGE = ROOT / '.local/stage2-sample-clock/bridge-install'
 TOPIC = '/t2_sector_fixture'
+STEREO = tuple(f'{TOPIC}/stereo/{eye}/{kind}' for eye in ('left', 'right')
+               for kind in ('image_color', 'camera_info'))
 SECTORS = {'reference': (-32, 16), 'wide': (-124, 16)}
 # Predeclared fixture-only rotary windows. Bounds are based on the observed
 # wide run's returns, not fed to any estimator or inferred as live policy.
@@ -53,13 +56,18 @@ def viewpoint_delta(task_s, offset_ne):
 
 
 def prepare(source, out, sectors, *, viewpoint_offset=None, short_range=False,
-            cadence_window_budget=False):
+            cadence_window_budget=False, native_720p=False):
     from nav_msgs.msg import Odometry
 
     events = [json.loads(line) for line in (source/'pilot.jsonl').read_text().splitlines()]
     first = next(e['source_ns'] for e in events if e['event'] == 'task_started')
     last = next(e['source_ns'] for e in events if e['event'] == 'task_finished')
     raw, = (source/'raw').glob('*.db3')
+    if native_720p and (source/'manifest.json').is_file():
+        origin = json.loads((source/'manifest.json').read_text())
+        if (origin.get('sole_topic') != '/bluerov2/odometry'
+                or sha256(raw.read_bytes()).hexdigest() != origin.get('fixture_subset_sha256')):
+            raise ValueError('motion-only source does not match the fixture manifest')
     with sqlite3.connect(raw.as_uri()+'?mode=ro', uri=True) as db:
         samples = read_topic(db, '/bluerov2/odometry', Odometry)
     samples = [(source_ns(m.header.stamp), m.pose.pose)
@@ -75,11 +83,19 @@ def prepare(source, out, sectors, *, viewpoint_offset=None, short_range=False,
 
     snap = out / 'config_snapshot'
     snap.mkdir()
+    if native_720p and (source/'manifest.json').is_file():
+        shutil.copy2(source/'manifest.json', snap/'historical-motion-provenance.json')
     original = source / 'config_snapshot'
     for name in ('condition.yaml', 'robot.scn', 'seabed_u16.png', 'fastdds.xml'):
         shutil.copy2(original/name, snap)
     document = ET.parse(original/'world.scn')
     scene = document.getroot()
+    if native_720p:
+        water = scene.find('./environment/ocean/water')
+        v = scene.find('./environment/ocean/current[@type="uniform"]/velocity')
+        if water is None or water.get('jerlov') != '0.2' or v is None or (
+                tuple(map(float, v.get('xyz', '').split())) != (0., .3, 0.)):
+            raise ValueError('native 720p fixture requires original T2 optics and east current')
     for node in list(scene):
         if (node.tag in ('glue', 'robot', 'contact') or
                 node.tag == 'include' and Path(node.get('file', '')).name == 'robot.scn'):
@@ -133,6 +149,14 @@ def prepare(source, out, sectors, *, viewpoint_offset=None, short_range=False,
         node.remove(node.find('link'))
         node.find('ros_publisher').set('topic', TOPIC+'/'+name)
         rig.append(node)
+    if native_720p:
+        for eye in ('left', 'right'):
+            camera = sensor('camera_'+eye)
+            camera.remove(camera.find('link'))
+            camera.set('rate', '10.0')
+            camera.find('specs').attrib.update(resolution_x='1280', resolution_y='720')
+            camera.find('ros_publisher').set('topic', f'{TOPIC}/stereo/{eye}')
+            rig.append(camera)
     (snap/'world.scn').write_bytes(ET.tostring(scene, encoding='utf-8', xml_declaration=True))
     return duration
 
@@ -148,7 +172,55 @@ def stop(proc):
         proc.wait(timeout=5)
 
 
-def acquire(out, duration, domain, sectors, schedule, *, short_range=False):
+def verified_core(manifest):
+    proof = json.loads(manifest.read_text())
+    lib = Path(proof['library']).resolve()
+    baseline = BRIDGE.parent/'core-install/lib/libStonefish.so'
+    if (lib.name != baseline.name or not proof.get('runtime_marker') or not proof.get('teardown_marker')
+            or sha256(lib.read_bytes()).hexdigest() != proof['library_sha256']
+            or sha256(baseline.read_bytes()).hexdigest() != proof['baseline_sha256']):
+        raise ValueError('render core does not match the isolated offscreen build')
+    return lib, proof
+
+
+def audit_fixture_stereo(out, first, end):
+    # Index only CDR headers. Full 720p image payloads stay on disk.
+    sys.path.insert(0, str(ROOT/'stage4'))
+    from audit_hold_stereo_profile import read_metadata
+
+    bag, = (out/'raw').glob('*.db3')
+    stamps = {}
+    with sqlite3.connect(bag.as_uri()+'?mode=ro', uri=True) as db:
+        for topic in STEREO:
+            kind = 'info' if topic.endswith('/camera_info') else 'image'
+            rows = db.execute('SELECT substr(data,1,2048),length(data) FROM messages JOIN topics '
+                              'ON messages.topic_id=topics.id WHERE topics.name=? ORDER BY messages.id',
+                              (topic,))
+            received = []
+            for prefix, size in rows:
+                stamp, meta = read_metadata(prefix, size, kind)
+                if not first <= stamp <= end:
+                    continue
+                if (meta['width'], meta['height']) != (1280, 720):
+                    raise ValueError('fixture camera did not publish native 720p')
+                if kind == 'image' and (meta['encoding'] != 'rgb8' or meta['step'] != 3840
+                                        or not meta['payload_complete']):
+                    raise ValueError('fixture camera image is incomplete or not rgb8')
+                received.append(stamp)
+            stamps[topic] = received
+    reference = stamps[STEREO[0]]
+    if len(reference) < 2 or any(other != reference for other in stamps.values()):
+        raise ValueError('fixture stereo images and camera info must match by exact source stamp')
+    gaps = np.diff(reference)
+    if np.any(gaps <= 0) or not 9. <= (len(reference)-1)*NS/(reference[-1]-reference[0]) <= 11.:
+        raise ValueError('fixture stereo cadence is outside the 10 Hz evidence window')
+    return dict(image_pairs=len(reference), width=1280, height=720,
+                source_hz=(len(reference)-1)*NS/(reference[-1]-reference[0]),
+                longest_source_gap_s=int(max(gaps))/NS, exact_image_info_and_stereo_stamps=True)
+
+
+def acquire(out, duration, domain, sectors, schedule, *, short_range=False,
+            native_720p=False, render_core_probe=None):
     import rclpy
     from rclpy.qos import qos_profile_sensor_data
     from rosgraph_msgs.msg import Clock
@@ -163,9 +235,20 @@ def acquire(out, duration, domain, sectors, schedule, *, short_range=False):
     # The stamped simulator interface must load its matching core, not the
     # system's stock library with a different BeamSample layout.
     libdirs = (BRIDGE/'lib', BRIDGE.parent/'core-install/lib')
+    if render_core_probe:
+        lib, proof = verified_core(render_core_probe)
+        libdirs = (lib.parent, *libdirs)
+        shutil.copy2(render_core_probe, out/'config_snapshot/render-core-provenance.json')
     env = {**os.environ, 'LD_LIBRARY_PATH': ':'.join([*map(str, libdirs), os.environ.get('LD_LIBRARY_PATH','')])}
+    if native_720p:
+        for name in ('STAGE4_SIM_WALL_PACE', 'STAGE4_RENDER_TICK_HZ', 'STAGE4_STEREO_POLL_HZ'):
+            env.pop(name, None)
+        env.update(STAGE1_CAMERA_READBACK='rgba', STAGE1_STEREO_ASYNC_READBACK='1',
+                   STAGE1_MSIS_STEREO_COSCHEDULE='1', STAGE1_SPECTATOR_HZ='20')
     topics = ['/clock', TOPIC+'/odometry', TOPIC+'/imu', TOPIC+'/pressure',
               *(TOPIC+f'/{side}/last_beam' for side in sectors)]
+    if native_720p:
+        topics.extend(STEREO)
     sim_cmd = [str(BRIDGE/'lib/stonefish_ros2/stonefish_simulator'),
                str(ROOT/'install/share/stonefish_description'), str(out/'config_snapshot/world.scn'),
                '100.0','640','480','low','--ros-args','-r','__ns:=/stage1_sim',
@@ -174,9 +257,13 @@ def acquire(out, duration, domain, sectors, schedule, *, short_range=False):
     rclpy.init()
     observer = rclpy.create_node('t2_sector_acquisition_monitor')
     clocks = []
+    wall_observed = []
     changes = []
-    observer.create_subscription(Clock, '/clock', lambda msg: clocks.append(source_ns(msg.clock)),
-                                 qos_profile_sensor_data)
+    def observe_clock(msg):
+        clocks.append(source_ns(msg.clock))
+        if native_720p:
+            wall_observed.append(time.monotonic_ns())
+    observer.create_subscription(Clock, '/clock', observe_clock, qos_profile_sensor_data)
     if schedule:
         from stonefish_ros2.srv import SonarSettings2
         service = observer.create_client(SonarSettings2, TOPIC+'/staged/settings')
@@ -222,6 +309,21 @@ def acquire(out, duration, domain, sectors, schedule, *, short_range=False):
         stop(recorder)
         observer.destroy_node()
         rclpy.try_shutdown()
+    if native_720p:
+        log = (out/'run.log').read_text()
+        if (sim.returncode != 0 or recorder.returncode != 0 or
+                not (out/'raw/metadata.yaml').is_file()):
+            raise RuntimeError(f'fixture teardown or bag sealing failed: simulator={sim.returncode}, recorder={recorder.returncode}')
+        if render_core_probe and not all(proof[key] in log for key in ('runtime_marker','teardown_marker')):
+            raise RuntimeError('fixture render core startup or teardown marker missing')
+        pace = (clocks[-1]-clocks[0])/(wall_observed[-1]-wall_observed[0])
+        start = clocks[0]+round(STATIC_S*NS)
+        capture_audit = audit_fixture_stereo(out, start, start+round(duration*NS))
+        capture_audit.update(source_seconds_per_wall_second=pace,
+                             process_exit=dict(stonefish=sim.returncode, bag=recorder.returncode))
+        (out/'capture-audit.json').write_text(json.dumps(capture_audit,indent=2)+'\n')
+        if not .97 <= pace <= 1.03:
+            raise RuntimeError('fixture did not sustain original wall-clock pace')
     return clocks[0], changes
 
 
@@ -245,6 +347,10 @@ def main():
                      help='fixture only: 56 Hz and a wider first sector to retain the original 1 s gate')
     cli.add_argument('--extend-late-upper-bound', action='store_true',
                      help='fixture only: retain more side-pillar rays at the late sector turnaround')
+    cli.add_argument('--native-720p', action='store_true',
+                     help='also capture source-stamped native 1280 x 720 stereo at 10 Hz')
+    cli.add_argument('--render-core-probe', type=Path,
+                     help='hash-pinned offscreen runtime with clean teardown, only for native 720p')
     args = cli.parse_args()
     if args.extend_first_staged_dwell and not args.staged:
         cli.error('--extend-first-staged-dwell requires --staged')
@@ -264,6 +370,8 @@ def main():
         cli.error('--cadence-window-budget requires single-head short-range capture')
     if args.extend_late_upper_bound and not args.cadence_window_budget:
         cli.error('--extend-late-upper-bound requires the cadence-budget fixture')
+    if args.render_core_probe and not args.native_720p:
+        cli.error('--render-core-probe requires --native-720p')
     out = args.out.resolve()
     failed = out.with_name(out.name+'_failed')
     if out.exists() or failed.exists():
@@ -285,6 +393,9 @@ def main():
         kwargs.update(short)
         if args.cadence_window_budget:
             kwargs['cadence_window_budget'] = True
+        if args.native_720p:
+            kwargs['native_720p'] = True
+            short.update(native_720p=True, render_core_probe=args.render_core_probe)
         duration = prepare(args.source.resolve(), out, sectors, **kwargs)
         first_clock, changes = acquire(out, duration, args.domain, sectors, schedule, **short)
         result = dict(capture='actual_stonefish_beam_rendering', mode='programmed_sensor_fixture',
@@ -292,6 +403,9 @@ def main():
                       task_offset_s=STATIC_S, task_duration_s=duration,
                       sectors=sectors, staged_sector_changes=changes, raised_no_controller=True,
                       truth_usage='original task poses drive fixture; new poses for offline scoring only')
+        if args.native_720p:
+            result.update(native_720p=True, stereo_topics=STEREO,
+                          capture_audit='capture-audit.json', truth_role='fixture trajectory + offline scoring only')
         if args.extend_first_staged_dwell:
             result['fixture_dwell_experiment'] = dict(original_switch_s=22.2, tested_schedule=schedule)
         if args.viewpoint_offset_ne_m is not None:

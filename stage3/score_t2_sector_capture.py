@@ -308,7 +308,8 @@ def score_capture(capture, out, *, fixture_speed_envelope=False, causal_warm_sta
             registration_error_m=errors,
         )
     audit = dict(task_start_ns=start,task_end_ns=end,fixture_body_poses=len(ticks),
-                 camera_or_control_launched=False,truth_used_in_estimator=False,
+                 camera_or_control_launched=bool(settings.get('native_720p')),
+                 flight_control_launched=False,truth_used_in_estimator=False,
                  registration='existing fitter and gates, source-gated, no live queue or truth',
                  acceptance_timing='moving anchors can precede task end even when support/decision is later; '
                                    'availability metrics exclude those packets',
