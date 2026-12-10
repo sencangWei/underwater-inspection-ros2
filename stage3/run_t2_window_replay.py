@@ -146,10 +146,23 @@ def replay_binary_hash(installed, captured, paired_sha=None):
     return actual
 
 
+def validate_paired_profile(mode, paired_sha, binary, relative_mode, sonar_ab, mapping_input,
+                            frozen_config, isolated_experiment):
+    if sonar_ab and (mode != 'full-target-qr' or mapping_input or isolated_experiment):
+        raise ValueError('sonar A/B requires isolated frozen full target QR, without mapping or other probes')
+    if ((paired_sha is None) != (mode is None)
+            or (binary is not None and paired_sha is None)
+            or (mode == 'full-target-qr' and binary is None)
+            or (mapping_input and mode != 'full-target-qr')
+            or (paired_sha is not None and (not frozen_config or isolated_experiment
+                or relative_mode not in (('on', 'off') if sonar_ab else ('on',))))):
+        raise ValueError('paired replay requires the frozen 20-frame profile and exactly the selected A/B switch')
+
+
 def replay(source, out, frames, relative_mode='on', solver_trace=False, solver_iterations=None,
            huber_build=None, huber_sigma=None, attribution_build=None, without_bench_pin=False,
            reprojection_build=None, observer_setup=None, paired_sha=None, paired_marginals=None,
-           paired_binary=None, mapping_input=False):
+           paired_binary=None, mapping_input=False, paired_sonar_ab=False):
     bag = source/'raw'
     frozen = (source/'config_snapshot/svin2-application.yaml').read_text()
     cfg, count = re.subn(r'(?m)^numImuFrames: (20|24)$', f'numImuFrames: {frames}', frozen)
@@ -164,13 +177,9 @@ def replay(source, out, frames, relative_mode='on', solver_trace=False, solver_i
                                 if x.startswith('START svin2 ')))
     captured_hash = json.loads((source/'summary.json').read_text())['svin2_sha256']
     manifest = huber_build or attribution_build or reprojection_build
-    if ((paired_sha is None) != (paired_marginals is None)
-            or (paired_binary is not None and paired_sha is None)
-            or (paired_marginals == 'full-target-qr' and paired_binary is None)
-            or (mapping_input and paired_marginals != 'full-target-qr')
-            or (paired_sha is not None and (manifest or frames != 20 or cfg != frozen
-                or relative_mode != 'on' or solver_trace or without_bench_pin))):
-        raise ValueError('paired replay requires the frozen 20-frame settings and exactly one marginals switch')
+    validate_paired_profile(paired_marginals, paired_sha, paired_binary, relative_mode,
+                            paired_sonar_ab, mapping_input, frames == 20 and cfg == frozen,
+                            bool(manifest or solver_trace or without_bench_pin))
     run_native = paired_binary if paired_binary is not None else NATIVE
     installed_hash = replay_binary_hash(run_native, captured_hash, paired_sha)
     binary, binary_hash = experiment_binary(manifest, captured_hash) if manifest else (run_native, installed_hash)
@@ -214,6 +223,7 @@ def replay(source, out, frames, relative_mode='on', solver_trace=False, solver_i
     (out/'command.json').write_text(json.dumps(dict(native=cmd, player=play, window=frames, environment=pass_env,
                                                   capture=str(source), binary_sha256=binary_hash,
                                                   capture_binary_sha256=captured_hash, paired_marginals=paired_marginals,
+                                                  paired_sonar_ab=paired_sonar_ab,
                                                   config_sha256=sha256(cfg.encode()).hexdigest(),
                                                   native_typesupport_sha256=sha256(runtime_lib.read_bytes()).hexdigest()
                                                   if paired_sha is not None else None), indent=2)+'\n')
@@ -317,6 +327,11 @@ def replay(source, out, frames, relative_mode='on', solver_trace=False, solver_i
     if paired_marginals == 'full-target-qr' and 'STAGE2_COVARIANCE_SQRT_FULL_TARGET_QR enabled=1' not in (
             out/'node.log').read_text(errors='replace'):
         errors.append('candidate did not verify the selected full QR branch')
+    if paired_sonar_ab:
+        expected, forbidden = ('PROBE', 'FACTOR') if relative_mode == 'off' else ('FACTOR', 'PROBE')
+        kinds = {r['decision'] for r in decisions}
+        if expected not in kinds or forbidden in kinds:
+            errors.append(f'sonar A/B expected {expected} and forbids {forbidden}: {sorted(kinds)}')
     clock_by_source = dict(clocks)
     timing = []
     if clock_by_source:
@@ -343,6 +358,7 @@ def replay(source, out, frames, relative_mode='on', solver_trace=False, solver_i
             for row in admissions:
                 f.write(json.dumps(row, allow_nan=False)+'\n')
     summary = dict(passed=not errors, issues=errors, window_frames=frames, relative_mode=relative_mode,
+                   paired_sonar_ab=paired_sonar_ab,
                    solver_trace=solver_trace, override_solver_iterations=solver_iterations,
                    experiment_huber_delta_sigma=huber_sigma, experiment_graph_attribution=bool(attribution_build),
                    experiment_reprojection_consistency=bool(reprojection_build),
@@ -383,6 +399,8 @@ def main():
                    help='full-target-QR integration only: also play original camera info and measured sonar beams')
     p.add_argument('--paired-marginals', choices=('horizontal', 'full', 'full-target-qr'),
                    help='new matched-build comparison, never a historical baseline replay')
+    p.add_argument('--paired-sonar-ab', action='store_true',
+                   help='freeze the full QR profile and change only acoustic factor on/off')
     a = p.parse_args()
     if a.out.exists() or a.out.with_name(a.out.name+'_failed').exists():
         p.error('use a new output name and preserve failed runs')
@@ -410,7 +428,7 @@ def main():
                 a.attribution_build, a.without_bench_pin, a.reprojection_build,
                 paired_sha=a.paired_native_sha256, paired_marginals=a.paired_marginals,
                 paired_binary=a.paired_native_binary.resolve() if a.paired_native_binary else None,
-                mapping_input=a.mapping_input)
+                mapping_input=a.mapping_input, paired_sonar_ab=a.paired_sonar_ab)
     if rc:
         a.out.rename(a.out.with_name(a.out.name+'_failed'))
     return rc

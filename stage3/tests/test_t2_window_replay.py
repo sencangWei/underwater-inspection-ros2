@@ -6,7 +6,8 @@ import numpy as np
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from run_t2_window_replay import huber_proof_errors, marginal_environment, node_decisions, replay_binary_hash
+from run_t2_window_replay import (huber_proof_errors, marginal_environment, node_decisions,
+                                  replay_binary_hash, validate_paired_profile)
 
 
 def test_paired_modes_only_change_three_marginal_switches():
@@ -30,6 +31,17 @@ def test_original_hash_gate_and_explicitly_new_replay_baseline(tmp_path):
         replay_binary_hash(binary, 'archived', 'wrong')
     with pytest.raises(ValueError, match='explicitly verified'):
         replay_binary_hash(binary, actual, actual)
+
+
+def test_opt_in_full_qr_acoustic_ab_does_not_relax_other_paired_modes():
+    args = dict(mode='full-target-qr',paired_sha='actual',binary='isolated',relative_mode='off',
+                sonar_ab=True,mapping_input=False,frozen_config=True,isolated_experiment=False)
+    validate_paired_profile(**args)
+    validate_paired_profile(**{**args,'relative_mode':'on'})
+    for invalid in ({'sonar_ab':False},{'mode':'full'},{'frozen_config':False},
+                    {'mapping_input':True},{'isolated_experiment':True},{'binary':None}):
+        with pytest.raises(ValueError,match='paired replay|sonar A/B'):
+            validate_paired_profile(**{**args,**invalid})
 
 
 def test_post_factor_records_native_pre_and_post_fit_with_cutoff():
