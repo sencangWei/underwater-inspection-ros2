@@ -19,6 +19,13 @@ PARALLEL_EVAL_ENV = 'STAGE2_FULL_QR_EVAL_THREADS'
 PARALLEL_EVAL_MARKER = 'STAGE2_FULL_QR_EVAL_THREADS='
 EVAL_TIMING_ENV = 'STAGE2_FULL_QR_EVAL_TIMING'
 EVAL_TIMING_MARKER = 'STAGE2_FULL_QR_EVAL_TIMING'
+FAST_LANDMARK_LHS_ENV = 'STAGE2_B0_FAST_LANDMARK_LHS'
+FAST_LANDMARK_LHS_MARKER = 'STAGE2_B0_FAST_LANDMARK_LHS active=1'
+PINNED_REPROJECTION = {
+    'ReprojectionErrorBase.hpp': '0e42315d0200f0d4e30b8c542841fd15d8fcc52d499f6ee51914ac9d4fbaf119',
+    'ReprojectionError.hpp': '598ede4522de35f61aa7843fc88e8669c837d3d6d46945eca014d5a2ffacfdea',
+    'implementation/ReprojectionError.hpp': '9bf1cd140de685f4088cb92303dbbca99fdd551f3d0ec1c846386214683394d3',
+}
 FROZEN_SOURCES = {
     'Map.cpp': '9c4104d9e7090742db6ba06b3332ee34affca36f5d81bdee9ef705ffc891131c',
     HEADER: '9bf9fae738e62100f0dc72d3a6654bd40c58eb791218c265abe307fe6793448b',
@@ -150,7 +157,48 @@ inline bool fullQrEvaluateTiming() {{
     Eigen::Map<Eigen::Matrix<double,6,6,Eigen::RowMajor>> pose_result(p);''')
 
 
-def build(out, evidence, parallel_evaluate=False):
+def patch_landmark_lhs(source):
+    """Request only the existing point Jacobian for the existing landmark-quality Hessian."""
+    source = exactly_replace(source, '#include <okvis/ceres/Map.hpp>\n',
+        '#include <okvis/ceres/Map.hpp>\n#include <cstdio>\n#include <cstdlib>\n'
+        '#include <okvis/ceres/ReprojectionErrorBase.hpp>\n')
+    return exactly_replace(source, '    double** parametersRaw = new double*[pars.size()];',
+        f'''    static const bool fastLandmarkLhs = [] {{
+      const char* value = std::getenv("{FAST_LANDMARK_LHS_ENV}");
+      return value && value[0] == '1' && value[1] == '\\0';
+    }}();
+    if (fastLandmarkLhs && H.rows() == 3 && H.cols() == 3 &&
+        pars.size() == 3 && pars[1].second->id() == parameterBlockId &&
+        pars[1].second->minimalDimension() == 3) {{
+      const auto* reprojection = dynamic_cast<const ReprojectionError2dBase*>(res[i].errorInterfacePtr.get());
+      if (reprojection) {{
+        const double* input[3] = {{pars[0].second->parameters(),
+                                   pars[1].second->parameters(),
+                                   pars[2].second->parameters()}};
+        double weightedResidual[2];
+        double pointAmbient[8];
+        // Keep the legacy dynamic matrix operand for the identical Eigen accumulation.
+        using RowMajorMatrix = Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>;
+        RowMajorMatrix J(2, 3);
+        // The pinned residual evaluates slot 1 only if its ambient slot is non-null.
+        // Leave the two pose slots empty so neither pose lift Jacobian is evaluated.
+        double* ambient[3] = {{nullptr, pointAmbient, nullptr}};
+        double* minimal[3] = {{nullptr, J.data(), nullptr}};
+        if (reprojection->EvaluateWithMinimalJacobians(input, weightedResidual, ambient, minimal)) {{
+          H += J.transpose() * J;
+          static const bool reported = [] {{
+            std::fprintf(stderr, "{FAST_LANDMARK_LHS_MARKER}\\n");
+            return true;
+          }}();
+          (void)reported;
+          continue;
+        }}
+      }}
+    }}
+    double** parametersRaw = new double*[pars.size()];''')
+
+
+def build(out, evidence, parallel_evaluate=False, landmark_lhs=False):
     if out == evidence or any(p.exists() or p.is_relative_to(OVERLAY) for p in (out,evidence)):
         raise ValueError('use fresh separate directories outside the active native overlay')
     base = OVERLAY/'build'
@@ -162,6 +210,15 @@ def build(out, evidence, parallel_evaluate=False):
     link_file = base/'CMakeFiles/okvis_node.dir/link.txt'
     baseline = {p:digest(p) for p in (installed,base/'okvis_node',base/LIBRARY,flags_file,object_file,
                                      dep_file,link_file,*(original/k for k in FROZEN_SOURCES))}
+    if parallel_evaluate and landmark_lhs:
+        raise ValueError('parallel covariance evaluation and landmark LHS are separate probes')
+    if landmark_lhs:
+        includes = original.parent/'include/okvis/ceres'
+        for name, expected in PINNED_REPROJECTION.items():
+            path = includes/name
+            if digest(path) != expected:
+                raise ValueError(f'landmark Jacobian contract changed in {name}')
+            baseline[path] = expected
     if (any(baseline[p] != BASELINE_HASH for p in (installed,base/'okvis_node'))
             or any(baseline[original/k] != v for k,v in FROZEN_SOURCES.items())):
         raise ValueError('not the current paired native build and pinned sources')
@@ -179,7 +236,9 @@ def build(out, evidence, parallel_evaluate=False):
     out.mkdir(parents=True)
     evidence.mkdir(parents=True)
     cpp, archive, candidate, relinked = (out/p for p in ('Map.cpp',LIBRARY.name,'okvis_node','baseline_relink'))
-    shutil.copy2(original/cpp.name,cpp)
+    map_source = (original/cpp.name).read_text()
+    map_patched = patch_landmark_lhs(map_source) if landmark_lhs else map_source
+    cpp.write_text(map_patched)
     shutil.copy2(original/'stage2_marginal_covariance.hpp',out)
     source = (original/HEADER).read_text()
     patched = patch_header(source)
@@ -187,7 +246,9 @@ def build(out, evidence, parallel_evaluate=False):
         patched = patch_parallel_evaluate(patched)
     (out/HEADER).write_text(patched)
     (evidence/'candidate.patch').write_text(''.join(difflib.unified_diff(
-        source.splitlines(keepends=True),patched.splitlines(keepends=True),f'a/{HEADER}',f'b/{HEADER}')))
+        source.splitlines(keepends=True),patched.splitlines(keepends=True),f'a/{HEADER}',f'b/{HEADER}'))
+        + ''.join(difflib.unified_diff(map_source.splitlines(keepends=True),
+                                       map_patched.splitlines(keepends=True), 'a/Map.cpp', 'b/Map.cpp')))
     obj = out/object_file.name
     original_link = link.copy()
     original_link[link.index('-o')+1] = str(relinked)
@@ -218,6 +279,12 @@ def build(out, evidence, parallel_evaluate=False):
         info['parallel_evaluate'] = dict(default_threads=1, allowed_thread_counts=[1,2,4],
                                          threads_env=PARALLEL_EVAL_ENV, timing_env=EVAL_TIMING_ENV,
                                          timing_default=False)
+    if landmark_lhs:
+        if FAST_LANDMARK_LHS_MARKER.encode() not in candidate.read_bytes():
+            raise ValueError('landmark LHS marker is missing from the isolated build')
+        info['landmark_lhs'] = dict(default=False, enabled_by=f'{FAST_LANDMARK_LHS_ENV}=1',
+                                   marker=FAST_LANDMARK_LHS_MARKER,
+                                   scope='point-only Jacobian in the landmark quality postpass')
     (evidence/'summary.json').write_text(json.dumps(info,indent=2)+'\n')
     return info
 
@@ -226,7 +293,11 @@ if __name__=='__main__':
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('build',type=Path)
     p.add_argument('evidence',type=Path)
-    p.add_argument('--parallel-evaluate', action='store_true',
+    mode = p.add_mutually_exclusive_group()
+    mode.add_argument('--parallel-evaluate', action='store_true',
                    help='build isolated full-state QR Jacobian evaluation thread-count A/B')
+    mode.add_argument('--fast-landmark-lhs', action='store_true',
+                      help='build isolated point-only landmark-quality Hessian A/B')
     a = p.parse_args()
-    print(json.dumps(build(a.build.resolve(),a.evidence.resolve(),a.parallel_evaluate),indent=2))
+    print(json.dumps(build(a.build.resolve(),a.evidence.resolve(),a.parallel_evaluate,
+                           a.fast_landmark_lhs),indent=2))
