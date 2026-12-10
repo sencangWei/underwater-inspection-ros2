@@ -1,0 +1,47 @@
+# 阶段四 · 原生 720p 双目复跑
+
+B0 自由艇定点的目标配置为双目采集和 SVIn2 处理均使用 **1280×720**，`resizeFactor=1.0`。两目仍请求 10 Hz，水平视场仍为 75°。按 Stonefish `ROS2Interface::GenerateCameraMsgPrototypes` 的方像素投影口径更新像素内参，`fx=fy≈834.064`，`cx=640`，`cy=360`。双目外参、IMU、逐束声呐、Bar30、控制准入阈值均不变。旧 480p 或内部 360p 仅用于历史诊断。
+
+## 主机准备
+
+GitHub 保存运行入口、配置来源和审计脚本，不保存录包、编译目录或机器专用路径。新主机需要 ROS 2 Humble、仓库的 `install` 控制与场景资产、阶段二源钟版 Stonefish 1.6 core/bridge、SVIn2 基线与依赖、全目标 QR 候选和该主机上有效的构建谱系摘要。时间戳组件见[阶段二构建说明](../stage2/README.md)。QR 摘要校验本机基线和候选的实际哈希，不把本机摘要单独复制到另一台机器当作构建证明。匹配的构建根已就位时，可用 `stage3/build_t2_full_target_qr_probe.py` 生成新的隔离候选和摘要。未经该运行器的构建验证，不把另一构建宣称为等价复跑。
+
+给 Stonefish 使用的同一环境准备 NVIDIA OpenGL 上下文。`nvidia-smi` 看得到卡不代表渲染已经上卡。在 GPU 主机仓库根目录、对应的 `DISPLAY` 环境中运行以下预查。将 `build` 改为目标机经校验的 QR 摘要路径。
+
+```bash
+source scripts/env.sh
+export STAGE1_BRIDGE_BUILD_ROOT="$PWD/.local/stage2-sample-clock"
+source stage1/bridge/setup.sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+build=evidence/phase3/T2_svin2_full_target_qr_build_01/summary.json
+python3 stage4/preflight_hold_720p.py --require-nvidia --qr-build "$build"
+```
+
+## 原速跑法与证据
+
+预查通过后，换未用的序号和空闲 DDS 域。保持原速，不传 `--wall-pace` 或 `--estimator-image-height`。这是 `svin2` 反馈的程序手柄冒烟，真值只用于离线评测。
+
+```bash
+python3 stage4/run_b0_hold_smoke.py --sequence 91 --domain 213 \
+  --feedback-source svin2 --camera-height 720 --dispatch-on-pair \
+  --trace-visual-support --svin2-full-qr-build "$build"
+
+run=evidence/phase4/B0_svin2_hold_smoke_91  # 未完成时使用实际生成的 _failed 目录
+python3 stage4/audit_hold_stereo_profile.py "$run" --require-native-raster --out "$run/stereo_audit.json"
+python3 stage4/audit_hold_visual_support.py "$run" --window whole --out "$run/visual_audit.json"
+```
+
+若进入任务，用 `audit_hold_latency.py --window task` 和 `audit_hold_visual_support.py --window task` 分别保存延迟与控制器所用位姿的特征统计。未进入任务改看 `--window prefix`；不要把启动阶段的特征数当作定点期间的证据。只有闭环完成才用 `audit_hold_smoke_truth.py` 计算真实误差。主要比对原生分辨率、配对率与断帧间隔、端到端反馈年龄与超时次数、以及刹车／回拉／保持是否完成。视觉审计报告的是每目关联到已初始化地标的观测数，不是几何内点数或达标门槛。B0 跑通后再到浑浊度和流场工况验证，不能用 B0 特征数承诺浑水可用。
+
+## Intel 核显参照 · 2026-12-10
+
+两次均核实录包左右目原生 1280×720、对应 CameraInfo、原样输入 SVIn2。每项一次，只用于定位，不构成正式表 B。
+
+| B0 / SVIn2 | 双目实测（仿真源钟） | 结果 |
+|---|---|---|
+| #49 原速 | 118 对，7.82 Hz，最长间隔 260 ms | 启动时左右目关联观测中位数约 58／59。估计反馈多次过期，未放行前推。 |
+| #50 墙钟 0.60 倍 | 267 对，10.00 Hz，最长间隔 130 ms | 进到保持约 6.3 s，末尾估计反馈过期中止。任务中 198 个控制实际使用的估计位姿均能对上优化日志，每目关联观测中位数 83／82.5。 |
+
+#50 的任务段控制反馈年龄 P95 为 200 ms（仿真源钟），最后路由判定的旧值年龄为 400 ms。任务内成对图像到原生里程计的墙钟延迟中位数 57 ms、最大 435 ms。双目均值接近 10 Hz 后仍发生延迟尖峰，因此上独显后还要分开检查渲染和 SVIn2 后端，不能仅凭平均帧率判定完成。
+
+本机证据目录为 `evidence/phase4/B0_svin2_hold_smoke_49_failed/` 和 `evidence/phase4/B0_svin2_hold_smoke_50_failed/`。主要文件为 `stereo_audit.json`、`visual_audit.json`、`pilot.jsonl`、`run.log`，#50 另有 `latency_audit.json`。

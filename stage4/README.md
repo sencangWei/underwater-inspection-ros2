@@ -12,6 +12,8 @@
 
 在已有源戳版 Stonefish 1.6 构建的仓库根目录运行。DDS 域须为空闲隔离域，序号换到新值。
 
+阶段四双目验证使用[原生 720p 独显复跑手册](720p_gpu_handoff.md)。下方未显式指定分辨率的命令保留历史 480p 对照口径。
+
 ```bash
 source scripts/env.sh
 export STAGE1_BRIDGE_BUILD_ROOT="$PWD/.local/stage2-sample-clock"

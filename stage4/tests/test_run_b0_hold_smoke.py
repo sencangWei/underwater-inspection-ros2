@@ -49,3 +49,18 @@ def test_native_resize_leaves_focal_and_principal_values_for_its_reader():
     assert revised.count('focal_length: [400.0, 400.0]') == 2
     assert revised.count('principal_point: [320.0, 240.0]') == 2
     assert revised.endswith('resizeFactor: 0.75\n')
+
+
+def test_720p_uses_square_pixels_and_does_not_resize_in_estimator(tmp_path):
+    (tmp_path/'robot.scn').write_text(MODEL)
+    yml = tmp_path/'svin2-application.yaml'
+    yml.write_text('%YAML:1.0\n'+CAM+CAM+'resizeFactor: 1.0\n')
+    apply_stereo_raster(tmp_path,720)
+    for sensor in ET.parse(tmp_path/'robot.scn').findall('sensor'):
+        assert sensor.get('rate')=='10'
+        assert sensor.find('specs').attrib==dict(resolution_x='1280',resolution_y='720',horizontal_fov='75')
+    actual = yml.read_text()
+    assert actual.count('focal_length: [800.0, 800.0]') == 2
+    assert actual.count('principal_point: [640.0, 360.0]') == 2
+    assert actual.count('image_dimension: [1280, 720]') == 2
+    assert actual.endswith('resizeFactor: 1.0\n')

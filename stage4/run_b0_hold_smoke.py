@@ -27,26 +27,36 @@ RENDER_PROFILES = {
 }
 # Reproduce the estimator profile used for B0 #13–15 and the Stage 3 B0 capture.
 SVIN2_PROFILE = ('--square-root', '--backward-rank', '--imu-noise-vectors', '--sim-imu-density')
+STEREO_RASTERS = {360: (480,360), 480: (640,480), 720: (1280,720)}
+BASE_STEREO = STEREO_RASTERS[480]
 
 
 def scale_intrinsics(text, height, *, estimator_resize=False):
     """Resize the virtual cameras or let the native subscriber resize each image."""
-    scale = height / 480
+    raster = STEREO_RASTERS[height]
+    width_scale = raster[0] / BASE_STEREO[0]
+    height_scale = raster[1] / BASE_STEREO[1]
     # VioParametersReader scales focal length and principal point internally.
     # Its image_dimension is already expected in the processed raster size.
-    fields = ('image_dimension',) if estimator_resize else ('image_dimension','focal_length','principal_point')
-    for name in fields:
+    fields = dict(image_dimension=lambda _: list(raster))
+    if not estimator_resize:
+        # Stonefish keeps the horizontal FOV and square pixels. A 16:9
+        # raster widens in pixel count without independently stretching fy.
+        fields.update(focal_length=lambda v: [n*width_scale for n in v],
+                      principal_point=lambda v: [v[0]*width_scale,v[1]*height_scale])
+    for name, transform in fields.items():
         def scaled(match):
             values = ast.literal_eval(match[2])
-            if len(values) != 2 or (name == 'image_dimension' and values != [640,480]):
+            if len(values) != 2 or (name == 'image_dimension' and tuple(values) != BASE_STEREO):
                 raise ValueError('expected the locked B0 stereo calibration')
-            result = [int(v*scale) for v in values] if name == 'image_dimension' else [v*scale for v in values]
-            return match[1]+json.dumps(result)
+            return match[1]+json.dumps(transform(values))
         text,count = re.subn(rf'^(\s*{name}:\s*)(\[[^\n]+\])', scaled, text, flags=re.MULTILINE)
         if count != 2:
             raise ValueError(f'two frozen B0 camera rows required for {name}')
     if estimator_resize:
-        text,count = re.subn(r'^resizeFactor: 1\.0$', f'resizeFactor: {scale}',
+        if width_scale != height_scale:
+            raise ValueError('the native resize accepts one isotropic factor')
+        text,count = re.subn(r'^resizeFactor: 1\.0$', f'resizeFactor: {width_scale}',
                              text,flags=re.MULTILINE)
         if count != 1:
             raise ValueError('expected native input resize of 1.0 before the diagnostic')
@@ -61,8 +71,9 @@ def apply_stereo_raster(config, height):
         specs = sensor.find('specs') if sensor is not None else None
         if specs is None or (specs.get('resolution_x'),specs.get('resolution_y')) != ('640','480'):
             raise ValueError('expected the locked 640 by 480 virtual camera')
-        specs.set('resolution_x',str(height*4//3))
-        specs.set('resolution_y',str(height))
+        width,height_px = STEREO_RASTERS[height]
+        specs.set('resolution_x',str(width))
+        specs.set('resolution_y',str(height_px))
     application = config/'svin2-application.yaml'
     revised = scale_intrinsics(application.read_text(),height)
     model.write(robot,encoding='utf-8',xml_declaration=True)
@@ -82,8 +93,8 @@ def snapshot_extra(config, source, build_manifest, pace, pace_build, render_conf
     if render_config['camera_height'] != 480:
         apply_stereo_raster(config,render_config['camera_height'])
         condition = config/'condition.yaml'
-        revised,count = re.subn(r'^camera_profile: 480p$',
-                                f"camera_profile: {render_config['camera_height']}p_diagnostic",
+        raster_profile = '720p' if render_config['camera_height'] == 720 else '360p_diagnostic'
+        revised,count = re.subn(r'^camera_profile: 480p$', f'camera_profile: {raster_profile}',
                                 condition.read_text(),flags=re.MULTILINE)
         if count != 1:
             raise ValueError('expected the locked nominal B0 camera profile in the condition snapshot')
@@ -92,6 +103,9 @@ def snapshot_extra(config, source, build_manifest, pace, pace_build, render_conf
         application = config/'svin2-application.yaml'
         application.write_text(scale_intrinsics(application.read_text(),
                                render_config['estimator_image_height'],estimator_resize=True))
+    if render_config['camera_height'] == 720 and not re.search(
+            r'^resizeFactor: 1\.0$',(config/'svin2-application.yaml').read_text(),flags=re.MULTILINE):
+        raise ValueError('native 720p control requires resizeFactor=1.0')
     if build_manifest is not None:
         copy2(build_manifest, config / 'svin2_build_provenance.json')
     if pace_build is not None:
@@ -132,7 +146,8 @@ def cpu_mask(value):
 
 @contextmanager
 def placement(runner, native_cpus, aux_cpus, simulator=None, render_env=None, dispatch=False,
-              native_trace=False, proportional_brake=False, limit_brake_integral=False):
+              native_trace=False, proportional_brake=False, limit_brake_integral=False,
+              trace_visual_support=False):
     original = runner.spawn
 
     def spawn(log, jobs, label, argv, extra_env=None):
@@ -144,6 +159,8 @@ def placement(runner, native_cpus, aux_cpus, simulator=None, render_env=None, di
             argv = [*argv, '--dispatch-on-pair']
         if label == 'svin2' and native_trace:
             extra_env = {**(extra_env or {}), 'STAGE2_B0_PIPE_LATENCY_TRACE':'1'}
+        if label == 'svin2' and trace_visual_support:
+            extra_env = {**(extra_env or {}), 'STAGE2_VIO_STATE_TRACE':'1'}
         if label == 'pilot':
             extra_env = {**(extra_env or {}), 'STAGE4_PROPORTIONAL_BRAKE': str(int(proportional_brake)),
                          'STAGE4_LIMIT_BRAKE_INTEGRAL': str(int(limit_brake_integral))}
@@ -185,13 +202,17 @@ def main():
                        help='isolated comparison with proportional horizontal braking')
     brake.add_argument('--limit-brake-integral', action='store_true',
                        help='isolated near-zero PI force guard')
-    cli.add_argument('--camera-height', type=int, choices=(360,480), default=480,
-                     help='isolated raster tradeoff; retains 4:3 field of view and source rates')
+    cli.add_argument('--camera-height', type=int, choices=STEREO_RASTERS, default=480,
+                     help='raw virtual stereo mode, preserving horizontal field of view and source rates')
     cli.add_argument('--estimator-image-height', type=int, choices=(360,480),
                      help='optional internal SVIn2 resize, preserving the raw stereo raster')
+    cli.add_argument('--trace-visual-support', action='store_true',
+                     help='record native per-eye feature and initialized-landmark observations')
     cli.add_argument('--wall-pace', type=float, default=1., help='diagnostic simulated seconds per wall second')
     cli.add_argument('--paced-simulator-build', type=Path, help='required build provenance for wall pace below 1')
     args = cli.parse_args()
+    if args.trace_visual_support and args.feedback_source != 'svin2':
+        cli.error('visual-support trace requires SVIn2')
     if (args.estimator_image_height is not None
             and (args.feedback_source != 'svin2' or args.camera_height != 480)):
         cli.error('internal estimator resize is the separate 480p raw stereo experiment')
@@ -288,7 +309,10 @@ def main():
                          proportional_brake=args.proportional_brake,
                          limit_brake_integral=args.limit_brake_integral,
                          camera_height=args.camera_height,
+                         raw_stereo_width_height=STEREO_RASTERS[args.camera_height],
                          estimator_image_height=args.estimator_image_height or args.camera_height,
+                         estimator_width_height=STEREO_RASTERS[args.estimator_image_height or args.camera_height],
+                         trace_visual_support=args.trace_visual_support,
                          render_core_probe=bool(args.render_core_probe),
                          stereo_gpu_trace=bool(args.render_core_probe and not args.omit_stereo_gpu_trace),
                          wall_pace=args.wall_pace)
@@ -298,7 +322,7 @@ def main():
         os.environ['STAGE4_SIM_WALL_PACE'] = f'{args.wall_pace:.3f}'
     with placement(run_comparison, args.native_cpus, args.aux_cpus, paced_sim, render_env,
                    args.dispatch_on_pair, args.svin2_native_timing_build is not None,
-                   args.proportional_brake,args.limit_brake_integral):
+                   args.proportional_brake,args.limit_brake_integral,args.trace_visual_support):
         capture_exit = run_comparison.main(
             ['B0', source, str(args.sequence), '--domain', str(args.domain), *profile],
             output_dir=out,
@@ -314,6 +338,8 @@ def main():
         return capture_exit
     try:
         log = (out/'run.log').read_text()
+        if args.trace_visual_support and '[STAGE2_VIO_STATE]' not in log:
+            raise ValueError('requested native visual-support trace missing')
         if args.stereo_poll_build and args.stereo_poll_hz and f'STAGE4_STEREO_POLL_HZ={args.stereo_poll_hz}' not in log:
             raise ValueError('requested stereo poll rate proof missing')
         if args.render_tick_hz is not None and f'STAGE4_RENDER_TICK_HZ={args.render_tick_hz}' not in log:
