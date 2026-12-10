@@ -4,6 +4,7 @@ from math import cos, pi, sin
 import os
 from pathlib import Path
 import re
+import sys
 from xml.etree import ElementTree as ET
 
 import numpy as np
@@ -173,10 +174,15 @@ def main():
     functional_bay = os.environ.get('STAGE3_CROSS_PIPE_FUNCTIONAL_BAY') == '1'
     observed_start = os.environ.get('STAGE3_CROSS_PIPE_OBSERVED_START') == '1'
     approach_brake = os.environ.get('STAGE3_CROSS_PIPE_APPROACH_BRAKE') == '1'
+    tracking_map_ms = int(os.environ.get('STAGE3_CROSS_PIPE_TRACKING_MAP_MS') or '0')
+    tracking_s = int(os.environ.get('STAGE3_CROSS_PIPE_TRACKING_SECONDS') or '0')
     if observed_start and not functional_bay:
         raise SystemExit('observed-start approach requires the functional bay')
     if approach_brake and not observed_start:
         raise SystemExit('approach brake requires the observed-start approach')
+    if (tracking_map_ms or tracking_s) and (not approach_brake or not 1<=tracking_map_ms<=1500
+                                           or not 5<=tracking_s<=30):
+        raise SystemExit('tracking requires the guarded approach and a bounded map age')
     if functional_bay:
         pilot.qualified_pilot.CONTACTS += (BAY_CONTACT,)
     if sum((early,revisit,oblique,timing,stations,floor_look,functional_bay))>1:
@@ -192,7 +198,14 @@ def main():
     if approach_brake:
         from bay_approach_brake import attach_approach_brake
 
-        return pilot.main(setup_position=attach_approach_brake)
+        def configure(node):
+            attach_approach_brake(node)
+            if tracking_map_ms:
+                sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'stage4'))
+                from online_bay_tracking import attach_controller
+
+                attach_controller(node,tracking_map_ms*1_000_000,timeout_s=tracking_s)
+        return pilot.main(setup_position=configure)
     return pilot.main()
 
 

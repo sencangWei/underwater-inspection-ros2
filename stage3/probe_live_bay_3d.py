@@ -25,8 +25,9 @@ from export_b0_octomap_3d import check_native_file, map_stamp
 from local_mapping_odom import admitted_stamp, source_ns
 from project_guarded_native_b0 import RUNTIME, compile_decoder
 from run_native_3d_plan import CLEARANCE_M, CertifiedSpace, FLIP, load_leaves, query
-from online_plan_handoff import (LivePose, MapKey, live_input_rejection,
+from online_plan_handoff import (LivePose, MapKey, admit_route, live_input_rejection,
                                  request_from_live_pose)
+from online_bay_tracking import LEASE_TOPIC, certificate_hash, follow_target, native_identity
 
 
 MAP = '/stage3/map/octomap_full'
@@ -77,9 +78,7 @@ def live_request(now, stamp, message, alignment, transforms, epoch, pose, max_ma
     return request_from_live_pose(now,key,pose,max_map_age_ns=max_map_age_ns),None
 
 
-def decode_and_query(decoder, message, alignment, task, request=None):
-    stamp,receipt,start,finish = task
-    r,t,bracket = alignment
+def decode_volume(decoder, message):
     data = message.data.tobytes()
     with TemporaryDirectory(prefix='b0-live-3d-query-') as path:
         files = [Path(path)/name for name in ('payload.bin','native.ot','leaves.csv')]
@@ -87,7 +86,14 @@ def decode_and_query(decoder, message, alignment, task, request=None):
         subprocess.run([str(decoder),str(message.resolution),*map(str,files)],
                        check=True,capture_output=True,timeout=2.5)
         check_native_file(files[1],data)
-        volume=load_leaves(files[2],message.resolution,message.header.frame_id)
+        return load_leaves(files[2],message.resolution,message.header.frame_id)
+
+
+def decode_and_query(decoder, message, alignment, task, request=None):
+    stamp,receipt,start,finish = task
+    r,t,bracket = alignment
+    data = message.data.tobytes()
+    volume=decode_volume(decoder,message)
     cert=CertifiedSpace(volume,CLEARANCE_M)
     endpoints = ENDPOINTS if request is None else (request.start_ned_m,ENDPOINTS[1])
     a,b=(FLIP*(r.apply(FLIP*np.asarray(p))+t) for p in endpoints)
@@ -121,6 +127,25 @@ def decode_and_query(decoder, message, alignment, task, request=None):
     return row
 
 
+def certify_tracking_map(decoder,message,alignment,task,request,path):
+    r,t,_=alignment
+    volume=decode_volume(decoder,message)
+    cert=CertifiedSpace(volume,CLEARANCE_M)
+    world=lambda p: FLIP*(r.apply(FLIP*np.asarray(p))+t)
+    local=lambda p: tuple(FLIP*r.inv().apply(FLIP*np.asarray(p)-t))
+    edge=lambda a,b: cert.edge_free(world(a),world(b))
+    if not path or follow_target(request.start_ned_m,path,edge) is None:
+        planning=query(volume,world(request.start_ned_m),world(ENDPOINTS[1]),cert=cert)
+        path=tuple(local(p) for p in planning['path_ned_m'])
+        if path:
+            path=(request.start_ned_m,*path[1:])
+            handoff=admit_route(task[1],request,path,request.map_key,
+                LivePose(request.pose_source_ns,('local_ned','bluerov2/base_link'),request.start_ned_m,
+                task[4]),max_map_age_ns=task[5],max_join_m=.20,edge_free=edge)
+            path=handoff.path_ned_m
+    return (path,edge)
+
+
 def latest_task(path):
     if not path.is_file():
         return None,None
@@ -144,6 +169,7 @@ class Observer(Node):
         self.task_ns=round(args.task_seconds*1e9)
         self.tail_ns=DEMO_TAIL_NS if args.observe_demo_tail else TAIL_NS
         self.actual_start=args.start_from_admitted_pose
+        self.tracking=getattr(args,'tracking_guidance',False)
         self.max_map_age_ns=(args.live_map_max_age_ms or 0)*1_000_000
         self.decoder,self.output=decoder,output
         self.maps=deque(maxlen=12)
@@ -157,6 +183,18 @@ class Observer(Node):
         self.latest_status=None
         self.last_rejection=None
         self.pool=ThreadPoolExecutor(max_workers=1)
+        self.latest_native=None
+        self.latest_tracking_message=None
+        self.track_cache=None
+        self.track_running=None
+        self.track_path=()
+        self.track_job_identity=None
+        self.track_attempt=None
+        self.track_epoch=None
+        if self.tracking:
+            self.guidance=self.create_publisher(String,LEASE_TOPIC,1)
+            self.track_pool=ThreadPoolExecutor(max_workers=1)
+            self.create_timer(.025,self.track)
         self.create_subscription(Octomap,MAP,self.on_map,qos_profile_sensor_data)
         self.create_subscription(TFMessage,PRIVATE_TF,self.on_tf,100)
         self.create_subscription(String,STATUS,self.on_status,qos_profile_sensor_data)
@@ -173,6 +211,74 @@ class Observer(Node):
         # Startup can legitimately publish a structurally empty native map.
         if len(message.data):
             self.maps.append((map_stamp(message),message))
+        if self.tracking:
+            newest=native_identity(message)
+            if (newest is None or self.latest_native is None
+                    or newest[0]>=self.latest_native[0]):
+                self.latest_native=newest
+                self.latest_tracking_message=message if newest is not None else None
+
+    def track(self):
+        start,finish=latest_task(self.pilot)
+        if finish is None:
+            return
+        now=self.get_clock().now().nanoseconds
+        status=self.latest_status or {}
+        epoch=status.get('clock_map_id')
+        if self.track_epoch!=epoch:
+            self.track_epoch=epoch
+            self.track_path=()
+            self.track_cache=None
+            self.track_attempt=None
+        if self.track_running is not None and self.track_running.done():
+            try:
+                result=self.track_running.result()
+                if self.track_job_identity[1]==epoch:
+                    self.track_cache=result
+                    self.track_path=self.track_cache[0]
+            except (ValueError,OSError,RuntimeError,subprocess.SubprocessError):
+                self.track_cache=None
+                self.track_path=()
+            self.track_running=None
+        newest=self.latest_native
+        if newest is None:
+            return
+        stamp,digest,resolution=newest
+        msg=self.latest_tracking_message
+        alignment=stable_alignment(self.transform,stamp)
+        if msg is None or alignment is None:
+            return
+        pose_ns=status.get('source_ns')
+        value=self.routed_poses.get(pose_ns)
+        pose=LivePose(pose_ns,*value,status) if value is not None else None
+        request,reason=live_request(now,stamp,msg,alignment,self.transform,
+                                    self.map_epochs.get(stamp),pose,self.max_map_age_ns)
+        if reason:
+            return
+        current=(request.map_key.revision,epoch,resolution)
+        path,edge=self.track_cache or ((),None)
+        pos=request.start_ned_m
+        target=follow_target(pos,path,edge) if self.track_job_identity==current and path else None
+        # The first post-survey pose can be just outside a certified voxel.
+        # On the same exact snapshot retry a failed route only after observed
+        # motion and a minimum source-time interval, never on every timer.
+        retry=(self.track_attempt is not None and target is None and now-self.track_attempt[0]>=250_000_000
+               and math.dist(pos,self.track_attempt[1])>=.03)
+        if self.track_running is None and (self.track_job_identity!=current or retry):
+            self.track_job_identity=current
+            self.track_attempt=(now,pos)
+            self.track_cache=None
+            task=(stamp,now,start,finish,status,self.max_map_age_ns)
+            self.track_running=self.track_pool.submit(certify_tracking_map,self.decoder,msg,alignment,task,request,
+                                                       self.track_path)
+            return
+        if target is None:
+            return
+        row=dict(issued_ns=now,pose_source_ns=pose_ns,pose_ned_m=pos,map_source_ns=stamp,
+                 native_payload_sha256=digest,native_resolution_m=resolution,
+                 tf_sha256=certificate_hash(*alignment[:2]),clock_map_id=epoch,
+                 target_ned_m=target,goal_ned_m=ENDPOINTS[1])
+        self.guidance.publish(String(data=json.dumps(row,allow_nan=False)))
 
     def on_tf(self, message):
         for item in message.transforms:
@@ -257,6 +363,8 @@ class Observer(Node):
         start,finish=latest_task(self.pilot)
         if start is None:
             return
+        if self.tracking and finish is not None:
+            return
         now=self.get_clock().now().nanoseconds
         if finish is not None and now>finish+self.tail_ns:
             return
@@ -279,6 +387,8 @@ class Observer(Node):
     def close(self):
         self.result(wait=True)
         self.pool.shutdown(wait=True,cancel_futures=True)
+        if self.tracking:
+            self.track_pool.shutdown(wait=True,cancel_futures=True)
 
 
 def main():
@@ -292,12 +402,15 @@ def main():
                         help='query from the latest exact routed SVIn2 pose, never command tracking')
     parser.add_argument('--live-map-max-age-ms', type=int,
                         help='explicit map freshness budget for the actual-start diagnostic')
+    parser.add_argument('--tracking-guidance',action='store_true',help='issue guarded leases after fallback survey')
     args,ros_args=parser.parse_known_args()
     if not math.isfinite(args.task_seconds) or args.task_seconds<=8.:
         parser.error('nominal task must exceed 8 seconds')
     if (args.start_from_admitted_pose != (args.live_map_max_age_ms is not None)
             or (args.live_map_max_age_ms is not None and args.live_map_max_age_ms<=0)):
         parser.error('actual-start query requires an explicit positive --live-map-max-age-ms')
+    if args.tracking_guidance and (not args.start_from_admitted_pose or args.live_map_max_age_ms>1500):
+        parser.error('tracking requires actual start and at most 1500 ms map age')
     with args.output.open('x') as output, TemporaryDirectory(prefix='b0-live-3d-decoder-') as loc:
         with args.output.with_suffix('.build.log').open('x') as log:
             decoder=compile_decoder(Path(loc),RUNTIME,log)

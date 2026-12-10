@@ -7,7 +7,8 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from t2_acoustic_inertial_shadow import parse_pair
 from t2_causal_xy import CausalXY, NS
-from t2_delayed_map_xy import DelayedDisplacement, DelayedMapXY, HISTORY_NS
+from t2_delayed_map_xy import (ContinuousMapXY, DelayedDisplacement, DelayedMapXY,
+                               HISTORY_NS, OUTPUT_CORRECTION_MAX_MPS)
 
 
 START = 10 * NS
@@ -71,3 +72,33 @@ def test_extra_transport_delay_does_not_shift_source_anchors_or_final_posterior(
     immediate, delayed = run(0), run(10)
     assert not np.allclose(immediate[25], delayed[25])
     assert np.allclose(immediate[-1], delayed[-1], atol=1e-12)
+
+
+def test_continuous_output_reconciles_only_after_arrival_without_changing_posterior():
+    reports = [[], []]
+    engines = [typ(START, lambda e, buf=log, **fields: buf.append((e, fields)))
+               for typ, log in zip((DelayedMapXY, ContinuousMapXY), reports)]
+    ref, mov, ready = [START+i*STEP for i in (10, 20, 40)]
+    factor = parse_pair(f'{ref} {mov} {ready} {ref} {mov} 1.25 -.2')
+    for engine in engines:
+        engine.feed_pair(factor)
+    states = []
+    for i in range(251):
+        tick = START+i*STEP
+        for engine in engines:
+            engine.feed_attitude(tick, (0, 0, 0, 1))
+        a, b = [eng.feed_imu(tick, (0, 0, 0), (0, 0, 0)) for eng in engines]
+        assert b.acoustic_age == a.acoustic_age and b.recent_acoustic == a.recent_acoustic
+        assert np.array_equal(engines[0].map_filter.mean, engines[1].map_filter.mean)
+        if i <= 40:
+            assert np.allclose(b.position, (0, 0))
+        if i > 40:
+            before, previous = states[-1]
+            paid = (b.position-previous.position) - (a.position-before.position)
+            assert np.linalg.norm(paid) <= OUTPUT_CORRECTION_MAX_MPS*STEP/NS + 1e-12
+            assert np.allclose(b.velocity, (b.position-previous.position)*NS/STEP)
+        states.append((a,b))
+    assert np.linalg.norm(states[40][0].position) > .1
+    assert np.linalg.norm(states[-1][0].position-states[-1][1].position) < +        np.linalg.norm(states[40][0].position)
+    assert reports[0] == reports[1]
+    assert np.array_equal(states[40][1].position, np.zeros(2))

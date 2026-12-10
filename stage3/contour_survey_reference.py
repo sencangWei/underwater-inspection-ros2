@@ -71,6 +71,8 @@ def main(*, setup_position=None):
         def step(self):
             if self.exit_code is not None:
                 return
+            if self.finished is not None and hasattr(self,'after_survey'):
+                return self.after_survey()
             state = self.admitted() if self.anchor is not None else None
             if state is not None and not within_corridor(self.anchor, state[0]):
                 self.abort('survey_corridor_exceeded', position_local=state[0][:3].tolist())

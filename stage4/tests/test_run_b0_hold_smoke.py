@@ -55,6 +55,15 @@ def test_native_resize_leaves_focal_and_principal_values_for_its_reader():
     assert revised.endswith('resizeFactor: 0.75\n')
 
 
+def test_raw_720p_internal_half_resize_keeps_raw_intrinsics_for_native_reader():
+    raw = scale_intrinsics(CAM+CAM+'resizeFactor: 1.0\n',720)
+    processed = scale_intrinsics(raw,360,estimator_resize=True,raw_height=720)
+    assert processed.count('image_dimension: [640, 360]') == 2
+    assert processed.count('focal_length: [800.0, 800.0]') == 2
+    assert processed.count('principal_point: [640.0, 360.0]') == 2
+    assert processed.endswith('resizeFactor: 0.5\n')
+
+
 def test_720p_uses_square_pixels_and_does_not_resize_in_estimator(tmp_path):
     (tmp_path/'robot.scn').write_text(MODEL)
     yml = tmp_path/'svin2-application.yaml'

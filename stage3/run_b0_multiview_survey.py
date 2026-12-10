@@ -27,6 +27,11 @@ WALL_TIMEOUT = 96
 STAGE4 = ROOT / 'stage4'
 OFFSCREEN_MARKER = 'STAGE4_OFFSCREEN_LOADING_THREAD=disabled'
 DEMO_PACE = .60
+RAW_STEREO_IMAGES = ('/bluerov2/stereo/left/image_color','/bluerov2/stereo/right/image_color')
+
+
+def tracking_record_topics(topics, light):
+    return [topic for topic in topics if not light or topic not in RAW_STEREO_IMAGES]
 
 
 def has_runtime_marker(log, marker):
@@ -52,7 +57,7 @@ def demo_command(label, argv, native_cpus, aux_cpus, dispatch_on_pair):
 
 
 def bay_live_query_jobs(result, *, actual_start_max_age_ms=None, observe_demo_tail=False,
-                        task_seconds=BAY_SECONDS):
+                        task_seconds=BAY_SECONDS, tracking=False):
     common = [sys.executable, str(HERE/'probe_live_bay_3d.py'), '--pilot', str(result/'pilot.jsonl')]
     window = ['--task-seconds', str(task_seconds), *(['--observe-demo-tail'] if observe_demo_tail else [])]
     ros = ['--ros-args', '-p', 'use_sim_time:=true']
@@ -60,7 +65,7 @@ def bay_live_query_jobs(result, *, actual_start_max_age_ms=None, observe_demo_ta
     if actual_start_max_age_ms is not None:
         jobs['pipe_3d_actual_start'] = [*common, '--output', str(result/'live_3d_actual_start.jsonl'), *window,
                                        '--start-from-admitted-pose', '--live-map-max-age-ms',
-                                       str(actual_start_max_age_ms), *ros,
+                                       str(actual_start_max_age_ms), *(['--tracking-guidance'] if tracking else []), *ros,
                                        '-r', '__node:=stage3_live_bay_3d_actual_start']
     return jobs
 
@@ -135,6 +140,12 @@ def main():
                     help='after the original survey, approach the mapped corridor before the read-only handoff')
     ap.add_argument('--pipe-bay-approach-brake', action='store_true',
                     help='isolate forward-speed shaping during the observed-start approach')
+    ap.add_argument('--pipe-bay-track', action='store_true',
+                    help='experimental, paced simulation only: hand fresh native-map setpoints to the survey pilot')
+    ap.add_argument('--pipe-bay-track-seconds',type=int,
+                    help='tracking-only source-time budget, 5 to 30 s (default 30)')
+    ap.add_argument('--pipe-track-light-recording',action='store_true',
+                    help='omit only raw stereo image payloads from the tracker proof bag, not from live acquisition')
     ap.add_argument('--pipe-camera-height', type=int, choices=(720,),
                     help='use native 1280x720 stereo in the live functional bay')
     ap.add_argument('--pipe-demo-estimator-budget', action='store_true',
@@ -183,6 +194,14 @@ def main():
         ap.error('--pipe-demo-estimator-budget requires --pipe-camera-height 720')
     if args.pipe_demo_paced_build and not (args.pipe_camera_height == 720 and args.pipe_bay_live_map):
         ap.error('the paced rehearsal requires the explicit native 720p live bay')
+    if args.pipe_bay_track and (not args.pipe_bay_approach_brake or not args.pipe_demo_paced_build
+                               or args.pipe_bay_live_actual_start_max_age_ms>1500):
+        ap.error('tracking requires the paced guarded approach and a map age of at most 1500 ms')
+    if args.pipe_bay_track_seconds is not None and (not args.pipe_bay_track or not 5<=args.pipe_bay_track_seconds<=30):
+        ap.error('--pipe-bay-track-seconds requires tracking and a duration of 5 to 30 source seconds')
+    if args.pipe_track_light_recording and not args.pipe_bay_track:
+        ap.error('--pipe-track-light-recording requires the tracker proof lane')
+    tracking_s=args.pipe_bay_track_seconds or 30
     split_cpus = args.pipe_native_cpus is not None or args.pipe_aux_cpus is not None
     explicit_dispatch = split_cpus or args.pipe_dispatch_on_pair
     if explicit_dispatch and not (args.pipe_camera_height == 720 and args.pipe_bay_live_map):
@@ -235,6 +254,11 @@ def main():
         route += ', then a scripted approach to the expected observed entrance; query stays read-only'
     if args.pipe_bay_approach_brake:
         route += ', with isolated forward-speed shaping'
+    if args.pipe_bay_track:
+        route += f', experimental exact-map tracking after the survey, budget={tracking_s}s source time'
+        # Count the survey once. The extra margin is for startup and recorder
+        # discovery, not for extending the tracker source-time authority.
+        timeout_s=max(timeout_s,(task_s+tracking_s)/DEMO_PACE+60.)
     graphics_env = {}
     if args.pipe_timing:
         task_s = TIMING_SECONDS
@@ -322,7 +346,8 @@ def main():
         jobs = mapping_jobs(result,conf)
         if args.pipe_bay_live_query:
             jobs.update(bay_live_query_jobs(result, actual_start_max_age_ms=args.pipe_bay_live_actual_start_max_age_ms,
-                                           observe_demo_tail=bool(args.pipe_demo_paced_build),task_seconds=task_s))
+                                           observe_demo_tail=bool(args.pipe_demo_paced_build),task_seconds=task_s,
+                                           tracking=args.pipe_bay_track))
         return {label: placed_command(label, argv) for label, argv in jobs.items()}
 
     def config_snapshot(result, options):
@@ -366,6 +391,15 @@ def main():
             filenames.add('bay_approach_brake.py')
         for filename in sorted(filenames):
             shutil.copy2(HERE / filename, conf / filename)
+        if args.pipe_bay_track:
+            for filename in ('online_bay_tracking.py','online_plan_handoff.py'):
+                shutil.copy2(STAGE4 / filename, conf / filename)
+        if args.pipe_track_light_recording:
+            (conf/'tracking_recording_scope.json').write_text(json.dumps(dict(
+                scope='functional tracking proof only; not sensor replay or throughput proof',
+                omitted_ros_topics=RAW_STEREO_IMAGES,
+                live_camera_acquisition_changed=False,
+                recorded_topics=runner.TOPICS),indent=2)+'\n')
         demo = ''
         if args.pipe_camera_height:
             demo += f'camera_profile=720p-native\ndemo_estimator_budget={int(args.pipe_demo_estimator_budget)}\n'
@@ -389,7 +423,7 @@ def main():
         if label == 'svin2' and build:
             env = {**env,'STAGE2_SQRT_FULL_TARGET_QR':'1'}
         if args.pipe_bay_live_map:
-            if label == 'bag':
+            if label == 'bag' or (label=='pilot' and args.pipe_bay_track):
                 env = {**runtime_environment(RUNTIME), **(env or {})}
             elif label == 'stonefish':
                 for name,command in live_jobs(out,out/'config_snapshot').items():
@@ -413,6 +447,9 @@ def main():
     runner.TOPICS += ['/inspection/contact/'+x for x in contacts]
     if args.pipe_bay_live_map:
         runner.TOPICS.extend((*DERIVED,OCTOMAP_3D_TOPIC))
+    if args.pipe_bay_track:
+        runner.TOPICS.append('/stage4/live_bay/guidance')
+        runner.TOPICS=tracking_record_topics(runner.TOPICS,args.pipe_track_light_recording)
     os.environ.update(STAGE3_CONTOUR_SURVEY='1', STAGE3_MULTIVIEW_SURVEY='1')
     if args.side_pillars:
         os.environ['STAGE3_SIDE_PILLAR_SURVEY']='1'
@@ -427,6 +464,8 @@ def main():
         os.environ['STAGE3_CROSS_PIPE_FUNCTIONAL_BAY']='1' if args.pipe_functional_bay else '0'
         os.environ['STAGE3_CROSS_PIPE_OBSERVED_START']='1' if args.pipe_bay_observed_start else '0'
         os.environ['STAGE3_CROSS_PIPE_APPROACH_BRAKE']='1' if args.pipe_bay_approach_brake else '0'
+        os.environ['STAGE3_CROSS_PIPE_TRACKING_MAP_MS']=str(args.pipe_bay_live_actual_start_max_age_ms) if args.pipe_bay_track else '0'
+        os.environ['STAGE3_CROSS_PIPE_TRACKING_SECONDS']=str(tracking_s) if args.pipe_bay_track else '0'
     sys.argv = [str(SOURCE), 'B0', 'svin2', str(args.sequence), '--domain', str(args.domain), *PROFILE]
     return runner.main()
 

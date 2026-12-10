@@ -20,7 +20,7 @@ def pending_pose_notice(status, now, epoch, last_pose, has_pose, max_age):
 
 
 def apply_svin2_demo_budget(config: Path, *, iteration_limit: int = 4, keyframe_limit: int = 3,
-                            keypoint_limit: int = 160):
+                            keypoint_limit: int = 160, half_estimator: bool = False):
     if iteration_limit not in (2, 4):
         raise ValueError('expected the B0 demo budget of 2 or 4 optimization iterations')
     if keyframe_limit not in (2, 3):
@@ -34,15 +34,16 @@ def apply_svin2_demo_budget(config: Path, *, iteration_limit: int = 4, keyframe_
         limits.update(minIterations=(3, 2), maxIterations=(10, 2))
     path = config / 'svin2-application.yaml'
     text = path.read_text()
-    if (len(re.findall(r'^\s*image_dimension:\s*\[1280, 720\]\s*$', text, re.M)) != 2
-            or not re.search(r'^resizeFactor: 1\.0$', text, re.M)):
-        raise ValueError('the demo budget requires native 1280x720 stereo on both eyes')
+    width,height,ratio = (640,360,.5) if half_estimator else (1280,720,1.)
+    if (len(re.findall(rf'^\s*image_dimension:\s*\[{width}, {height}\]\s*$', text, re.M)) != 2
+            or not re.search(rf'^resizeFactor: {re.escape(str(ratio))}$', text, re.M)):
+        raise ValueError('the demo budget requires the configured B0 1280x720 raw estimator profile')
     for key, (before, after) in limits.items():
         text, count = re.subn(rf'^( *{key}: *){before}( *)$', rf'\g<1>{after}\2', text, flags=re.M)
         if count != 1:
             raise ValueError(f'locked SVIn2 B0 setting has changed: {key}')
     record = {'scope': 'B0 clear-water demo profiling only, not formal Table B',
-              'raster': [1280, 720], 'resize_factor': 1.0,
+              'raster': [width,height], 'raw_raster': [1280,720], 'resize_factor': ratio,
               'changes': {k: {'baseline': a, 'demo': b} for k, (a,b) in limits.items()},
               'reason': 'cloud native trace identified solve, marginalization and covariance above one 100ms frame budget'}
     with (config / 'demo_estimator_budget.json').open('x') as stream:

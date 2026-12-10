@@ -1,0 +1,24 @@
+{
+  "native_cpus": [
+    2,
+    3,
+    4,
+    5,
+    6,
+    7
+  ],
+  "aux_cpus": [
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19,
+    20,
+    21
+  ],
+  "router_dispatch_on_pair": true,
+  "scope": "combined live deployment profile, not single-variable evidence"
+}

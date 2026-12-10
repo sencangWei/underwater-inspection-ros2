@@ -1,0 +1,210 @@
+"""Short-lived, simulation-only setpoints from the current native map."""
+
+import hashlib
+import json
+import math
+import time
+
+import numpy as np
+
+from online_plan_handoff import LivePose, MapKey, live_input_rejection
+
+
+LEASE_TOPIC = '/stage4/live_bay/guidance'
+MAP_TOPIC = '/stage3/map/octomap_full'
+TF_TOPIC = '/stage3/live_tf'
+LEASE_AGE_NS = 120_000_000
+LOOK_AHEAD_M = .16
+GOAL_TOLERANCE_M = .10
+SETTLED_SPEED_MPS = .05
+
+
+def native_identity(msg):
+    stamp = msg.header.stamp
+    if (msg.id != 'ColorOcTree' or msg.binary or msg.header.frame_id != 'stage3_map' or not len(msg.data)
+            or not math.isfinite(msg.resolution) or msg.resolution<=0.):
+        return None
+    return (stamp.sec*1_000_000_000+stamp.nanosec,
+            hashlib.sha256(msg.data.tobytes()).hexdigest(),msg.resolution)
+
+
+def certificate_hash(rotation, translation):
+    return hashlib.sha256(np.r_[rotation.as_matrix().ravel(),translation].astype('>f8').tobytes()).hexdigest()
+
+
+def follow_target(current, path, edge_free):
+    """Revalidate the remaining route and cap progress toward its next waypoint."""
+    if len(path)<2 or not all(math.isfinite(v) for p in path for v in p):
+        return None
+    # Do not jump to a later leg just because a long chord is locally clear.
+    segments = list(zip(path,path[1:]))
+    def distance_to_leg(leg):
+        a,b=map(np.asarray,leg)
+        delta=b-a
+        alpha=float(np.dot(np.asarray(current)-a,delta)/max(1e-12,np.dot(delta,delta)))
+        return math.dist(current,a+min(1.,max(0.,alpha))*delta)
+    idx = min(range(len(segments)),key=lambda i: (distance_to_leg(segments[i]),i))
+    if distance_to_leg(segments[idx])>.20:
+        return None
+    for i,point in enumerate(path[idx+1:],idx+1):
+        gap = math.dist(current,point)
+        if gap<.035 and point!=path[-1]:
+            continue
+        if not edge_free(current,point) or not all(edge_free(a,b) for a,b in zip(path[i:],path[i+1:])):
+            return None
+        fraction = min(1.,LOOK_AHEAD_M/gap) if gap else 1.
+        target = tuple(a+fraction*(b-a) for a,b in zip(current,point))
+        return target if edge_free(current,target) else None
+    return None
+
+
+def permitted_target(lease, now, pose, native, tf_digest, max_map_age):
+    """No exact source state or newest map/TF identity means no motion."""
+    if not isinstance(lease,dict) or pose is None or native is None or tf_digest is None:
+        return None
+    issued=lease.get('issued_ns')
+    if (type(issued) is not int or not 0<=now-issued<=LEASE_AGE_NS
+            or lease.get('pose_source_ns')!=pose.source_ns
+            or lease.get('pose_ned_m')!=list(pose.position_ned_m)
+            or lease.get('map_source_ns')!=native[0] or lease.get('native_payload_sha256')!=native[1]
+            or lease.get('native_resolution_m')!=native[2]
+            or lease.get('tf_sha256')!=tf_digest):
+        return None
+    key=MapKey(native[0],'stage3_map',lease.get('clock_map_id'),native[1]+':'+tf_digest)
+    if live_input_rejection(now,key,pose,max_map_age) is not None:
+        return None
+    values=[]
+    for name in ('target_ned_m','goal_ned_m'):
+        v=lease.get(name)
+        if (not isinstance(v,list) or len(v)!=3
+                or any(type(x) not in (float,int) or not math.isfinite(x) for x in v)):
+            return None
+        values.append(tuple(v))
+    if math.dist(pose.position_ned_m,values[0])>LOOK_AHEAD_M+1e-8:
+        return None
+    return tuple(values)
+
+
+def attach_controller(pilot, max_map_age, timeout_s=30.):
+    """Reuse the survey node as the sole simulated wrench writer after survey."""
+    from octomap_msgs.msg import Octomap
+    from rclpy.qos import qos_profile_sensor_data
+    from scipy.spatial.transform import Rotation
+    from std_msgs.msg import String
+    from tf2_msgs.msg import TFMessage
+
+    lease,native,latest_map_ns,tf_digest,latest_tf_ns = None,None,0,None,0
+    prior_tick,last_log,settled_since = 0,0,None
+    last_reason = None
+    stop_depth = None
+
+    def read_lease(message):
+        nonlocal lease
+        try:
+            lease=json.loads(message.data)
+        except (ValueError,TypeError):
+            lease=None
+
+    def read_map(message):
+        nonlocal native,latest_map_ns
+        stamp=message.header.stamp.sec*1_000_000_000+message.header.stamp.nanosec
+        if stamp>=latest_map_ns:
+            native=native_identity(message)
+            latest_map_ns=stamp
+
+    def read_tf(message):
+        nonlocal tf_digest,latest_tf_ns
+        for item in message.transforms:
+            if (item.header.frame_id,item.child_frame_id)!=('stage3_map','stage3_odom'):
+                continue
+            tick=item.header.stamp.sec*1_000_000_000+item.header.stamp.nanosec
+            if tick<latest_tf_ns:
+                continue
+            latest_tf_ns=tick
+            q=item.transform.rotation
+            p=item.transform.translation
+            try:
+                tf_digest=certificate_hash(Rotation.from_quat([q.x,q.y,q.z,q.w]),[p.x,p.y,p.z])
+            except ValueError:
+                tf_digest=None
+
+    pilot.create_subscription(String,LEASE_TOPIC,read_lease,1)
+    pilot.create_subscription(Octomap,MAP_TOPIC,read_map,qos_profile_sensor_data)
+    pilot.create_subscription(TFMessage,TF_TOPIC,read_tf,100)
+
+    def depth_wrench(target,depth):
+        error=target-depth[1]
+        return float(np.clip(pilot.z_ff+pilot.z_p*error-pilot.z_d*pilot.pressure_velocity,
+                             -pilot.z_max,pilot.z_max))
+
+    def stop(reason,depth):
+        nonlocal settled_since,last_reason,stop_depth
+        if stop_depth is None:
+            stop_depth=depth[1]
+        # A STOP never follows a path depth target. Holding the measured depth
+        # at handoff (or at interruption) prevents uncommanded buoyant ascent.
+        pilot.send(0.,0.,depth_wrench(stop_depth,depth),0.)
+        if reason!=last_reason:
+            pilot.report('live_bay_tracking_stop',reason=reason,depth_hold_m=stop_depth)
+            pilot.position.reset()
+            pilot.z_integral=0.
+        settled_since=None
+        last_reason=reason
+
+    def step():
+        nonlocal prior_tick,last_log,settled_since,last_reason,stop_depth
+        now=pilot.tick
+        if pilot.bad_clock or time.monotonic()-pilot.wall_tick>.5:
+            return pilot.abort('live_bay_clock_stale_or_regressed')
+        if now==prior_tick:
+            return
+        dt=min(.1,(now-prior_tick)/1e9) if prior_tick else .02
+        prior_tick=now
+        if now-pilot.finished>=timeout_s*1e9:
+            return pilot.abort('live_bay_tracking_timeout')
+        depth=pilot.pressure
+        if depth is None or not 0<=now-depth[0]<=300_000_000 or time.monotonic()-depth[2]>.5:
+            return pilot.abort('live_bay_independent_depth_unavailable')
+        sample=pilot.admitted()
+        if sample is None or not pilot.health:
+            return stop('pose_unavailable',depth)
+        pose,velocity,stamp=sample
+        newest=pilot.health[next(reversed(pilot.health))]
+        state=LivePose(stamp,('local_ned','bluerov2/base_link'),tuple(pose[:3]),newest)
+        allowed=permitted_target(lease,now,state,native,tf_digest,max_map_age)
+        if allowed is None:
+            return stop('no_current_certified_target',depth)
+        if abs(depth[1]-pose[2])>.10:
+            return stop('independent_depth_inconsistent',depth)
+        target,goal=allowed
+        at_goal=math.dist(pose[:3],goal)<=GOAL_TOLERANCE_M and np.linalg.norm(velocity[:3])<=SETTLED_SPEED_MPS
+        if at_goal:
+            settled_since=settled_since or now
+        else:
+            settled_since=None
+        if settled_since is not None and now-settled_since>=1_000_000_000:
+            pilot.send()
+            pilot.report('live_bay_goal_reached',goal_error_m=math.dist(pose[:3],goal))
+            pilot.report('run_finished',live_bay_tracking_completed=True,task_reference_completed=not pilot.loss,
+                         loss_count=pilot.loss_count,recovery_count=pilot.recovery_count,paused_ns=pilot.paused_ns)
+            pilot.exit_code=0
+            return
+        if last_reason is not None or not last_log:
+            pilot.position.reset()
+            pilot.z_integral=0.
+            pilot.report('live_bay_tracking_started',map_source_ns=lease['map_source_ns'])
+        last_reason=None
+        stop_depth=None
+        target4=np.array((*target,pose[5]))
+        planar_pose=pose.copy(); planar_pose[2]=target[2]
+        planar_velocity=velocity.copy(); planar_velocity[2]=0.
+        tau,_=pilot.position.compute_control(target4,planar_pose,planar_velocity,dt)
+        # Limit this experimental lane independently of the larger survey wrench caps.
+        xy=tuple(np.clip(tau[:2],-7.,7.))
+        pilot.send(*xy,depth_wrench(target[2],depth),0.)
+        if now-last_log>=200_000_000:
+            pilot.report('live_bay_tracking_sample',target_ned_m=target,goal_ned_m=goal,
+                         actual_ned_m=tuple(pose[:3]),source_pose_ns=stamp,map_source_ns=lease['map_source_ns'])
+            last_log=now
+
+    pilot.after_survey=step

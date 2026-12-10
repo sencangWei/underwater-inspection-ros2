@@ -1,0 +1,31 @@
+{
+  "mode": "standalone causal MSIS/IMU; static fixture startup; no control",
+  "position_mode": "continuous_diagnostic",
+  "scored_with_truth": true,
+  "samples": 1917,
+  "fresh_samples": 1077,
+  "accepted": 10,
+  "stationary_gyro_mean_rps": [
+    -3.351110283713837e-06,
+    6.504402406542214e-05,
+    5.430416257720632e-06
+  ],
+  "gyro_bias_model": "stonefish_declared_zero",
+  "stationary_gyro_bias_rps": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "truth_offline_scoring_only": {
+    "imu_only": {
+      "full_rms_m": 6.08883251101637,
+      "fresh_rms_m": 6.190293989848614,
+      "final_error_m": 12.226769109870434
+    },
+    "causal_xy": {
+      "full_rms_m": 0.6650436247159672,
+      "fresh_rms_m": 0.6999780330558437,
+      "final_error_m": 1.5084156337952812
+    }
+  }
+}

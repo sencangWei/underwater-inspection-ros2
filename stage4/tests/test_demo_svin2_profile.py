@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 import sys
 
@@ -40,6 +41,18 @@ def test_two_iterations_explicitly_freeze_minimum_and_maximum(tmp_path):
     text = cfg.read_text()
     assert 'minIterations: 2' in text and 'maxIterations: 2' in text
     assert 'timeLimit: 0.035' in text
+
+
+def test_explicit_half_estimator_is_labelled_as_not_native_720p(tmp_path):
+    cfg = tmp_path / 'svin2-application.yaml'
+    text = scale_intrinsics((PHASE2/'sim-intended-imu-density.yaml').read_text(),720)
+    cfg.write_text(scale_intrinsics(text,360,estimator_resize=True,raw_height=720))
+    with pytest.raises(ValueError,match='configured'):
+        apply_svin2_demo_budget(tmp_path)
+    apply_svin2_demo_budget(tmp_path,half_estimator=True)
+    profile = json.loads((tmp_path/'demo_estimator_budget.json').read_text())
+    assert profile['raster'] == [640,360] and profile['raw_raster'] == [1280,720]
+    assert profile['resize_factor'] == .5
 
 
 def test_two_keyframes_only_changes_the_demo_keyframe_budget(tmp_path):

@@ -1,0 +1,196 @@
+{
+  "run": "B0_svin2_hold_smoke_115_failed",
+  "native_log": "/root/autodl-tmp/stage4/evidence/B0_svin2_hold_smoke_115_failed/run.log",
+  "pilot_log": "/root/autodl-tmp/stage4/evidence/B0_svin2_hold_smoke_115_failed/pilot.jsonl",
+  "status": "optimized_observed",
+  "window": {
+    "phase": "whole",
+    "source_start_ns": null,
+    "source_end_ns": null,
+    "terminal": null
+  },
+  "source_stamps_with_native_trace": 60,
+  "denominator": "Unique source stamps seen on any native trace phase in the window, not all captured stereo pairs.",
+  "min_matched_per_eye_diagnostic": 10,
+  "interpretation": "matched_left/right count per-camera observations linked to initialized backend landmarks. They are not unique landmarks, verified geometric inliers, or an accuracy/pass criterion. Propagated counts can be zero before association; use optimized for pose support. An absent trace is unknown support, not zero features.",
+  "log_counts": {
+    "marker_lines": 180,
+    "invalid_marker_lines": 0,
+    "duplicate_observation_lines": 0
+  },
+  "phases": {
+    "propagated": {
+      "valid_unique_stamps": 60,
+      "fraction_of_native_trace_stamps": 1.0,
+      "missing_state_marker_stamps": 0,
+      "conflicting_unique_stamps": 0,
+      "kp_left": {
+        "n": 60,
+        "min": 120,
+        "p10": 121.0,
+        "median": 123.0,
+        "p95": 126.05,
+        "max": 128
+      },
+      "kp_right": {
+        "n": 60,
+        "min": 124,
+        "p10": 126.0,
+        "median": 129.0,
+        "p95": 131.0,
+        "max": 133
+      },
+      "matched_left": {
+        "n": 60,
+        "min": 0,
+        "p10": 0.0,
+        "median": 0.0,
+        "p95": 0.0,
+        "max": 0
+      },
+      "matched_right": {
+        "n": 60,
+        "min": 0,
+        "p10": 0.0,
+        "median": 0.0,
+        "p95": 0.0,
+        "max": 0
+      },
+      "left_below_floor": 60,
+      "right_below_floor": 60,
+      "either_eye_below_floor": 60,
+      "either_eye_zero": 60
+    },
+    "associated": {
+      "valid_unique_stamps": 60,
+      "fraction_of_native_trace_stamps": 1.0,
+      "missing_state_marker_stamps": 0,
+      "conflicting_unique_stamps": 0,
+      "kp_left": {
+        "n": 60,
+        "min": 120,
+        "p10": 121.0,
+        "median": 123.0,
+        "p95": 126.05,
+        "max": 128
+      },
+      "kp_right": {
+        "n": 60,
+        "min": 124,
+        "p10": 126.0,
+        "median": 129.0,
+        "p95": 131.0,
+        "max": 133
+      },
+      "matched_left": {
+        "n": 60,
+        "min": 12,
+        "p10": 16.0,
+        "median": 20.0,
+        "p95": 27.049999999999997,
+        "max": 39
+      },
+      "matched_right": {
+        "n": 60,
+        "min": 13,
+        "p10": 15.9,
+        "median": 20.5,
+        "p95": 30.099999999999994,
+        "max": 39
+      },
+      "left_below_floor": 0,
+      "right_below_floor": 0,
+      "either_eye_below_floor": 0,
+      "either_eye_zero": 0
+    },
+    "optimized": {
+      "valid_unique_stamps": 60,
+      "fraction_of_native_trace_stamps": 1.0,
+      "missing_state_marker_stamps": 0,
+      "conflicting_unique_stamps": 0,
+      "kp_left": {
+        "n": 60,
+        "min": 120,
+        "p10": 121.0,
+        "median": 123.0,
+        "p95": 126.05,
+        "max": 128
+      },
+      "kp_right": {
+        "n": 60,
+        "min": 124,
+        "p10": 126.0,
+        "median": 129.0,
+        "p95": 131.0,
+        "max": 133
+      },
+      "matched_left": {
+        "n": 60,
+        "min": 12,
+        "p10": 16.0,
+        "median": 20.0,
+        "p95": 27.049999999999997,
+        "max": 39
+      },
+      "matched_right": {
+        "n": 60,
+        "min": 13,
+        "p10": 15.9,
+        "median": 20.5,
+        "p95": 30.099999999999994,
+        "max": 39
+      },
+      "left_below_floor": 0,
+      "right_below_floor": 0,
+      "either_eye_below_floor": 0,
+      "either_eye_zero": 0
+    }
+  },
+  "controller": {
+    "hold_sample_ticks": 9,
+    "svin2_valid_pose_ticks": 9,
+    "unique_svin2_pose_stamps": 2,
+    "exact_optimized_unique_pose_stamps": 2,
+    "exact_optimized_ticks": 9,
+    "exact_optimized_poses_outside_window": 0,
+    "unmatched_svin2_pose_stamps": [],
+    "matched_optimized_support": {
+      "kp_left": {
+        "n": 2,
+        "min": 125,
+        "p10": 125.1,
+        "median": 125.5,
+        "p95": 125.95,
+        "max": 126
+      },
+      "kp_right": {
+        "n": 2,
+        "min": 129,
+        "p10": 129.0,
+        "median": 129.0,
+        "p95": 129.0,
+        "max": 129
+      },
+      "matched_left": {
+        "n": 2,
+        "min": 20,
+        "p10": 20.3,
+        "median": 21.5,
+        "p95": 22.85,
+        "max": 23
+      },
+      "matched_right": {
+        "n": 2,
+        "min": 21,
+        "p10": 21.6,
+        "median": 24.0,
+        "p95": 26.7,
+        "max": 27
+      },
+      "left_below_floor": 0,
+      "right_below_floor": 0,
+      "either_eye_below_floor": 0,
+      "either_eye_zero": 0
+    }
+  }
+}

@@ -34,15 +34,21 @@ RENDER_PROFILES = {
 SVIN2_PROFILE = ('--square-root', '--backward-rank', '--imu-noise-vectors', '--sim-imu-density')
 STEREO_RASTERS = {360: (480,360), 480: (640,480), 720: (1280,720)}
 BASE_STEREO = STEREO_RASTERS[480]
+ESTIMATOR_RESIZE = {(480,360):(480,360), (720,360):(640,360)}
 CURRENT_REQUEST_TOPIC = '/stage1/current/velocity'
 CURRENT_AFTER_HOLD = (0., .30, 0.)
 
 
-def scale_intrinsics(text, height, *, estimator_resize=False):
+def scale_intrinsics(text, height, *, estimator_resize=False, raw_height=480):
     """Resize the virtual cameras or let the native subscriber resize each image."""
-    raster = STEREO_RASTERS[height]
-    width_scale = raster[0] / BASE_STEREO[0]
-    height_scale = raster[1] / BASE_STEREO[1]
+    if estimator_resize:
+        if (raw_height,height) not in ESTIMATOR_RESIZE:
+            raise ValueError('expected a supported same-aspect internal diagnostic resize')
+        source, raster = STEREO_RASTERS[raw_height], ESTIMATOR_RESIZE[raw_height,height]
+    else:
+        source, raster = BASE_STEREO, STEREO_RASTERS[height]
+    width_scale = raster[0] / source[0]
+    height_scale = raster[1] / source[1]
     # VioParametersReader scales focal length and principal point internally.
     # Its image_dimension is already expected in the processed raster size.
     fields = dict(image_dimension=lambda _: list(raster))
@@ -54,7 +60,7 @@ def scale_intrinsics(text, height, *, estimator_resize=False):
     for name, transform in fields.items():
         def scaled(match):
             values = ast.literal_eval(match[2])
-            if len(values) != 2 or (name == 'image_dimension' and tuple(values) != BASE_STEREO):
+            if len(values) != 2 or (name == 'image_dimension' and tuple(values) != source):
                 raise ValueError('expected the locked B0 stereo calibration')
             return match[1]+json.dumps(transform(values))
         text,count = re.subn(rf'^(\s*{name}:\s*)(\[[^\n]+\])', scaled, text, flags=re.MULTILINE)
@@ -255,15 +261,18 @@ def snapshot_extra(config, source, build_manifest, pace, pace_build, render_conf
     if render_config['estimator_image_height'] != render_config['camera_height']:
         application = config/'svin2-application.yaml'
         application.write_text(scale_intrinsics(application.read_text(),
-                               render_config['estimator_image_height'],estimator_resize=True))
-    if render_config['camera_height'] == 720 and not re.search(
-            r'^resizeFactor: 1\.0$',(config/'svin2-application.yaml').read_text(),flags=re.MULTILINE):
+                               render_config['estimator_image_height'],estimator_resize=True,
+                               raw_height=render_config['camera_height']))
+    if (render_config['camera_height'] == render_config['estimator_image_height'] == 720 and not re.search(
+            r'^resizeFactor: 1\.0$',(config/'svin2-application.yaml').read_text(),flags=re.MULTILINE)):
         raise ValueError('native 720p control requires resizeFactor=1.0')
     if render_config.get('demo_estimator_budget'):
         from demo_svin2_profile import apply_svin2_demo_budget
         apply_svin2_demo_budget(config, iteration_limit=render_config.get('demo_optimizer_iterations') or 4,
                                 keyframe_limit=render_config.get('demo_keyframe_limit') or 3,
-                                keypoint_limit=render_config.get('demo_keypoint_limit') or 160)
+                                keypoint_limit=render_config.get('demo_keypoint_limit') or 160,
+                                half_estimator=(render_config['estimator_image_height'],
+                                                render_config['camera_height'])==(360,720))
     if build_manifest is not None:
         copy2(build_manifest, config / 'svin2_build_provenance.json')
     if pace_build is not None:
@@ -319,7 +328,7 @@ def cpu_mask(value):
 @contextmanager
 def placement(runner, native_cpus, aux_cpus, simulator=None, render_env=None, dispatch=False,
               native_trace=False, proportional_brake=False, limit_brake_integral=False,
-              trace_visual_support=False, demo_pair_neutral=False):
+              trace_visual_support=False, demo_pair_neutral=False, projection_prefilter=False):
     original = runner.spawn
 
     def spawn(log, jobs, label, argv, extra_env=None):
@@ -331,6 +340,8 @@ def placement(runner, native_cpus, aux_cpus, simulator=None, render_env=None, di
             argv = [*argv, '--dispatch-on-pair']
         if label == 'svin2' and native_trace:
             extra_env = {**(extra_env or {}), 'STAGE2_B0_PIPE_LATENCY_TRACE':'1'}
+        if label == 'svin2' and projection_prefilter:
+            extra_env = {**(extra_env or {}), 'STAGE2_B0_PROJECTION_PREFILTER':'1'}
         if label == 'svin2' and trace_visual_support:
             extra_env = {**(extra_env or {}), 'STAGE2_VIO_STATE_TRACE':'1'}
         if label == 'pilot':
@@ -364,6 +375,8 @@ def main():
                      help='verified full-state QR build summary from Stage 3')
     cli.add_argument('--svin2-native-timing-build', type=Path,
                      help='Stage 3 instrumented derivative of the verified full QR build')
+    cli.add_argument('--projection-prefilter', action='store_true',
+                     help='explicit B0 native 720p projection-screen A/B, requires its isolated timing build')
     cli.add_argument('--native-cpus', type=cpu_mask, help='optional SVIn2 CPU affinity')
     cli.add_argument('--aux-cpus', type=cpu_mask, help='optional disjoint affinity for remaining processes')
     cli.add_argument('--render-profile', choices=RENDER_PROFILES, default='baseline')
@@ -387,10 +400,10 @@ def main():
                      help='T5-only comparison carrying sway integral at the first near-zero return step')
     cli.add_argument('--camera-height', type=int, choices=STEREO_RASTERS, default=480,
                      help='raw virtual stereo mode, preserving horizontal field of view and source rates')
-    cli.add_argument('--estimator-image-height', type=int, choices=(360,480),
-                     help='optional internal SVIn2 resize, preserving the raw stereo raster')
+    cli.add_argument('--estimator-image-height', type=int, choices=(360,),
+                     help='explicit B0 fallback; internally process 360 rows, preserve the raw raster and source rate')
     cli.add_argument('--demo-estimator-budget', action='store_true',
-                     help='isolated estimator-budget profile for native 720p, without internal resizing')
+                     help='isolated estimator-budget profile for 720p raw acquisition')
     cli.add_argument('--demo-optimizer-iterations', type=int, choices=(2,),
                      help='isolate a two-iteration solver A/B within the explicit B0 demo estimator budget')
     cli.add_argument('--demo-keyframe-limit', type=int, choices=(2,),
@@ -428,8 +441,8 @@ def main():
     if args.trace_visual_support and args.feedback_source != 'svin2':
         cli.error('visual-support trace requires SVIn2')
     if args.demo_estimator_budget and not (args.feedback_source == 'svin2' and args.camera_height == 720
-                                           and args.estimator_image_height is None and not args.physics_only):
-        cli.error('demo-estimator-budget requires native 720p SVIn2 without internal resize')
+                                           and not args.physics_only):
+        cli.error('demo-estimator-budget requires SVIn2 and 720p raw acquisition')
     if args.demo_optimizer_iterations is not None and not args.demo_estimator_budget:
         cli.error('demo optimizer iterations require --demo-estimator-budget')
     if args.demo_keyframe_limit is not None and not args.demo_estimator_budget:
@@ -441,8 +454,9 @@ def main():
     if args.demo_pair_neutral and not (args.demo_estimator_budget and args.dispatch_on_pair):
         cli.error('demo neutral pair join requires the explicit estimator budget and exact-pair dispatch')
     if (args.estimator_image_height is not None
-            and (args.feedback_source != 'svin2' or args.camera_height != 480)):
-        cli.error('internal estimator resize is the separate 480p raw stereo experiment')
+            and (args.feedback_source != 'svin2' or args.case!='B0'
+                 or (args.camera_height,args.estimator_image_height) not in ESTIMATOR_RESIZE)):
+        cli.error('internal estimator resize is an isolated SVIn2 B0 fallback from 480p or 720p raw')
     if (not .5 <= args.wall_pace <= 1.
             or (args.wall_pace < 1.) != (args.paced_simulator_build is not None)):
         cli.error('wall pace below 1 requires an isolated paced simulator build')
@@ -453,6 +467,9 @@ def main():
         cli.error('exact-pair dispatch is only a diagnostic for SVIn2')
     if args.svin2_native_timing_build is not None and args.svin2_full_qr_build is None:
         cli.error('native timing requires its verified full QR parent')
+    if args.projection_prefilter and not (args.svin2_native_timing_build and args.demo_estimator_budget
+                                         and args.estimator_image_height is None):
+        cli.error('projection screen requires the pinned native 720p B0 timing build')
     if args.stereo_poll_build is not None and args.paced_simulator_build is not None:
         cli.error('choose one simulator probe')
     if args.render_tick_hz is not None and args.stereo_poll_build is None:
@@ -495,8 +512,17 @@ def main():
         if args.svin2_native_timing_build is not None:
             proof = json.loads(args.svin2_native_timing_build.read_text())
             traced_native = Path(proof['candidate']).resolve()
+            base_objects = ['Map.cpp.o','ThreadedKFVio.cpp.o']
+            if proof.get('comparison') == 'STAGE2_B0_PROJECTION_PREFILTER':
+                parent = ROOT/'.local/b0-full-qr-latency-probe-03/okvis_node'
+                if (proof.get('timing_parent_sha256') != sha256(parent.read_bytes()).hexdigest()
+                        or not args.demo_estimator_budget):
+                    raise ValueError('projection screen was not derived from the known B0 timing binary')
+                base_objects += ['Frontend.cpp.o','VioKeyframeWindowMatchingAlgorithm.cpp.o']
+            elif args.projection_prefilter:
+                raise ValueError('the selected timing build does not contain the projection screen')
             if (proof.get('passed') is not True
-                    or proof.get('only_replaced_archive_members') != ['Map.cpp.o','ThreadedKFVio.cpp.o']
+                    or proof.get('only_replaced_archive_members') != base_objects
                     or proof.get('environment', {}).get('STAGE2_B0_PIPE_LATENCY_TRACE') != '1'
                     or sha256(native.read_bytes()).hexdigest() != proof['full_qr_parent_sha256']
                     or sha256(traced_native.read_bytes()).hexdigest() != proof['candidate_sha256']):
@@ -553,11 +579,13 @@ def main():
                          camera_height=args.camera_height,
                          raw_stereo_width_height=STEREO_RASTERS[args.camera_height],
                          estimator_image_height=args.estimator_image_height or args.camera_height,
-                         estimator_width_height=STEREO_RASTERS[args.estimator_image_height or args.camera_height],
+                         estimator_width_height=(ESTIMATOR_RESIZE[args.camera_height,args.estimator_image_height]
+                                                 if args.estimator_image_height else STEREO_RASTERS[args.camera_height]),
                          demo_estimator_budget=args.demo_estimator_budget,
                          demo_optimizer_iterations=args.demo_optimizer_iterations,
                          demo_keyframe_limit=args.demo_keyframe_limit,
                          demo_keypoint_limit=args.demo_keypoint_limit,
+                         projection_prefilter=args.projection_prefilter,
                          physics_workers=args.physics_workers,
                          demo_pair_neutral=args.demo_pair_neutral,
                          trace_visual_support=args.trace_visual_support,
@@ -579,7 +607,8 @@ def main():
         os.environ['STAGE4_SIM_WALL_PACE'] = f'{args.wall_pace:.3f}'
     with placement(run_comparison, args.native_cpus, args.aux_cpus, paced_sim, render_env,
                    args.dispatch_on_pair, args.svin2_native_timing_build is not None,
-                   args.proportional_brake,args.limit_brake_integral,args.trace_visual_support,args.demo_pair_neutral):
+                   args.proportional_brake,args.limit_brake_integral,args.trace_visual_support,args.demo_pair_neutral,
+                   args.projection_prefilter):
         capture_exit = run_comparison.main(
             [args.case, source, str(args.sequence), '--domain', str(args.domain), *profile],
             output_dir=out,
@@ -604,6 +633,8 @@ def main():
         log = (out/'run.log').read_text()
         if args.trace_visual_support and '[STAGE2_VIO_STATE]' not in log:
             raise ValueError('requested native visual-support trace missing')
+        if args.projection_prefilter and '[STAGE2_B0_PROJECTION_PREFILTER] enabled=1' not in log:
+            raise ValueError('requested projection screen marker missing')
         if args.thrust_clock_build and THRUST_MARKER not in log:
             raise ValueError('requested native thruster source clock marker missing')
         if render_runtime_marker and render_runtime_marker not in log:

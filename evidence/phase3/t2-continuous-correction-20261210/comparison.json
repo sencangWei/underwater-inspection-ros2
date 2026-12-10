@@ -1,0 +1,142 @@
+{
+  "01-10": {
+    "support": {
+      "factors": 10,
+      "max_internal_update_gap_s": 12.5,
+      "max_support_age_after_first_update_s": 13.169999999,
+      "max_stale_span_including_start_s": 9.680000003,
+      "fresh_count": 1123
+    },
+    "truth_off_output_byte_identical": true,
+    "modes": {
+      "velocity_only": {
+        "rms_m": 0.520387608817334,
+        "end_error_m": 0.3389472280262346,
+        "max_step_m": 0.009568986635845874,
+        "max_at_acceptance_step_m": 0.00944823674248734,
+        "max_step_dt_s": 0.02
+      },
+      "delayed_map": {
+        "rms_m": 0.5705888192825102,
+        "end_error_m": 0.8935536955625442,
+        "max_step_m": 0.6155095908823686,
+        "max_at_acceptance_step_m": 0.6155095908823686,
+        "max_step_dt_s": 0.020000003
+      },
+      "continuous_map": {
+        "rms_m": 0.5458199532244261,
+        "end_error_m": 0.8884293264784724,
+        "max_step_m": 0.009041192717483722,
+        "max_at_acceptance_step_m": 0.009041192717483722,
+        "max_step_dt_s": 0.019999999
+      }
+    }
+  },
+  "01-11": {
+    "support": {
+      "factors": 11,
+      "max_internal_update_gap_s": 7.700000003,
+      "max_support_age_after_first_update_s": 8.369999999,
+      "max_stale_span_including_start_s": 5.280000001,
+      "fresh_count": 1264
+    },
+    "truth_off_output_byte_identical": true,
+    "modes": {
+      "velocity_only": {
+        "rms_m": 0.48884099885462023,
+        "end_error_m": 0.8100890911245238,
+        "max_step_m": 0.009733198734779973,
+        "max_at_acceptance_step_m": 0.009661833168242715,
+        "max_step_dt_s": 0.02
+      },
+      "delayed_map": {
+        "rms_m": 0.3342064759915962,
+        "end_error_m": 0.5577358488746795,
+        "max_step_m": 0.7777327308692756,
+        "max_at_acceptance_step_m": 0.7777327308692756,
+        "max_step_dt_s": 0.020000003
+      },
+      "continuous_map": {
+        "rms_m": 0.3204267272470488,
+        "end_error_m": 0.5620159816168199,
+        "max_step_m": 0.00941117341155322,
+        "max_at_acceptance_step_m": 0.009008634553065373,
+        "max_step_dt_s": 0.02
+      }
+    },
+    "extra_factor_causality": {
+      "extra_factor_arrival_source_ns": 33090131428185999,
+      "unchanged_prefix_samples": 884
+    }
+  },
+  "04-10": {
+    "support": {
+      "factors": 10,
+      "max_internal_update_gap_s": 7.5,
+      "max_support_age_after_first_update_s": 8.240000002,
+      "max_stale_span_including_start_s": 5.380000002,
+      "fresh_count": 1077
+    },
+    "truth_off_output_byte_identical": true,
+    "modes": {
+      "velocity_only": {
+        "rms_m": 0.6650436247159672,
+        "end_error_m": 1.5084156337952812,
+        "max_step_m": 0.011083640042932667,
+        "max_at_acceptance_step_m": 0.011083640042932667,
+        "max_step_dt_s": 0.02
+      },
+      "delayed_map": {
+        "rms_m": 0.3446818979269158,
+        "end_error_m": 0.4582407810396159,
+        "max_step_m": 0.7929524118764445,
+        "max_at_acceptance_step_m": 0.7929524118764445,
+        "max_step_dt_s": 0.020000003
+      },
+      "continuous_map": {
+        "rms_m": 0.3392038830373294,
+        "end_error_m": 0.3524626583968369,
+        "max_step_m": 0.010661821135234518,
+        "max_at_acceptance_step_m": 0.010661821135234518,
+        "max_step_dt_s": 0.02
+      }
+    }
+  },
+  "04-11": {
+    "support": {
+      "factors": 11,
+      "max_internal_update_gap_s": 6.5,
+      "max_support_age_after_first_update_s": 7.380000002,
+      "max_stale_span_including_start_s": 5.380000002,
+      "fresh_count": 1212
+    },
+    "truth_off_output_byte_identical": true,
+    "modes": {
+      "velocity_only": {
+        "rms_m": 0.720654089185099,
+        "end_error_m": 1.779536148023174,
+        "max_step_m": 0.011291862472529616,
+        "max_at_acceptance_step_m": 0.011291862472529616,
+        "max_step_dt_s": 0.02
+      },
+      "delayed_map": {
+        "rms_m": 0.2665882560655836,
+        "end_error_m": 0.18227901131769056,
+        "max_step_m": 0.6726036283238098,
+        "max_at_acceptance_step_m": 0.6726036283238098,
+        "max_step_dt_s": 0.020000003
+      },
+      "continuous_map": {
+        "rms_m": 0.3004768585423463,
+        "end_error_m": 0.3972715293444592,
+        "max_step_m": 0.010745847129292437,
+        "max_at_acceptance_step_m": 0.010745847129292437,
+        "max_step_dt_s": 0.02
+      }
+    },
+    "extra_factor_causality": {
+      "extra_factor_arrival_source_ns": 33090673068180002,
+      "unchanged_prefix_samples": 894
+    }
+  }
+}

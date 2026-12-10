@@ -1,0 +1,319 @@
+[
+  {
+    "run": "T5_truth_hold_physics_61_failed",
+    "mode_timing": [
+      {
+        "mode": "manual",
+        "start_s": 0.04,
+        "end_s": 4.53,
+        "continuous_s": 4.49
+      },
+      {
+        "mode": "brake",
+        "start_s": 4.55,
+        "end_s": 6.15,
+        "continuous_s": 1.6
+      },
+      {
+        "mode": "return",
+        "start_s": 6.17,
+        "end_s": 23.99,
+        "continuous_s": 17.82
+      }
+    ],
+    "feedback_source": "truth",
+    "capture_complete": true,
+    "completed": false,
+    "observer_status": {
+      "disabled": 1198
+    },
+    "dob_active_samples": 0,
+    "max_dob_motion_age_ns": null,
+    "hold_samples": 0,
+    "dob_active_hold_samples": 0
+  },
+  {
+    "run": "T5_truth_hold_physics_62_failed",
+    "mode_timing": [
+      {
+        "mode": "manual",
+        "start_s": 0.04,
+        "end_s": 4.53,
+        "continuous_s": 4.49
+      },
+      {
+        "mode": "brake",
+        "start_s": 4.55,
+        "end_s": 6.13,
+        "continuous_s": 1.58
+      },
+      {
+        "mode": "return",
+        "start_s": 6.15,
+        "end_s": 15.27,
+        "continuous_s": 9.12
+      },
+      {
+        "mode": "hold",
+        "start_s": 15.29,
+        "end_s": 23.99,
+        "continuous_s": 8.7
+      }
+    ],
+    "feedback_source": "truth",
+    "capture_complete": true,
+    "completed": false,
+    "observer_status": {
+      "warming_up": 1,
+      "updated": 1197
+    },
+    "dob_active_samples": 893,
+    "max_dob_motion_age_ns": 30000000,
+    "hold_samples": 436,
+    "dob_active_hold_samples": 436
+  },
+  {
+    "run": "T5_truth_hold_physics_63",
+    "mode_timing": [
+      {
+        "mode": "manual",
+        "start_s": 0.04,
+        "end_s": 4.5,
+        "continuous_s": 4.46
+      },
+      {
+        "mode": "brake",
+        "start_s": 4.52,
+        "end_s": 6.12,
+        "continuous_s": 1.6
+      },
+      {
+        "mode": "return",
+        "start_s": 6.14,
+        "end_s": 8.86,
+        "continuous_s": 2.72
+      },
+      {
+        "mode": "hold",
+        "start_s": 8.88,
+        "end_s": 18.88,
+        "continuous_s": 10.0
+      }
+    ],
+    "feedback_source": "truth",
+    "capture_complete": true,
+    "completed": true,
+    "observer_status": {
+      "warming_up": 1,
+      "updated": 942
+    },
+    "dob_active_samples": 638,
+    "max_dob_motion_age_ns": 30000000,
+    "hold_samples": 501,
+    "dob_active_hold_samples": 501
+  },
+  {
+    "run": "T5_truth_hold_physics_64",
+    "mode_timing": [
+      {
+        "mode": "manual",
+        "start_s": 0.04,
+        "end_s": 4.5,
+        "continuous_s": 4.46
+      },
+      {
+        "mode": "brake",
+        "start_s": 4.52,
+        "end_s": 6.11,
+        "continuous_s": 1.59
+      },
+      {
+        "mode": "return",
+        "start_s": 6.13,
+        "end_s": 8.86,
+        "continuous_s": 2.73
+      },
+      {
+        "mode": "hold",
+        "start_s": 8.88,
+        "end_s": 18.88,
+        "continuous_s": 10.0
+      }
+    ],
+    "feedback_source": "truth",
+    "capture_complete": true,
+    "completed": true,
+    "observer_status": {
+      "warming_up": 1,
+      "updated": 942
+    },
+    "dob_active_samples": 639,
+    "max_dob_motion_age_ns": 30000000,
+    "hold_samples": 501,
+    "dob_active_hold_samples": 501
+  },
+  {
+    "run": "T5_truth_hold_physics_65_failed",
+    "mode_timing": [
+      {
+        "mode": "manual",
+        "start_s": 0.06,
+        "end_s": 4.54,
+        "continuous_s": 4.48
+      },
+      {
+        "mode": "brake",
+        "start_s": 4.56,
+        "end_s": 6.13,
+        "continuous_s": 1.57
+      },
+      {
+        "mode": "return",
+        "start_s": 6.15,
+        "end_s": 17.84,
+        "continuous_s": 11.69
+      },
+      {
+        "mode": "hold",
+        "start_s": 17.86,
+        "end_s": 23.99,
+        "continuous_s": 6.13
+      }
+    ],
+    "feedback_source": "truth",
+    "capture_complete": true,
+    "completed": false,
+    "observer_status": {
+      "warming_up": 8,
+      "updated": 1039,
+      "unchanged": 140,
+      "motion_interval_invalid": 11
+    },
+    "dob_active_samples": 770,
+    "max_dob_motion_age_ns": 40000000,
+    "hold_samples": 308,
+    "dob_active_hold_samples": 258
+  },
+  {
+    "run": "T5_truth_hold_physics_66",
+    "mode_timing": [
+      {
+        "mode": "manual",
+        "start_s": 0.06,
+        "end_s": 4.52,
+        "continuous_s": 4.46
+      },
+      {
+        "mode": "brake",
+        "start_s": 4.54,
+        "end_s": 6.1,
+        "continuous_s": 1.56
+      },
+      {
+        "mode": "return",
+        "start_s": 6.12,
+        "end_s": 8.87,
+        "continuous_s": 2.75
+      },
+      {
+        "mode": "hold",
+        "start_s": 8.89,
+        "end_s": 18.9,
+        "continuous_s": 10.01
+      }
+    ],
+    "feedback_source": "truth",
+    "capture_complete": true,
+    "completed": true,
+    "observer_status": {
+      "warming_up": 3,
+      "updated": 742,
+      "unchanged": 193,
+      "motion_interval_invalid": 5
+    },
+    "dob_active_samples": 568,
+    "max_dob_motion_age_ns": 40000000,
+    "hold_samples": 501,
+    "dob_active_hold_samples": 429
+  },
+  {
+    "run": "T5_truth_hold_physics_67",
+    "mode_timing": [
+      {
+        "mode": "manual",
+        "start_s": 0.06,
+        "end_s": 4.52,
+        "continuous_s": 4.46
+      },
+      {
+        "mode": "brake",
+        "start_s": 4.54,
+        "end_s": 6.13,
+        "continuous_s": 1.59
+      },
+      {
+        "mode": "return",
+        "start_s": 6.15,
+        "end_s": 8.91,
+        "continuous_s": 2.76
+      },
+      {
+        "mode": "hold",
+        "start_s": 8.93,
+        "end_s": 18.93,
+        "continuous_s": 10.0
+      }
+    ],
+    "feedback_source": "truth",
+    "capture_complete": true,
+    "completed": true,
+    "observer_status": {
+      "warming_up": 1,
+      "updated": 943
+    },
+    "dob_active_samples": 639,
+    "max_dob_motion_age_ns": 40000000,
+    "hold_samples": 500,
+    "dob_active_hold_samples": 500
+  },
+  {
+    "run": "T5_truth_hold_physics_68",
+    "mode_timing": [
+      {
+        "mode": "manual",
+        "start_s": 0.04,
+        "end_s": 4.51,
+        "continuous_s": 4.47
+      },
+      {
+        "mode": "brake",
+        "start_s": 4.53,
+        "end_s": 6.12,
+        "continuous_s": 1.59
+      },
+      {
+        "mode": "return",
+        "start_s": 6.14,
+        "end_s": 8.86,
+        "continuous_s": 2.72
+      },
+      {
+        "mode": "hold",
+        "start_s": 8.88,
+        "end_s": 18.89,
+        "continuous_s": 10.01
+      }
+    ],
+    "feedback_source": "truth",
+    "capture_complete": true,
+    "completed": true,
+    "observer_status": {
+      "warming_up": 1,
+      "updated": 942
+    },
+    "dob_active_samples": 638,
+    "max_dob_motion_age_ns": 20000000,
+    "hold_samples": 501,
+    "dob_active_hold_samples": 501
+  }
+]

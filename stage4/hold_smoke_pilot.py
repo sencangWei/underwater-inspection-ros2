@@ -73,6 +73,9 @@ class HoldSmoke(base.Pilot):
         self.fixture_east_limit = profile.get('fixture_east_limit_m', .32)
         self.carry_crossflow_integral = profile.get('carry_crossflow_integral') is True
         self.carry_crossflow_return = profile.get('carry_crossflow_return') is True
+        self.applied_dob = None
+        if os.environ.get('STAGE4_T5_APPLIED_DOB')=='1':
+            self.initialize_t5_dob(profile,dyn)
         self.disturbance = profile.get('current_after_hold')
         self.varying_current = profile.get('variable_current')
         self.disturbance_requested = None
@@ -124,6 +127,31 @@ class HoldSmoke(base.Pilot):
         self.contact=None
         for name in CONTACTS:
             self.create_subscription(Marker, CONTACT_PREFIX+name, self.on_contact, 10)
+
+    def initialize_t5_dob(self,profile,dynamics):
+        from build_hold_thrust_clock import MARKER
+        from t5_applied_dob import AppliedDOB, compensated_force, config_from
+
+        lane=json.loads((self.args.config/'render_lane.json').read_text())
+        proof=json.loads((self.args.config/'thrust_clock_provenance.json').read_text())
+        if (self.args.feedback_source!='truth' or profile.get('case')!='T5'
+                or profile.get('variable_current',{}).get('variation')!='both'
+                or not self.carry_crossflow_return or lane.get('physics_only') is not True
+                or lane.get('thrust_clock_probe') is not True or proof.get('runtime_marker')!=MARKER
+                or self.proportional_brake or self.limit_brake_integral):
+            raise ValueError('applied DOB requires a qualified T5 headless truth comparison')
+        sys.path.insert(0,str(ROOT/'stage1/bridge'))
+        from wake_node import thruster_geometry
+        from stonefish_ros2.msg import ThrusterState
+
+        _,axes=thruster_geometry(self.args.config/'robot.scn')
+        self.applied_dob=AppliedDOB(config_from(dynamics),axes)
+        self.compensated_force=compensated_force
+        self.create_subscription(ThrusterState,'/bluerov2/thrusters_state',self.on_dob_thrust,
+                                 base.qos_profile_sensor_data)
+
+    def on_dob_thrust(self,msg):
+        self.applied_dob.on_force(base.stamp(msg.header.stamp),msg.header.frame_id,msg.thrust)
 
     def on_contact(self,msg):
         self.contact=msg.ns or 'unlabelled_contact'
@@ -403,7 +431,7 @@ class HoldSmoke(base.Pilot):
         self.last_mode=planned.mode
         heading=planned.target.yaw_rad if planned.target else self.anchor[3]
         z_ref=planned.target.depth_m if planned.target else self.anchor[2]
-        tau,_=self.velocity.compute_control(
+        tau,debug=self.velocity.compute_control(
             np.array((0.,0.,0.,heading)),pose,vel,dt,np.array((*speed,0.,0.)))
         if self.proportional_brake and planned.mode=='brake':
             tau[:2]=horizontal_brake_force(vel[:2],self.brake_kp,self.brake_force_limit)
@@ -411,6 +439,15 @@ class HoldSmoke(base.Pilot):
             cfg=self.hold.config
             tau[:2]=brake_force_with_near_zero_guard(
                 vel[:2],tau[:2],self.brake_kp,self.brake_force_limit,cfg.brake_exit_mps,cfg.rebrake_mps)
+        dob_fields={}
+        if self.applied_dob is not None:
+            result=self.applied_dob.update(self.tick,v,pose[5])
+            compensation=self.compensated_force(planned,debug,result,self.applied_dob.qualified(v.stamp_ns),
+                                                pose[5],self.brake_force_limit)
+            dob_fields=dict(applied_dob_status=result.status,applied_dob_active=compensation is not None,
+                            applied_dob_disturbance_ne_n=result.disturbance_ne_n)
+            if compensation is not None:
+                tau[:2]=compensation
         zerr=z_ref-depth[1]
         self.z_integral=float(np.clip(self.z_integral+zerr*dt,-.6,.6))
         fz=float(np.clip(self.z_ff+self.z_p*zerr-self.z_d*self.pressure_velocity+
@@ -430,7 +467,7 @@ class HoldSmoke(base.Pilot):
                     pressure_age_ns_at_release=pressure_age if planned.reason=='locked_on_release' else None,
                     filtered_speed_mps=planned.filtered_speed_mps,velocity_reference_body_mps=speed,
                     depth_m=depth[1],yaw_rad=pose[5],
-                    wrench_frd=command,translation_permitted=planned.translation_permitted)
+                    wrench_frd=command,translation_permitted=planned.translation_permitted,**dob_fields)
         if planned.mode=='hold' and planned.translation_permitted:
             if self.hold_since is None:
                 self.hold_since=self.tick

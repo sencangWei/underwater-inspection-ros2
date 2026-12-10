@@ -1,0 +1,66 @@
+{
+  "run": "T5_truth_hold_physics_66",
+  "case": "T5",
+  "feedback_source": "truth",
+  "truth_use": "explicit control comparison and independent bag motion audit",
+  "terminal_completed": true,
+  "carry_crossflow_integral": true,
+  "carry_crossflow_return": true,
+  "flow": {
+    "scope": "scripted already-flowing truth control comparison, not formal H3/SVIn2",
+    "terminal_failure": null,
+    "release_speed_mps": 0.21330611566685773,
+    "manual_sway_force_n": -21.13753486872588,
+    "release_sway_force_n": -21.153700605749513,
+    "brake_sample_span_s": 1.56,
+    "last_filtered_brake_speed_mps": 0.02433268501975501,
+    "applied_updates_before_joy_release": 45,
+    "applied_pre_release_speed_minmax_mps": [
+      0.2333295413618855,
+      0.3
+    ],
+    "applied_pre_release_bearing_minmax_deg": [
+      90.0,
+      123.85758062531085
+    ],
+    "requested_updates": 190,
+    "applied_matched_updates": 190
+  },
+  "physical": {
+    "available": true,
+    "joy_release_matches_lock": true,
+    "complete_hold_window": true,
+    "reference": "independent simulator position at the bag Joy release source stamp, world NED, no trajectory fit",
+    "actual_sample_frames": "world_ned position and body FRD velocity rotated into world",
+    "joy_release_source_ns": 18976834241000,
+    "brake_source_ns": 18976874241000,
+    "lock_latch_source_ns": 18976874241000,
+    "return_source_ns": 18978454241000,
+    "hold_source_ns": 18981224241000,
+    "first_hold_end_source_ns": 18991224241000,
+    "actual_xy_at_release_m": [
+      -4.590572236924273,
+      0.23293581598638494
+    ],
+    "actual_horizontal_speed_at_release_mps": 0.2137311842044513,
+    "max_horizontal_overshoot_before_return_m": 0.13705715087828696,
+    "horizontal_error_at_first_return_m": 0.13705715087828696,
+    "actual_hold_duration_s": 10.01,
+    "max_hold_horizontal_error_m": 0.10326698254593226,
+    "final_hold_horizontal_error_m": 0.06939778679523755,
+    "final_10_s_horizontal_error_below_0p10_m": true,
+    "truth_source_samples": 3029,
+    "truth_max_gap_ns": 40000000
+  },
+  "brake_to_return_transitions": [
+    {
+      "source_ns": 18978454241000,
+      "prior_sway_force_n": -15.984842861367436,
+      "first_return_sway_force_n": -11.086243510385621,
+      "first_return_sway_reference_mps": 6.509604132624203e-05
+    }
+  ],
+  "final_control_mode": "hold",
+  "final_control_error_m": 0.06924727363997879,
+  "hold_sample_count": 501
+}

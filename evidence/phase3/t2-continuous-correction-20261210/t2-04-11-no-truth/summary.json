@@ -1,0 +1,23 @@
+{
+  "mode": "standalone causal MSIS/IMU; static fixture startup; no control",
+  "position_mode": "continuous_map_xy",
+  "scored_with_truth": false,
+  "samples": 1917,
+  "fresh_samples": 1212,
+  "accepted": 11,
+  "stationary_gyro_mean_rps": [
+    -3.351110283713837e-06,
+    6.504402406542214e-05,
+    5.430416257720632e-06
+  ],
+  "gyro_bias_model": "stonefish_declared_zero",
+  "stationary_gyro_bias_rps": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "output_correction": {
+    "position_reconciliation_max_mps": 0.2,
+    "ramp_s": 0.5
+  }
+}

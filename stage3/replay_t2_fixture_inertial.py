@@ -12,7 +12,8 @@ from scipy.spatial.transform import Rotation, Slerp
 
 from t2_acoustic_inertial_shadow import parse_pair, vec
 from t2_causal_xy import CausalXY, NS, MAX_IMU_STEP
-from t2_delayed_map_xy import DelayedMapXY
+from t2_delayed_map_xy import (ContinuousMapXY, DelayedMapXY,
+                               OUTPUT_CORRECTION_MAX_MPS, OUTPUT_CORRECTION_RAMP_S)
 from t2_planar_sonar_map import read_topic, source_ns
 from run_t2_sector_capture import TOPIC, STATIC_S
 
@@ -129,8 +130,11 @@ def main():
     cli.add_argument('--packet-summary',type=Path,
                      help='use rolling packets already accepted from the same captured raw beams')
     cli.add_argument('--evaluate-truth',action='store_true')
-    cli.add_argument('--delayed-map-xy',action='store_true',
-                     help='evaluate bounded position corrections in the offline map branch')
+    positions = cli.add_mutually_exclusive_group()
+    positions.add_argument('--delayed-map-xy',action='store_true',
+                           help='evaluate delayed position corrections in the offline map branch')
+    positions.add_argument('--continuous-map-xy',action='store_true',
+                           help='evaluate delayed map corrections with a bounded causal output')
     cli.add_argument('--white-gyro-fixture',action='store_true',
                      help='use the verified simulated white-noise gyro without subtracting its warm mean')
     args = cli.parse_args()
@@ -152,17 +156,23 @@ def main():
     bag, = (args.capture/'raw').glob('*.db3')
     with sqlite3.connect(bag.resolve().as_uri()+'?mode=ro',uri=True) as db:
         imu = read_topic(db,TOPIC+'/imu',Imu)
+        estimator, mode = ((ContinuousMapXY, 'continuous_map_xy') if args.continuous_map_xy else
+                           (DelayedMapXY, 'delayed_map_xy') if args.delayed_map_xy else
+                           (CausalXY, 'continuous_diagnostic'))
         states, notes, warm_mean = run_inertial(imu,fits,audit['task_start_ns'],audit['task_end_ns'],
                                               white_gyro_fixture=args.white_gyro_fixture,
-                                              estimator=DelayedMapXY if args.delayed_map_xy else CausalXY)
+                                              estimator=estimator)
         result = dict(mode='standalone causal MSIS/IMU; static fixture startup; no control',
-                      position_mode='delayed_map_xy' if args.delayed_map_xy else 'continuous_diagnostic',
+                      position_mode=mode,
                       scored_with_truth=args.evaluate_truth, samples=len(states),
                       fresh_samples=sum(s.recent_acoustic for s in states),
                       accepted=sum(e['event']=='accepted' for e in notes),
                       stationary_gyro_mean_rps=warm_mean.tolist(),
                       gyro_bias_model='stonefish_declared_zero' if args.white_gyro_fixture else 'warm_mean',
                       stationary_gyro_bias_rps=[0.,0.,0.] if args.white_gyro_fixture else warm_mean.tolist())
+        if args.continuous_map_xy:
+            result['output_correction'] = dict(position_reconciliation_max_mps=OUTPUT_CORRECTION_MAX_MPS,
+                                               ramp_s=OUTPUT_CORRECTION_RAMP_S)
         if args.evaluate_truth:
             result['truth_offline_scoring_only'] = truth_score(db,states)
     args.out.mkdir(parents=True,exist_ok=False)

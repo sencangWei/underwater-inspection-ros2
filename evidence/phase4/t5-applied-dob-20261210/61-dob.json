@@ -1,0 +1,111 @@
+{
+  "run": "evidence/phase4/T5_truth_hold_physics_61_failed",
+  "case": "T5",
+  "window": "task",
+  "task_completed": false,
+  "scope": "offline diagnostic, truth motion and measured actuator output; DOB never actuated",
+  "measured_force_clock": "native physics ending-state tick",
+  "thrust_integration": "right-endpoint measured force per completed 100 Hz step",
+  "estimation_source_time_qualified": true,
+  "legacy_header_diagnostic_enabled": false,
+  "available": true,
+  "config": {
+    "effective_mass_kg": [
+      70.231,
+      62.031
+    ],
+    "linear_damping": [
+      1.65,
+      11.3
+    ],
+    "quadratic_damping": [
+      80.28,
+      44.25
+    ],
+    "filter_tau_s": 0.35,
+    "max_compensation_n": 45.0,
+    "max_age_ns": 250000000,
+    "min_interval_ns": 5000000,
+    "max_interval_ns": 40000000
+  },
+  "bounds_source_ns": [
+    18603207787000,
+    18627217787000
+  ],
+  "duration_source_s": 24.01,
+  "bag_motion_messages": 3015,
+  "bag_force_messages": 3015,
+  "bag_force_unique_stamps": 3015,
+  "bag_force_conflicting_stamps": 0,
+  "window_force_conflicts": 0,
+  "window_force_gap_ms": {
+    "n": 2401,
+    "min": 10.0,
+    "p10": 10.0,
+    "median": 10.0,
+    "p90": 10.0,
+    "max": 10.0
+  },
+  "window_motion_gap_ms": {
+    "n": 2401,
+    "min": 10.0,
+    "p10": 10.0,
+    "median": 10.0,
+    "p90": 10.0,
+    "max": 10.0
+  },
+  "motion_intervals": 2401,
+  "interval_bracket_status": {
+    "usable_applied_steps": 2401
+  },
+  "observer_status": {
+    "updated": 2401
+  },
+  "residual_samples_above_compensation_cap": 0,
+  "interval_coverage_fraction": 1.0,
+  "usable_intervals_ms": {
+    "n": 2401,
+    "min": 10.0,
+    "p10": 10.0,
+    "median": 10.0,
+    "p90": 10.0,
+    "max": 10.0
+  },
+  "native_tick_residual_ne_n": {
+    "north": {
+      "n": 2401,
+      "min": -30.514766560894586,
+      "p10": -25.98334615844609,
+      "median": -10.025271904496142,
+      "p90": 20.5474297293723,
+      "max": 24.796307022906078
+    },
+    "east": {
+      "n": 2401,
+      "min": -9.677812385467154,
+      "p10": 2.3726927856118767,
+      "median": 15.735384498172705,
+      "p90": 25.261194244742782,
+      "max": 33.88764941249245
+    }
+  },
+  "native_tick_estimate_ne_n": {
+    "north": {
+      "n": 2401,
+      "min": -27.64367179205602,
+      "p10": -25.449578633191592,
+      "median": -8.477015155850633,
+      "p90": 20.32198556735135,
+      "max": 24.330989474066822
+    },
+    "east": {
+      "n": 2401,
+      "min": -9.195836630167047,
+      "p10": 3.773143982193291,
+      "median": 15.727705796587891,
+      "p90": 25.411755274909506,
+      "max": 32.4243777273148
+    }
+  },
+  "native_tick_updates": 2401
+}

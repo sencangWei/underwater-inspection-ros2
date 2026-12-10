@@ -80,3 +80,5 @@ python3 stage4/audit_hold_visual_support.py "$run" --window whole --out "$run/vi
 #109～#112 原生 720p 实测原速，均未完成估计锁点。#109 匹配入队中位 0.19 ms，瓶颈已不是旧版启动积压，而在单帧检测、关联及后端尾部耗时。Map 地标质量快路不改变 Hessian，仅减少不需要的导数，A/B 中位 96.15→92.02 ms，但没有跨过控制时效线。显式 `--physics-workers 4` 是已有 Stonefish solver 的独立超订阅诊断，不是新的默认。勿用本实验宣称 1× 通过。 [逐次证据](../evidence/phase4/4090d_latency_t2_720p_20261210/README.md)
 
 #113/#114 又独立比较了原生 720p、1× 下每眼 160/120 特征预算。少特征减轻了负载，但两臂仍触发原时效门，视觉地标支撑也下降。保留 160 演示默认。旧 480p 同包的 Dense Schur 对照也未解决最坏耗时。独立 IMU 预测若再做，保留优化校正源戳和原时效保护，在隔离诊断证明误差、协方差和连续性后才考虑给控制使用。 [720p 逐次证据](../evidence/phase4/b0-feature-budget-20261210/README.md) · [Schur 对照](../evidence/phase3/B0_dense_schur_replay_01/README.md)
+
+#115 保留原始 720p，但 SVIn2 内部改为 640×360，仍有位姿达到 260 ms。#117 以原生 720p 比较匹配前保守投影筛选，也未越过时效门。两种只作为显式可复跑的诊断，不改变默认或整场的 720p 原速口径。 [复验和原速失败证据](../evidence/phase4/b0-720p-followthrough-20261210/README.md)

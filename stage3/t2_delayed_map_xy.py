@@ -2,6 +2,7 @@
 
 from bisect import bisect_left
 from dataclasses import replace
+from math import expm1
 
 import numpy as np
 
@@ -12,6 +13,9 @@ HISTORY_NS = MAX_PACKET_AGE_NS + MAX_PAIR_INTERVAL_NS
 # Continuous-time densities of the frozen Stonefish 50 Hz sensor model.
 ACCEL_DENSITY = .005 * np.sqrt(.02)
 TILT_DRIFT_DENSITY = 9.81 * .001 * np.sqrt(.02)
+# Offline output shaping only. These are not demonstrated control bounds.
+OUTPUT_CORRECTION_MAX_MPS = .20
+OUTPUT_CORRECTION_RAMP_S = .5
 
 
 class DelayedDisplacement:
@@ -104,3 +108,44 @@ class DelayedMapXY(CausalXY):
             return None
         return replace(local, position=local.imu_only_position + self.map_filter.mean[0],
                        velocity=self.base_vel + self.map_filter.mean[1])
+
+
+class ContinuousMapXY(DelayedMapXY):
+    """Expose a causal, no-jump view of the delayed map state for offline scoring.
+
+    The posterior is unchanged. Only the instantaneous position change made
+    when a factor arrives is withheld from the current output, then added
+    gradually on subsequent IMU intervals. Keep the original age and validity
+    flags. This does not make the view a navigation-grade local odometry.
+    """
+
+    def __init__(self, start, report=lambda *args, **kwargs: None):
+        super().__init__(start, report)
+        self.pending_position = np.zeros(2)
+        self.previous_output = None
+
+    def _accept_pending(self, tick):
+        dt = (tick-self.map_filter.last)/NS
+        magnitude = np.linalg.norm(self.pending_position)
+        if magnitude:
+            fraction = min(-expm1(-dt/OUTPUT_CORRECTION_RAMP_S), OUTPUT_CORRECTION_MAX_MPS*dt/magnitude)
+            self.pending_position *= 1.-fraction
+        super()._accept_pending(tick)
+
+    def _correct_acoustic(self, packet, residual):
+        propagated_position = self.map_filter.mean[0].copy()
+        super()._correct_acoustic(packet, residual)
+        self.pending_position += self.map_filter.mean[0] - propagated_position
+
+    def feed_imu(self, tick, gyro, accel):
+        mapping = super().feed_imu(tick, gyro, accel)
+        if mapping is None:
+            return None
+        position = mapping.position - self.pending_position
+        if self.previous_output is None:
+            velocity = mapping.velocity
+        else:
+            previous_tick, previous_position = self.previous_output
+            velocity = (position - previous_position) * NS / (tick-previous_tick)
+        self.previous_output = (tick, position.copy())
+        return replace(mapping, position=position, velocity=velocity)

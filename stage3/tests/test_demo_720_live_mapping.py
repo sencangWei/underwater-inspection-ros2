@@ -11,9 +11,19 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from run_b0_multiview_survey import (BAY_SECONDS, HERE, OFFSCREEN_MARKER, PHASE2, apply_demo_stereo,
                                      bay_live_query_jobs, demo_command, has_runtime_marker,
-                                     main, verified_offscreen_core)
+                                     main, tracking_record_topics, verified_offscreen_core)
 from pipe_functional_bay import BAY_KNOTS, BAY_OBSERVED_START_KNOTS, BAY_OBSERVED_START_SECONDS
 from pipe_survey_reference import reference, within_corridor
+
+
+def test_light_tracking_recording_only_removes_two_raw_image_payloads():
+    retained=['/clock','/bluerov2/stereo/left/camera_info','/bluerov2/stereo/right/camera_info',
+              '/bluerov2/imu','/bluerov2/pressure','/stage3/map/octomap_full','/stage2/feedback/odometry',
+              '/bluerov2/odometry','/stage4/live_bay/guidance','/bluerov2/thruster_manager/input_stamped',
+              '/bluerov2/setpoint/pwm','/bluerov2/thrusters_state','/inspection/contact/pipeline']
+    topics=retained+['/bluerov2/stereo/left/image_color','/bluerov2/stereo/right/image_color']
+    assert tracking_record_topics(topics,True)==retained
+    assert tracking_record_topics(topics,False)==topics
 
 
 def test_stereo_snapshot_keeps_native_raster(tmp_path):

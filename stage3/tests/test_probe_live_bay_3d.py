@@ -39,6 +39,55 @@ def test_open_pilot_log_can_be_read_without_changing_query(tmp_path):
     written=path.read_text().splitlines()[:2]
     path.write_text('\n'.join(written+[json.dumps({'event':'task_finished','source_ns':10})]))
     assert latest_task(path)==(5,10)
+
+
+def test_tracking_guidance_requires_finish_and_current_native_certificate(tmp_path,monkeypatch):
+    pilot=tmp_path/'pilot.jsonl'
+    now=2_000_000_000
+    digest='payload'; epoch='epoch'; stamp=now-100_000_000; pose_ns=now-30_000_000
+    start=(0.,0.,3.)
+    status={'clock_map_id':epoch,'source_ns':pose_ns}
+    rows=[]
+    observer=SimpleNamespace(pilot=pilot,get_clock=lambda: SimpleNamespace(now=lambda: SimpleNamespace(nanoseconds=now)),
+       latest_status=status,track_epoch=epoch,track_cache=None,track_running=None,track_path=(),
+       latest_native=(stamp,digest,.1),latest_tracking_message=object(),transform={stamp:tf()},
+       routed_poses={pose_ns:(LOCAL_FRAMES,start)},map_epochs={stamp:epoch},max_map_age_ns=1_500_000_000,
+       track_job_identity=None,track_attempt=None,decoder=None,
+       guidance=SimpleNamespace(publish=lambda message:rows.append(json.loads(message.data))))
+    def request(*args):
+        key=probe.MapKey(stamp,'stage3_map',epoch,digest+':tf')
+        return SimpleNamespace(map_key=key,start_ned_m=start,pose_source_ns=pose_ns),None
+    monkeypatch.setattr(probe,'live_request',request)
+    monkeypatch.setattr(probe,'certify_tracking_map',lambda *_: ((start,probe.ENDPOINTS[1]),lambda *_: True))
+    observer.track_pool=SimpleNamespace(submit=lambda method,*args: SimpleNamespace(done=lambda: True,result=lambda: method(*args)))
+    pilot.write_text(json.dumps(dict(event='task_started',source_ns=10))+'\n')
+    probe.Observer.track(observer)
+    assert observer.track_running is None and not rows
+    pilot.write_text(pilot.read_text()+json.dumps(dict(event='task_finished',source_ns=100))+'\n')
+    probe.Observer.track(observer)
+    assert observer.track_running is not None and not rows
+    probe.Observer.track(observer)
+    assert len(rows)==1 and rows[0]['map_source_ns']==stamp and rows[0]['pose_source_ns']==pose_ns
+    assert rows[0]['native_resolution_m']==.1
+    assert np.linalg.norm(np.asarray(rows[0]['target_ned_m'])-start)<=.16+1e-9
+    observer.track_cache=(),(lambda *_: True)
+    observer.track_path=()
+    start=(.04,0.,3.)
+    now+=100_000_000
+    probe.Observer.track(observer)
+    assert observer.track_running is None and len(rows)==1  # movement alone is not enough
+    start=(.02,0.,3.)
+    now+=200_000_000
+    probe.Observer.track(observer)
+    assert observer.track_running is None and len(rows)==1  # time alone is not enough
+    start=(.04,0.,3.)
+    probe.Observer.track(observer)
+    assert observer.track_running is not None and len(rows)==1
+    probe.Observer.track(observer)
+    assert len(rows)==2 and rows[-1]['pose_ned_m']==list(start)
+    observer.latest_native=None
+    probe.Observer.track(observer)
+    assert len(rows)==2
     assert ENDPOINTS==((.85,-.15,3.25),(2.40,1.10,3.25))
 
 
