@@ -55,6 +55,13 @@ def ros_odom(sample):
     return message
 
 
+def is_current_pair(contract, stamp):
+    """A clock-eligible exact pair that the normal contract would select."""
+    tick = contract.clock.clock_ns
+    return (stamp<=tick and stamp in contract.odometry and stamp in contract.quality
+            and not any(stamp<t<=tick and t in contract.quality for t in contract.odometry))
+
+
 class FeedbackNode(Node):
     def __init__(self,args,trace):
         super().__init__('stage2_feedback_contract')
@@ -65,6 +72,8 @@ class FeedbackNode(Node):
                                          density=args.density,gravity=args.gravity)
         self.trace = trace
         self.selection = args.feedback_source
+        self.dispatch_on_pair = args.dispatch_on_pair
+        self.last_pair_dispatch = None
         self.applied_odom,self.applied_pressure = None,None
         self.ambiguous = set()
         self.odom = self.create_publisher(Odometry,FEEDBACK_ODOM,16)
@@ -91,7 +100,8 @@ class FeedbackNode(Node):
                     require_source_status=not args.source_status_optional,allow_status_covariance=args.allow_status_covariance,
                     horizontal_marginals=args.horizontal_marginals,
                     odom_output=FEEDBACK_ODOM,status_output=FEEDBACK_STATUS,depth_output=DEPTH_PRESSURE,
-                    pressure_forward_output=SVIN2_PRESSURE if self.to_svin2 else None)
+                    pressure_forward_output=SVIN2_PRESSURE if self.to_svin2 else None,
+                    **({'dispatch_on_pair':True} if self.dispatch_on_pair else {}))
 
     def report(self,event,**data):
         self.trace.write(json.dumps(dict(event=event,**data),allow_nan=False)+'\n')
@@ -117,7 +127,9 @@ class FeedbackNode(Node):
 
     def on_odom(self,message):
         if 'odometry' not in self.ambiguous:
-            self.contract.observe_odom(self.selection,to_raw(message),monotonic_ns())
+            sample = to_raw(message)
+            if self.contract.observe_odom(self.selection,sample,monotonic_ns()):
+                self.maybe_dispatch_pair(sample.stamp_ns)
 
     def on_status(self,message):
         if 'estimator_status' in self.ambiguous:
@@ -126,7 +138,20 @@ class FeedbackNode(Node):
             status = json.loads(message.data)
         except ValueError:
             return
-        self.contract.observe_status(self.selection,status,monotonic_ns())
+        if self.contract.observe_status(self.selection,status,monotonic_ns()):
+            self.maybe_dispatch_pair(status['source_ns'])
+
+    def maybe_dispatch_pair(self,stamp):
+        if (not self.dispatch_on_pair or self.ambiguous & {'clock','odometry','estimator_status'}
+                or not is_current_pair(self.contract,stamp)):
+            return
+        key = self.contract.clock.clock_map_id,stamp
+        if key == self.applied_odom or key == self.last_pair_dispatch:
+            return
+        self.last_pair_dispatch = key
+        # Dispatch invalid newest pairs too. The contract decides admission;
+        # an explicit rejection must not keep an earlier pose in authority.
+        self.publish_snapshot(trigger='source_pair')
 
     def on_pressure(self,message):
         if 'pressure' in self.ambiguous:
@@ -141,7 +166,7 @@ class FeedbackNode(Node):
         response.message = 'only SVIn2 pressure forwarding changed, independent depth unchanged'
         return response
 
-    def publish_snapshot(self):
+    def publish_snapshot(self,*,trigger='periodic'):
         now = monotonic_ns()
         current = self.contract.evaluate(now)
         state = current.odometry
@@ -151,11 +176,15 @@ class FeedbackNode(Node):
                       current.status['svin2_pressure_forwarding']),publish_monotonic_ns=now,
                       output_ns=current.status['source_clock_ns'] or None,
                       output_time_reference='latest_source_clock_at_publish',odometry_published=publish_odometry)
+        if self.dispatch_on_pair:
+            status['snapshot_dispatch'] = trigger
         self.status.publish(String(data=json.dumps(status,allow_nan=False)))
         if publish_odometry:
             self.odom.publish(ros_odom(state))
             self.applied_odom = key
-        pressure = self.contract.emitted_pressure(now)
+        # Keep pressure delivery on the original periodic path. This probe
+        # changes only dispatch of the estimator's status and odometry.
+        pressure = self.contract.emitted_pressure(now) if trigger=='periodic' else None
         if pressure:
             key = status['clock_map_id'],pressure.stamp_ns
             if key!=self.applied_pressure:
@@ -184,6 +213,8 @@ def parse_args():
     parser.add_argument('--gravity',type=float,default=9.81)
     parser.add_argument('--source-status-optional',action='store_true',
                         help='only for source ABI where a rigorous release gate qualifies published odometry')
+    parser.add_argument('--dispatch-on-pair',action='store_true',
+                        help='diagnostic: dispatch newest exact SVIn2 pair without waiting for the status timer')
     parser.add_argument('--allow-status-covariance',action='store_true',
                         help='admit provenanced exact-stamp source-frame covariance if it is not in odometry')
     parser.add_argument('--horizontal-marginals',action='store_true',
@@ -198,6 +229,8 @@ def parse_args():
         parser.error('truth requires an explicit comparison, and comparison cannot label an estimator run')
     if args.horizontal_marginals and (args.feedback_source!='svin2' or args.source_status_optional):
         parser.error('horizontal marginals require an exact-stamp native SVIn2 status')
+    if args.dispatch_on_pair and (args.feedback_source!='svin2' or args.source_status_optional):
+        parser.error('pair dispatch requires exact-stamp native SVIn2 status')
     if args.feedback_source!='truth' and getattr(args,f'{args.feedback_source}_odom') in (args.truth_odom,SOURCE_ODOM['truth']):
         parser.error('truth topic cannot be selected by an estimator mode')
     if args.pressure in (DEPTH_PRESSURE,SVIN2_PRESSURE):

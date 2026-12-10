@@ -35,6 +35,25 @@ python3 stage4/audit_hold_smoke_truth.py "$run" --out "$run/truth_audit.json"
 
 可选 QR 构建由阶段三的谱系摘要校验，不覆盖阶段二默认构建。若要复现实验室降墙钟节奏对照，先用 `stage4/build_hold_paced_sim.py --out .local/NEW_BUILD` 建隔离仿真二进制，再给运行器加 `--wall-pace .60 --paced-simulator-build .local/NEW_BUILD/build_provenance.json`。保持的是仿真源钟下的 100 Hz 物理和 50 Hz 控制周期，降速只用于功能与算力分离，不能作为实时性能证据。控制评分是估计系统内部值，离线评分以仿真记录中 Joy 回中时的真实位置为基准，两者不能混报。
 
+### 原速诊断选项
+
+- `--dispatch-on-pair` 让 SVIn2 同戳的位姿和质量到齐后立即运行原有准入检查，周期心跳与独立压力保持原节奏。仍拒绝过期、未来戳、无效协方差与跨历元数据。该开关不承担补足定位的职责。
+- `build_hold_stereo_timing_core.py` 从冻结 1.6 重链接独立探针。传入 `--render-core-probe` 可以按双目原戳记录提交、围栏和回读时间。GPU 围栏耗时包含排队、执行和轮询等待，不是 shader 的运行时间。可用 `--omit-stereo-gpu-trace` 做同配置无逐眼日志对照。
+- `--render-profile spectrum-on-draw` 或 `spectrum-optical-only` 仅对无波浪海洋的探针生效。没有新画面或只有声呐绘制时分别省略波谱纹理计算。波相位、每次绘制的粒子积分与水流上传保持，恢复光学绘制时仍计算波谱。开启波浪时沿用原有路径，避免影响水深、压力或水动力。
+- `build_hold_fast_stereo_poll.py` 是另外一个独立桥接探针，可以在同一 GL 线程更频繁地轮询完成围栏，也可调整完整绘制回调。改变完整绘制周期的结果须单列，不假定粒子逐像素等价，也不能以请求频率代替录包里的实际频率。
+- `audit_hold_latency.py RUN --window task` 按精确源戳拆分双目、原生估计和准入耗时。启动窗口与正式动作窗口分开，控制实际使用的源戳年龄也与相邻估计的覆盖间隔分开。原速要求由录包时钟实测墙钟比，并另跑离线真值审计，不能只看启动参数或估计侧通过标志。
+- 优先复现的配置保持 640×480 原始双目与 10 Hz。加 `--estimator-image-height 360` 只在 SVIn2 的订阅端处理 480×360，不改录制与建图输入，并让原生配置读取器只缩放一次焦距和主点。它和降低仿真相机栅格的 `--camera-height 360` 是两种不同的对照配置。分别保存真实精度，不代替浑水工况复验。
+- 比例制动 `--proportional-brake` 和近零力保护 `--limit-brake-integral` 都只用于诊断速度过零后的残余反推。该试验不放宽低速驻留或任务时限，不替换当前默认内环。
+
+原速候选复现使用已核验的 QR 构建，并只在隔离进程加载波谱探针。
+
+```bash
+python3 stage4/build_hold_stereo_timing_core.py --out .local/stage4-render-verify
+python3 stage4/run_b0_hold_smoke.py --sequence 90 --domain 213 --feedback-source svin2 \
+    --svin2-full-qr-build "$build" --render-core-probe .local/stage4-render-verify/build_provenance.json \
+    --render-profile spectrum-optical-only --dispatch-on-pair --estimator-image-height 360
+```
+
 ## 早期独立规划演示 · 不计定点验收
 
 只验证规划能否用深度绕过横跨通道的管道。使用已知仿真障碍图，不接 ROS、定位、地图接收或控制。坐标采用 NED，第三轴为深度，向下为正。

@@ -16,6 +16,21 @@ ZERO = (0., 0.)
 NS = 1_000_000_000
 CONTROL_INTERVAL_S = .02  # Phase 4 50 Hz control loop.
 
+def horizontal_brake_force(body_velocity, gain, force_limit):
+    """Proportional damping only, so braking has no stored force at zero speed."""
+    return tuple(max(-force_limit,min(force_limit,-k*v)) if v else 0.
+                 for v,k in zip(body_velocity,gain))
+
+
+def brake_force_with_near_zero_guard(body_velocity, requested, gain, limit, low, high):
+    """Blend out stored PI force near zero, and never push along measured motion."""
+    damping = horizontal_brake_force(body_velocity,gain,limit)
+    forces = []
+    for v,command,proportional in zip(body_velocity,requested,damping):
+        weight = min(1.,max(0.,(abs(v)-low)/(high-low))) if v*command<0. else 0.
+        forces.append(weight*command+(1.-weight)*proportional)
+    return tuple(forces)
+
 
 @dataclass(frozen=True)
 class StationHoldConfig:

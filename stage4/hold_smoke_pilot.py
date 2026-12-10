@@ -14,7 +14,9 @@ from stonefish_control.controllers.position_controller import PositionController
 from visualization_msgs.msg import Marker
 
 from hold_smoke_topics import CONTACTS, CONTACT_PREFIX, JOY_TOPIC
-from station_hold import HoldCommand, JoystickSample, PoseSample, StationHold, VelocitySample, fresh
+from station_hold import (HoldCommand, JoystickSample, PoseSample, StationHold,
+                          VelocitySample, brake_force_with_near_zero_guard,
+                          fresh, horizontal_brake_force)
 
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -54,6 +56,10 @@ class HoldSmoke(base.Pilot):
         dyn=base.params(self.args.config/'dynamics_params.yaml')
         vel=gains['velocity_mode']
         inner=gains['cascade']['inner_loop']
+        self.proportional_brake=os.environ.get('STAGE4_PROPORTIONAL_BRAKE')=='1'
+        self.limit_brake_integral=os.environ.get('STAGE4_LIMIT_BRAKE_INTEGRAL')=='1'
+        self.brake_kp=inner['Kp'][:2]
+        self.brake_force_limit=vel['max_force']
         self.velocity=PositionController(
             np.array(inner['Kp']),np.array(inner['Kd']),np.array(inner['Ki']),np.array(inner['Kb']),
             dyn['mass'],dyn['inertial']['izz'],vel['max_force'],vel['max_torque'],
@@ -261,7 +267,7 @@ class HoldSmoke(base.Pilot):
         return self.apply(planned,pose,vel,p,v,dt,depth,self.joy,pressure_age,bracket)
 
     def apply(self, planned, pose, vel, p, v, dt, depth, joy, pressure_age, bracket):
-        reset=planned.reset_integrators or (self.last_mode=='brake' and planned.mode=='return')
+        reset=planned.reset_integrators or (self.last_mode=='brake' and planned.mode in ('return','hold'))
         if reset:
             self.velocity.reset()
             self.z_integral=0.
@@ -271,6 +277,12 @@ class HoldSmoke(base.Pilot):
         speed=(NOMINAL_PUSH_SPEED_MPS*planned.manual_axes[0],0.) if planned.mode=='manual' and planned.manual_axes else world_xy(-pose[5],planned.velocity_ne_mps)
         tau,_=self.velocity.compute_control(
             np.array((0.,0.,0.,heading)),pose,vel,dt,np.array((*speed,0.,0.)))
+        if self.proportional_brake and planned.mode=='brake':
+            tau[:2]=horizontal_brake_force(vel[:2],self.brake_kp,self.brake_force_limit)
+        elif self.limit_brake_integral and planned.mode=='brake':
+            cfg=self.hold.config
+            tau[:2]=brake_force_with_near_zero_guard(
+                vel[:2],tau[:2],self.brake_kp,self.brake_force_limit,cfg.brake_exit_mps,cfg.rebrake_mps)
         zerr=z_ref-depth[1]
         self.z_integral=float(np.clip(self.z_integral+zerr*dt,-.6,.6))
         fz=float(np.clip(self.z_ff+self.z_p*zerr-self.z_d*self.pressure_velocity+

@@ -1,13 +1,16 @@
 """Run the free-body B0 station hold smoke in an isolated local ROS domain."""
 
 import argparse
+import ast
 from contextlib import contextmanager
 from hashlib import sha256
 import json
 import os
 from pathlib import Path
+import re
 from shutil import copy2
 import sys
+from xml.etree import ElementTree as ET
 
 from hold_smoke_topics import CONTACTS, CONTACT_PREFIX, JOY_TOPIC
 from score_hold_smoke import score
@@ -15,17 +18,80 @@ from score_hold_smoke import score
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 PHASE2 = ROOT / 'evidence/phase2/stage2-acceptance-20261208'
+RENDER_PROFILES = {
+    'baseline': {},
+    'separate-stereo-sonar': {'STAGE1_MSIS_STEREO_COSCHEDULE': '0'},
+    'stereo-first': {'STAGE4_STEREO_FIRST': '1'},
+    'spectrum-on-draw': {'STAGE4_OCEAN_SPECTRUM_ON_DRAW': '1'},
+    'spectrum-optical-only': {'STAGE4_OCEAN_SPECTRUM_OPTICAL_ONLY': '1'},
+}
 # Reproduce the estimator profile used for B0 #13–15 and the Stage 3 B0 capture.
 SVIN2_PROFILE = ('--square-root', '--backward-rank', '--imu-noise-vectors', '--sim-imu-density')
 
 
-def snapshot_extra(config, source, build_manifest, pace, pace_build):
+def scale_intrinsics(text, height, *, estimator_resize=False):
+    """Resize the virtual cameras or let the native subscriber resize each image."""
+    scale = height / 480
+    # VioParametersReader scales focal length and principal point internally.
+    # Its image_dimension is already expected in the processed raster size.
+    fields = ('image_dimension',) if estimator_resize else ('image_dimension','focal_length','principal_point')
+    for name in fields:
+        def scaled(match):
+            values = ast.literal_eval(match[2])
+            if len(values) != 2 or (name == 'image_dimension' and values != [640,480]):
+                raise ValueError('expected the locked B0 stereo calibration')
+            result = [int(v*scale) for v in values] if name == 'image_dimension' else [v*scale for v in values]
+            return match[1]+json.dumps(result)
+        text,count = re.subn(rf'^(\s*{name}:\s*)(\[[^\n]+\])', scaled, text, flags=re.MULTILINE)
+        if count != 2:
+            raise ValueError(f'two frozen B0 camera rows required for {name}')
+    if estimator_resize:
+        text,count = re.subn(r'^resizeFactor: 1\.0$', f'resizeFactor: {scale}',
+                             text,flags=re.MULTILINE)
+        if count != 1:
+            raise ValueError('expected native input resize of 1.0 before the diagnostic')
+    return text
+
+
+def apply_stereo_raster(config, height):
+    robot = config/'robot.scn'
+    model = ET.parse(robot)
+    for name in ('camera_left','camera_right'):
+        sensor = model.find(f'.//sensor[@name="{name}"]')
+        specs = sensor.find('specs') if sensor is not None else None
+        if specs is None or (specs.get('resolution_x'),specs.get('resolution_y')) != ('640','480'):
+            raise ValueError('expected the locked 640 by 480 virtual camera')
+        specs.set('resolution_x',str(height*4//3))
+        specs.set('resolution_y',str(height))
+    application = config/'svin2-application.yaml'
+    revised = scale_intrinsics(application.read_text(),height)
+    model.write(robot,encoding='utf-8',xml_declaration=True)
+    application.write_text(revised)
+
+
+def snapshot_extra(config, source, build_manifest, pace, pace_build, render_config, probes):
     (config / 'station_hold_scope.txt').write_text(
         f'B0 free-body, scripted Joy, feedback={source}, not formal BR/H.\n'
         + (f'Wall-pace diagnostic: {pace:.3f}; not realtime.\n' if pace_build else 'Nominal wall pace.\n')
         + ('Truth recorded for offline evaluation only.\n' if source == 'svin2' else ''),
         encoding='utf-8',
     )
+    (config/'render_lane.json').write_text(json.dumps(render_config, indent=2)+'\n')
+    for key,provenance in probes.items():
+        copy2(provenance,config/f'{key}_provenance.json')
+    if render_config['camera_height'] != 480:
+        apply_stereo_raster(config,render_config['camera_height'])
+        condition = config/'condition.yaml'
+        revised,count = re.subn(r'^camera_profile: 480p$',
+                                f"camera_profile: {render_config['camera_height']}p_diagnostic",
+                                condition.read_text(),flags=re.MULTILINE)
+        if count != 1:
+            raise ValueError('expected the locked nominal B0 camera profile in the condition snapshot')
+        condition.write_text(revised)
+    if render_config['estimator_image_height'] != render_config['camera_height']:
+        application = config/'svin2-application.yaml'
+        application.write_text(scale_intrinsics(application.read_text(),
+                               render_config['estimator_image_height'],estimator_resize=True))
     if build_manifest is not None:
         copy2(build_manifest, config / 'svin2_build_provenance.json')
     if pace_build is not None:
@@ -65,12 +131,22 @@ def cpu_mask(value):
 
 
 @contextmanager
-def placement(runner, native_cpus, aux_cpus, simulator=None):
+def placement(runner, native_cpus, aux_cpus, simulator=None, render_env=None, dispatch=False,
+              native_trace=False, proportional_brake=False, limit_brake_integral=False):
     original = runner.spawn
 
     def spawn(log, jobs, label, argv, extra_env=None):
-        if label == 'stonefish' and simulator is not None:
-            argv = [str(simulator), *argv[1:]]
+        if label == 'stonefish':
+            if simulator is not None:
+                argv = [str(simulator), *argv[1:]]
+            extra_env = {**(extra_env or {}), **(render_env or {})}
+        if label == 'router' and dispatch:
+            argv = [*argv, '--dispatch-on-pair']
+        if label == 'svin2' and native_trace:
+            extra_env = {**(extra_env or {}), 'STAGE2_B0_PIPE_LATENCY_TRACE':'1'}
+        if label == 'pilot':
+            extra_env = {**(extra_env or {}), 'STAGE4_PROPORTIONAL_BRAKE': str(int(proportional_brake)),
+                         'STAGE4_LIMIT_BRAKE_INTEGRAL': str(int(limit_brake_integral))}
         mask = native_cpus if label == 'svin2' else aux_cpus
         if mask:
             argv = ['taskset', '--cpu-list', ','.join(map(str, sorted(mask))), *argv]
@@ -90,17 +166,52 @@ def main():
     cli.add_argument('--feedback-source', choices=('truth', 'svin2'), default='truth')
     cli.add_argument('--svin2-full-qr-build', type=Path,
                      help='verified full-state QR build summary from Stage 3')
+    cli.add_argument('--svin2-native-timing-build', type=Path,
+                     help='Stage 3 instrumented derivative of the verified full QR build')
     cli.add_argument('--native-cpus', type=cpu_mask, help='optional SVIn2 CPU affinity')
     cli.add_argument('--aux-cpus', type=cpu_mask, help='optional disjoint affinity for remaining processes')
+    cli.add_argument('--render-profile', choices=RENDER_PROFILES, default='baseline')
+    cli.add_argument('--render-core-probe', type=Path, help='build provenance of an isolated Stonefish core')
+    cli.add_argument('--omit-stereo-gpu-trace', action='store_true',
+                     help='compare a render probe with per-eye logging disabled')
+    cli.add_argument('--stereo-poll-build', type=Path, help='build provenance of an isolated stereo poll bridge')
+    cli.add_argument('--stereo-poll-hz', type=int, choices=(0, 120, 240), default=240,
+                     help='zero keeps only the normal per-render poll')
+    cli.add_argument('--render-tick-hz', type=int, choices=(40,50,60),
+                     help='optional full render wall cadence, requires the bridge probe')
+    cli.add_argument('--dispatch-on-pair', action='store_true', help='optional SVIn2 fast exact-pair router')
+    brake = cli.add_mutually_exclusive_group()
+    brake.add_argument('--proportional-brake', action='store_true',
+                       help='isolated comparison with proportional horizontal braking')
+    brake.add_argument('--limit-brake-integral', action='store_true',
+                       help='isolated near-zero PI force guard')
+    cli.add_argument('--camera-height', type=int, choices=(360,480), default=480,
+                     help='isolated raster tradeoff; retains 4:3 field of view and source rates')
+    cli.add_argument('--estimator-image-height', type=int, choices=(360,480),
+                     help='optional internal SVIn2 resize, preserving the raw stereo raster')
     cli.add_argument('--wall-pace', type=float, default=1., help='diagnostic simulated seconds per wall second')
     cli.add_argument('--paced-simulator-build', type=Path, help='required build provenance for wall pace below 1')
     args = cli.parse_args()
+    if (args.estimator_image_height is not None
+            and (args.feedback_source != 'svin2' or args.camera_height != 480)):
+        cli.error('internal estimator resize is the separate 480p raw stereo experiment')
     if (not .5 <= args.wall_pace <= 1.
             or (args.wall_pace < 1.) != (args.paced_simulator_build is not None)):
         cli.error('wall pace below 1 requires an isolated paced simulator build')
     if ((args.native_cpus and args.feedback_source != 'svin2')
             or (args.aux_cpus and (not args.native_cpus or args.aux_cpus & args.native_cpus))):
         cli.error('CPU isolation requires explicit SVIn2 native and disjoint auxiliary placements')
+    if args.dispatch_on_pair and args.feedback_source != 'svin2':
+        cli.error('exact-pair dispatch is only a diagnostic for SVIn2')
+    if args.svin2_native_timing_build is not None and args.svin2_full_qr_build is None:
+        cli.error('native timing requires its verified full QR parent')
+    if args.stereo_poll_build is not None and args.paced_simulator_build is not None:
+        cli.error('choose one simulator probe')
+    if args.render_tick_hz is not None and args.stereo_poll_build is None:
+        cli.error('render tick cadence requires the isolated bridge probe')
+    core_required = args.render_profile in ('stereo-first','spectrum-on-draw','spectrum-optical-only')
+    if core_required and args.render_core_probe is None:
+        cli.error('the requested render profile needs a matching core probe')
     if args.svin2_full_qr_build is not None and args.feedback_source != 'svin2':
         cli.error('the QR candidate is only available for the SVIn2 feedback arm')
     sys.path.insert(0, str(PHASE2))
@@ -125,25 +236,94 @@ def main():
                 raise ValueError('paced simulator provenance does not match the locked bridge')
         except (OSError, KeyError, ValueError, TypeError) as error:
             cli.error(str(error))
+    render_env = {key: '0' for values in RENDER_PROFILES.values() for key in values
+                  if key.startswith('STAGE4_')}
+    render_env.update(RENDER_PROFILES[args.render_profile])
+    probes = {}
+    try:
+        if args.svin2_native_timing_build is not None:
+            proof = json.loads(args.svin2_native_timing_build.read_text())
+            traced_native = Path(proof['candidate']).resolve()
+            if (proof.get('passed') is not True
+                    or proof.get('only_replaced_archive_members') != ['Map.cpp.o','ThreadedKFVio.cpp.o']
+                    or proof.get('environment', {}).get('STAGE2_B0_PIPE_LATENCY_TRACE') != '1'
+                    or sha256(native.read_bytes()).hexdigest() != proof['full_qr_parent_sha256']
+                    or sha256(traced_native.read_bytes()).hexdigest() != proof['candidate_sha256']):
+                raise ValueError('native timing build is not provenanced against the full QR parent')
+            native = traced_native
+            probes['native_timing'] = args.svin2_native_timing_build
+        if args.render_core_probe is not None:
+            proof = json.loads(args.render_core_probe.read_text())
+            core = Path(proof['library']).resolve()
+            frozen_core = run_comparison.CLOCK/'core-install/lib/libStonefish.so'
+            if (sha256(core.read_bytes()).hexdigest() != proof['library_sha256']
+                    or sha256(frozen_core.read_bytes()).hexdigest() != proof['baseline_sha256']):
+                raise ValueError('render core probe provenance does not match the frozen core')
+            render_env['STAGE4_STEREO_TIMELINE'] = '0' if args.omit_stereo_gpu_trace else '1'
+            # Probe library has identical ABI. Only this subprocess loads it.
+            bridge = run_comparison.CLOCK/'bridge-install/lib'
+            render_env['LD_LIBRARY_PATH'] = f'{core.parent}:{bridge}:{os.environ.get("LD_LIBRARY_PATH","")}'
+            probes['render_core'] = args.render_core_probe
+        if args.stereo_poll_build is not None:
+            proof = json.loads(args.stereo_poll_build.read_text())
+            paced_sim = Path(proof['binary']).resolve()
+            frozen_sim = run_comparison.CLOCK/'bridge-install/lib/stonefish_ros2/stonefish_simulator'
+            if (sha256(paced_sim.read_bytes()).hexdigest() != proof['binary_sha256']
+                    or sha256(frozen_sim.read_bytes()).hexdigest() != proof['baseline_sha256']):
+                raise ValueError('stereo poll bridge provenance does not match the frozen simulator')
+            if args.stereo_poll_hz:
+                render_env['STAGE4_STEREO_POLL_HZ'] = str(args.stereo_poll_hz)
+            if args.render_tick_hz is not None:
+                render_env['STAGE4_RENDER_TICK_HZ'] = str(args.render_tick_hz)
+            probes['stereo_poll'] = args.stereo_poll_build
+    except (OSError, KeyError, ValueError, TypeError) as error:
+        cli.error(str(error))
+    render_config = dict(profile=args.render_profile,
+                         msis_stereo_coschedule=args.render_profile!='separate-stereo-sonar',
+                         stereo_first=args.render_profile=='stereo-first',
+                         spectrum_on_draw=args.render_profile=='spectrum-on-draw',
+                         stereo_poll_hz=args.stereo_poll_hz if args.stereo_poll_build else None,
+                         render_tick_hz=args.render_tick_hz,
+                         event_pair_dispatch=args.dispatch_on_pair,
+                         proportional_brake=args.proportional_brake,
+                         limit_brake_integral=args.limit_brake_integral,
+                         camera_height=args.camera_height,
+                         estimator_image_height=args.estimator_image_height or args.camera_height,
+                         render_core_probe=bool(args.render_core_probe),
+                         stereo_gpu_trace=bool(args.render_core_probe and not args.omit_stereo_gpu_trace),
+                         wall_pace=args.wall_pace)
     os.environ['STAGE4_B0_HOLD_SMOKE'] = '1'
     os.environ.pop('STAGE4_SIM_WALL_PACE', None)
-    if paced_sim is not None:
+    if args.paced_simulator_build is not None:
         os.environ['STAGE4_SIM_WALL_PACE'] = f'{args.wall_pace:.3f}'
-    with placement(run_comparison, args.native_cpus, args.aux_cpus, paced_sim):
+    with placement(run_comparison, args.native_cpus, args.aux_cpus, paced_sim, render_env,
+                   args.dispatch_on_pair, args.svin2_native_timing_build is not None,
+                   args.proportional_brake,args.limit_brake_integral):
         capture_exit = run_comparison.main(
             ['B0', source, str(args.sequence), '--domain', str(args.domain), *profile],
             output_dir=out,
             pilot_script=HERE / 'hold_smoke_pilot.py',
             extra_topics=(JOY_TOPIC, *(CONTACT_PREFIX + name for name in CONTACTS)),
             snapshot_extra=lambda config: snapshot_extra(
-                config, source, args.svin2_full_qr_build, args.wall_pace, args.paced_simulator_build),
+                config, source, args.svin2_full_qr_build, args.wall_pace, args.paced_simulator_build,
+                render_config, probes),
             full_qr_native=native,
-            wall_timeout_s=65/args.wall_pace if paced_sim is not None else None,
+            wall_timeout_s=65/args.wall_pace if args.paced_simulator_build is not None else None,
         )
     if capture_exit:
         return capture_exit
     try:
-        if paced_sim is not None and f'STAGE4_SIM_WALL_PACE={args.wall_pace:.3f}' not in (out/'run.log').read_text():
+        log = (out/'run.log').read_text()
+        if args.stereo_poll_build and args.stereo_poll_hz and f'STAGE4_STEREO_POLL_HZ={args.stereo_poll_hz}' not in log:
+            raise ValueError('requested stereo poll rate proof missing')
+        if args.render_tick_hz is not None and f'STAGE4_RENDER_TICK_HZ={args.render_tick_hz}' not in log:
+            raise ValueError('requested render tick rate proof missing')
+        if core_required and any(
+                f'{k}={v}' not in log for k,v in RENDER_PROFILES[args.render_profile].items()):
+            raise ValueError('requested render behaviour marker missing')
+        if render_config['stereo_gpu_trace'] and 'STAGE4_STEREO_GPU' not in log:
+            raise ValueError('requested stereo timeline is missing')
+        if args.paced_simulator_build is not None and f'STAGE4_SIM_WALL_PACE={args.wall_pace:.3f}' not in log:
             raise ValueError('requested wall-pace runtime proof missing')
         result = score(out, feedback_source=source)
         result['requested_sim_seconds_per_wall_second'] = args.wall_pace

@@ -5,7 +5,8 @@ import sys
 import pytest
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from station_hold import JoystickSample, PoseSample, StationHold, StationHoldConfig, VelocitySample
+from station_hold import (JoystickSample, PoseSample, StationHold, StationHoldConfig, VelocitySample,
+                          brake_force_with_near_zero_guard, horizontal_brake_force)
 
 
 T = 2_000_000_000
@@ -178,3 +179,20 @@ def test_return_speed_and_overspeed_use_distinct_thresholds():
 def test_return_guard_cannot_trip_at_command_cap():
     with pytest.raises(ValueError,match='invalid station hold configuration'):
         StationHoldConfig(return_rebrake_mps=.15)
+
+
+def test_proportional_brake_never_keeps_reverse_at_zero_or_past_zero():
+    gains = (140.,124.)
+    assert horizontal_brake_force((1.,-1.),gains,55.) == (-55.,55.)
+    assert horizontal_brake_force((0.,0.),gains,55.) == (0.,0.)
+    assert horizontal_brake_force((-.03,.03),gains,55.) == pytest.approx((4.2,-3.72))
+
+
+def test_near_zero_guard_preserves_fast_braking_but_drops_residual_force():
+    def force(v, f):
+        return brake_force_with_near_zero_guard((v,), (f,), (140.,), 55., .05, .09)[0]
+    assert force(.30,-52.) == -52.
+    assert force(.002,-19.32) == pytest.approx(-.28)
+    assert force(-.03,-12.) == pytest.approx(4.2)
+    assert force(0.,-28.) == 0.
+    assert force(.07,-26.) == pytest.approx((-26.-9.8)/2)
