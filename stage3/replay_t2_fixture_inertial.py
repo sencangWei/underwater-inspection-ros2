@@ -142,7 +142,7 @@ def main():
     if args.white_gyro_fixture:
         verify_white_gyro_fixture(env,args.capture/'config_snapshot/world.scn')
     fits = [r for r in map(json.loads,(args.score/'staged-registrations.jsonl').read_text().splitlines())
-            if 'decision_clock_ns' in r]
+            if 'decision_clock_ns' in r and r.get('status') == 'accepted']
     if args.packet_summary:
         rolling = json.loads(args.packet_summary.read_text())
         if (Path(rolling['capture']).resolve() != args.capture.resolve()
