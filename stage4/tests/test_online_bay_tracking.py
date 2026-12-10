@@ -12,7 +12,7 @@ from scipy.spatial.transform import Rotation
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from online_bay_tracking import (LEASE_AGE_NS,LEASE_TOPIC,MAP_TOPIC,TF_TOPIC,attach_controller,
-                                certificate_hash,follow_target,known_route_advice,native_identity,
+                                certificate_hash,follow_target,interrupted_horizontal_force,known_route_advice,native_identity,
                                 permitted_target)
 from online_plan_handoff import LOCAL_FRAMES, LivePose
 
@@ -37,6 +37,13 @@ def make_lease(**overrides):
     return dict(dict(issued_ns=NOW,pose_source_ns=STAMP,pose_ned_m=list(START),map_source_ns=NATIVE[0],
                      native_payload_sha256=NATIVE[1],native_resolution_m=NATIVE[2],tf_sha256=TF,clock_map_id='epoch',
                      target_ned_m=[1.1,2.,3.01],goal_ned_m=[2.,2.,3.]),**overrides)
+
+
+def test_known_route_stop_cannot_accelerate_with_wrong_velocity_sign():
+    reverse_estimate=(0.,(-.02,.01))
+    assert interrupted_horizontal_force(True,True,reverse_estimate)==(0.,0.)
+    assert interrupted_horizontal_force(True,False,reverse_estimate)==pytest.approx((1.6,-.8))
+    assert interrupted_horizontal_force(True,True,None)==(0.,0.)
 
 
 def test_geometry_does_not_shortcut_and_revokes_if_downstream_edge_is_lost():

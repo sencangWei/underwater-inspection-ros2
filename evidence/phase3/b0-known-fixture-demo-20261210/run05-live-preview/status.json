@@ -1,0 +1,109 @@
+{
+  "scope": "read-only status; no truth topic or actuation subscription",
+  "clock": {
+    "state": "receiving",
+    "source_ns": 19862796262219000,
+    "receipt_age_ms": 15.18,
+    "sim_s_per_wall_s": 0.602
+  },
+  "streams": {
+    "left_camera": {
+      "topic": "/bluerov2/stereo/left/camera_info",
+      "state": "receiving",
+      "source_ns": 19862796182219000,
+      "source_age_ms": 80,
+      "receipt_age_ms": 120.43,
+      "unique_receipt_hz": 6.05,
+      "values": {
+        "width": 1280,
+        "height": 720,
+        "rate_scope": "CameraInfo metadata, not decoded RGB"
+      }
+    },
+    "right_camera": {
+      "topic": "/bluerov2/stereo/right/camera_info",
+      "state": "receiving",
+      "source_ns": 19862796182219000,
+      "source_age_ms": 80,
+      "receipt_age_ms": 118.69,
+      "unique_receipt_hz": 6.05,
+      "values": {
+        "width": 1280,
+        "height": 720,
+        "rate_scope": "CameraInfo metadata, not decoded RGB"
+      }
+    },
+    "imu": {
+      "topic": "/bluerov2/imu",
+      "state": "receiving",
+      "source_ns": 19862796242219000,
+      "source_age_ms": 20,
+      "receipt_age_ms": 31.27,
+      "unique_receipt_hz": 29.11,
+      "values": {
+        "gyro_rad_s": [
+          0.0043920916709048055,
+          -0.004621824372735605,
+          -0.004672923748146783
+        ],
+        "acceleration_m_s2": [
+          0.11006518158881676,
+          -0.0038537527846375166,
+          -9.79839804324982
+        ],
+        "orientation_xyzw": [
+          -0.0014272213255004935,
+          0.00523723195316358,
+          0.10165928180768272,
+          0.9948044656429236
+        ],
+        "orientation_rpy_deg": [
+          -0.10169362305581431,
+          0.6136623686959146,
+          11.669082565646264
+        ]
+      }
+    },
+    "ping360": {
+      "topic": "/bluerov2/msis/last_beam",
+      "state": "receiving",
+      "source_ns": 19862796222218996,
+      "source_age_ms": 40,
+      "receipt_age_ms": 58.46,
+      "unique_receipt_hz": 12.11,
+      "values": {
+        "angle_rad": 0.14137166738510132,
+        "bin_count": 500,
+        "max_range_m": 20,
+        "scope": "single beam, not full sweep"
+      }
+    },
+    "octomap": {
+      "topic": "/stage3/map/octomap_full",
+      "state": "receiving",
+      "source_ns": 19862795782219000,
+      "source_age_ms": 480,
+      "receipt_age_ms": 542.46,
+      "unique_receipt_hz": 1.25,
+      "values": {
+        "frame_id": "stage3_map",
+        "resolution_m": 0.10000000149011612,
+        "bytes": 158664,
+        "binary": false
+      }
+    },
+    "nav2_path": {
+      "topic": "/plan",
+      "state": "stale",
+      "source_ns": 19862771952219000,
+      "source_age_ms": 24310,
+      "receipt_age_ms": 40516.72,
+      "unique_receipt_hz": null,
+      "values": {
+        "poses": 17,
+        "observation": "path_published",
+        "execution": "not_verified"
+      }
+    }
+  }
+}

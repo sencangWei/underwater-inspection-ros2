@@ -30,4 +30,12 @@
 
 原包在本机 `.local/b0-known-fixture-report-20261210/B0_svin2_flat_known_fixture_04_failed`；云端 `/dev/shm/rov-b0-known04.jCmlMh/` 同名目录（临时存放）。SQLite SHA-256 为 `b6a8413ec1190ad8fb34b96e1712800b14f09b9fbe6dbfaa6a44d6fe9368b180`。
 
+## #05 改善局部绕行，发现终段反推方向错误
+
+同一场实跑原生 720p、实时 245 次原生地图更新、实际从侧面绕过立柱。没有碰立柱，最近经过距任务点 0.107 m，但未停住，最后撞到通行区北界以外的纹理背景，触发接触中止。以碰撞时刻计算终点偏差为 0.467 m，不能算锁点完成。有 4 条控制记录未找到合规独立建议与位姿组合，不使用这趟为整场验收。
+
+源时间对齐后，导航交接后 113.35 s 最终停推转换时，艇体向前速度实际为 +0.019 m/s，估计为 −0.015 m/s。此后反速度制动沿艇艏下发正推力，而独立评测显示艇仍向前加速。120.35 s 时前向约 +0.049 m/s、估计为 −0.056 m/s、命令前向约 +4.46 N。该轮实际 Bar30 深度在锁定深度的 0.053 m 以内，规划报告的深度偏离是 SVIn2 相对于启动估计平面的偏离，不能解释前向推力符号。 [独立评分](run05/audit.json) · [估计与实测航迹](run05/track.png) · [反推变成前推](run05/stop-direction.png) · [终段源时间对照](run05/terminal-depth-and-motion.json)
+
+原包在本机 `.local/b0-known-fixture-report-20261210/B0_svin2_flat_known_fixture_05_failed`；云端 `/dev/shm/rov-b0-known05.rr1ZPf/` 同名目录（临时存放）。SQLite SHA-256 为 `e24e57a84cf4499a26939821b98016487b99ce549b3fd9def82c240b47cb83d7`。
+
 [试验参数与变更记录](changes.md)

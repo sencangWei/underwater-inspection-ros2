@@ -1,0 +1,18 @@
+{
+  "scope": "offline source-time audit only; truth is not part of any runtime control",
+  "stop_force_boundary_exclusion_ms": 40.0,
+  "stopped_xy_wrench_samples": 1087,
+  "nonzero_xy_wrench_samples_while_stopped": 1079,
+  "maximum_xy_wrench_n_while_stopped": 7.000000000000001,
+  "stopped_wrench_samples_by_reason": {
+    "known_nav2_advice_unavailable": 1051,
+    "pose_unavailable": 8,
+    "known_local_sweep_unknown_new": 28
+  },
+  "minimum_true_horizontal_goal_error_m": 0.10701012147569494,
+  "closest_pass_after_handoff_s": 115.69,
+  "nearest_true_goal_ne_m": [
+    2.3958815995683316,
+    0.20432544655417492
+  ]
+}

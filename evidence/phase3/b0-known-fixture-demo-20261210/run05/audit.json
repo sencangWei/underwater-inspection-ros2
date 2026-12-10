@@ -1,0 +1,221 @@
+{
+  "passed": false,
+  "checks": {
+    "same_run_720p_camera_and_live_native_maps": true,
+    "native_nav2_plan_on_known_grid": true,
+    "exact_svin2_control_leases": false,
+    "actual_drove_around_post": true,
+    "actual_track_centers_inside_declared_basin": true,
+    "no_recorded_contact": false,
+    "controller_terminal_hold_ge_10s": false,
+    "offline_complete_terminal_truth_window": false,
+    "offline_truth_stayed_within_0p10_m_of_hold_start": false,
+    "offline_truth_stayed_at_declared_goal": false,
+    "runner_success": false
+  },
+  "run": "B0_svin2_flat_known_fixture_05_failed",
+  "scope": "known simulated fixture integration only; live OctoMap is not the planning grid",
+  "map_provenance": "declared_sim_fixture",
+  "feedback_source": "svin2",
+  "truth_feedback_subscribers_from_graph": [
+    "rosbag2_recorder"
+  ],
+  "feedback_status_sources": {
+    "svin2": 11591
+  },
+  "camera_info": {
+    "/stage3/stereo/left/camera_info": {
+      "dimensions": {
+        "1280x720": 1242
+      },
+      "unique_720p_source_stamps": 1242
+    },
+    "/stage3/stereo/right/camera_info": {
+      "dimensions": {
+        "1280x720": 1242
+      },
+      "unique_720p_source_stamps": 1242
+    }
+  },
+  "same_stamp_720p_stereo_camera_info_pairs": 1242,
+  "raw_stereo_image_topics": [],
+  "light_recording": true,
+  "native_coloroctree_update_stamps": 245,
+  "native_coloroctree_stamps_with_same_stamp_720p_pair": 245,
+  "declared_known_grid_stamps": 5,
+  "nav2_candidate_paths": 4,
+  "exact_stamped_known_grid_and_native_map_plan_links": 4,
+  "exact_svin2_leases": 4421,
+  "total_leases": 4421,
+  "rejected_lease_evidence": {},
+  "motion_sources": {
+    "known_nav2_route_advice": 4421
+  },
+  "tracking_samples": 534,
+  "tracking_sample_association": "exact current admitted SVIn2 state and native map with eligible independent Nav2 advice",
+  "tracking_samples_without_required_evidence": 4,
+  "planner_results": {
+    "no_matching_costmap": 1,
+    "candidate": 4
+  },
+  "contacts": {
+    "/inspection/contact/flat_demo_backdrop": 11,
+    "/inspection/contact/flat_demo_post": 0,
+    "/inspection/contact/inspection_panel": 0,
+    "/inspection/contact/panel_frame": 0,
+    "/inspection/contact/pillar_main": 0,
+    "/inspection/contact/pillar_side": 0,
+    "/inspection/contact/seafloor": 0,
+    "/inspection/contact/storage_crate": 0
+  },
+  "missing_contact_topics": [],
+  "terminal_event": {
+    "event": "run_failed",
+    "source_ns": 19862844052219000,
+    "feedback_source": "svin2",
+    "reason": "scene_contact",
+    "contact": "collision_flat_demo_backdrop"
+  },
+  "physical_truth": {
+    "world_truth_use": "offline scoring only",
+    "samples": 12426,
+    "first_relative_ned_m": [
+      -0.0012131614455714868,
+      -0.0009617704973652976,
+      -0.012477858386926943
+    ],
+    "last_relative_ned_m": [
+      2.765284668626818,
+      -0.05000665325342497,
+      -0.04967690725843088
+    ],
+    "max_north_m": 2.765284668626818,
+    "maximum_abs_east_m": 0.8087794932243787,
+    "horizontal_travel_m": 3.46201780799313,
+    "closest_center_to_post_axis_m": 0.804058592692139,
+    "closest_vehicle_center_to_post_surface_m": 0.6140585926921389,
+    "planned_straight_spawn_goal_hits_post": true,
+    "forward_post_axis_crossings": [
+      {
+        "source_s": 67.8588207265837,
+        "east_m": 0.8050141894375351
+      }
+    ],
+    "finished_beyond_post_surface": true,
+    "physically_side_routed": true,
+    "every_truth_center_inside_declared_basin": true,
+    "first_truth_basin_exit_after_handoff_s": null,
+    "max_truth_gap_source_s": 0.010000002,
+    "terminal_sample_age_s": 0.0,
+    "final_horizontal_goal_error_m": 0.46730611475989603,
+    "terminal_hold": {
+      "controller_logged": false,
+      "offline_complete_10s": false
+    }
+  },
+  "estimate_vs_truth_at_startup_alignment": {
+    "scope": "offline only, fixed startup anchor alignment then exact/interpolated world truth",
+    "compared_source_samples": 1240,
+    "peak_horizontal_position_difference_m": 1.2258134347774414,
+    "peak_error_after_handoff_s": 124.18,
+    "final_estimated_relative_ne_m": [
+      1.7741008542176921,
+      0.6811053210353749
+    ],
+    "final_world_truth_relative_ne_m": [
+      2.760430800264893,
+      -0.046748932515014566
+    ],
+    "final_estimate_minus_truth_ne_m": [
+      -0.9863299460472008,
+      0.7278542535503895
+    ],
+    "final_aligned_actual_age_s": 0.07
+  },
+  "controller_stop_intervals": {
+    "reason_entries": {
+      "known_nav2_advice_unavailable": 63,
+      "pose_unavailable": 2,
+      "known_local_sweep_unknown_new": 1
+    },
+    "source_duration_s": {
+      "known_nav2_advice_unavailable": 13.78,
+      "pose_unavailable": 0.189999998,
+      "known_local_sweep_unknown_new": 0.41
+    },
+    "total_source_stopped_s": 14.379999998
+  },
+  "actuation_audit": {
+    "run": "B0_svin2_flat_known_fixture_05_failed",
+    "scope": "paced simulation; proximity by source stamp is not a causality or timing calibration",
+    "light_recording": true,
+    "raw_stereo_recorded": [],
+    "handoff_task_s": 1.210000001,
+    "post_survey_s": 124.25,
+    "terminal_event": {
+      "event": "run_failed",
+      "source_ns": 19862844052219000,
+      "feedback_source": "svin2",
+      "reason": "scene_contact",
+      "contact": "collision_flat_demo_backdrop"
+    },
+    "route_goal_observed": false,
+    "runner_completed": false,
+    "stops": {
+      "known_nav2_advice_unavailable": 63,
+      "pose_unavailable": 2,
+      "known_local_sweep_unknown_new": 1
+    },
+    "guidance_messages": 4421,
+    "tracking_started": 63,
+    "tracking_samples": 534,
+    "tracking_sample_map_pose_pairs_with_no_lease": 12,
+    "post_handoff_wrenches": 10318,
+    "nonzero_horizontal_wrenches": 10301,
+    "nonzero_horizontal_wrenches_with_eligible_source_time_lease": 9241,
+    "post_handoff_measured_thrust_samples": 12425,
+    "measurable_force_with_recent_nonzero_wrench_direction_matches": 12235,
+    "measurable_force_with_recent_nonzero_wrench_samples": 12405,
+    "peak_commanded_xy_n": 7.000000000000001,
+    "peak_measured_xy_n": 6.029363590806725,
+    "independent_bar30_depth": {
+      "samples": 1241,
+      "first_m": 2.4851529361682405,
+      "final_m": 2.4516602385985973,
+      "min_m": 2.436096018519196,
+      "max_m": 2.4851529361682405,
+      "latched_m": 2.488381812333323,
+      "max_abs_from_latch_m": 0.05228579381412679
+    },
+    "estimated_pose": {
+      "first_ned_m": [
+        -0.015926572894793763,
+        0.018521256770919578,
+        2.4805286179917787
+      ],
+      "last_ned_m": [
+        1.7700755474753609,
+        0.6860430363020528,
+        2.230051567083141
+      ],
+      "displacement_m": 1.9230516511906246,
+      "displacement_xy_m": 1.9066695833612857,
+      "samples": 1240
+    },
+    "truth_only_for_offline_comparison": {
+      "first_ned_m": [
+        -5.151213161445572,
+        -0.0009617704973652976,
+        2.487522141613073
+      ],
+      "last_ned_m": [
+        -2.384715331373182,
+        -0.05000665325342497,
+        2.450323092741569
+      ],
+      "displacement_m": 2.767182576838171,
+      "displacement_xy_m": 2.766932533387794,
+      "samples": 12426
+    }
+  }
+}

@@ -115,6 +115,17 @@ def known_route_advice(lease, now, pose, native, tf_digest, max_map_age):
     return path,tuple(goal)
 
 
+def interrupted_horizontal_force(swept, known_fixture, braking):
+    # In the isolated B0 known-scene run the velocity used for damping can
+    # have the wrong sign while still carrying a fresh status. A revoked
+    # route must not amplify the resulting motion. Keep only depth actuation.
+    if known_fixture or not swept or braking is None:
+        return (0.,0.)
+    from rolling_motion import velocity_wrench
+
+    return velocity_wrench(braking[0],braking[1],(0.,0.),brake=True)
+
+
 def attach_controller(pilot, max_map_age, timeout_s=30., *, fixed_depth=False, swept=False,
                       known_fixture=False):
     """Reuse the survey node as the sole simulated wrench writer after survey."""
@@ -184,7 +195,7 @@ def attach_controller(pilot, max_map_age, timeout_s=30., *, fixed_depth=False, s
             stop_depth=flat_depth if fixed_depth else depth[1]
         # A STOP never follows a path depth target. Holding the measured depth
         # at handoff (or at interruption) prevents uncommanded buoyant ascent.
-        xy = velocity_wrench(braking[0],braking[1],(0.,0.),brake=True) if swept and braking else (0.,0.)
+        xy = interrupted_horizontal_force(swept,known_fixture,braking)
         pilot.send(*xy,depth_wrench(stop_depth,depth),0.)
         if reason!=last_reason:
             pilot.report('live_bay_tracking_stop',reason=reason,depth_hold_m=stop_depth)
