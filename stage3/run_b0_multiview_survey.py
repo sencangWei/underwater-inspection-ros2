@@ -87,7 +87,7 @@ def bay_live_query_jobs(result, *, actual_start_max_age_ms=None, observe_demo_ta
     return jobs
 
 
-def flat_nav2_jobs(result, snapshot, task_seconds, *, rolling=False):
+def flat_nav2_jobs(result, snapshot, task_seconds, *, rolling=False, known_fixture=False):
     from flat_nav2 import planner_jobs
 
     return {
@@ -99,6 +99,7 @@ def flat_nav2_jobs(result, snapshot, task_seconds, *, rolling=False):
                                '--live-map-max-age-ms',str(FLAT_MAP_MAX_AGE_MS),
                                '--tracking-guidance','--flat-nav2',
                                *(['--flat-swept-clearance'] if rolling else []),
+                               *(['--flat-known-fixture'] if known_fixture else []),
                                '--ros-args','-p','use_sim_time:=true'],
     }
 
@@ -160,6 +161,10 @@ def main():
                       help='fixed-depth B0 live map, SmacPlanner2D and estimated side detour')
     ap.add_argument('--flat-swept-clearance',action='store_true',
                     help='map during navigation after startup; validate only the next swept segment')
+    ap.add_argument('--flat-known-fixture',action='store_true',
+                    help='separate known-map B0 integration proof; live mapping remains display-only')
+    ap.add_argument('--flat-known-textured-backdrop',action='store_true',
+                    help='add a textured physical backdrop outside the known test basin')
     ap.add_argument('--flat-rolling-seconds',type=int,default=FLAT_ROLLING_SECONDS,
                     help='swept test tracking budget in source seconds (8 to 135)')
     pipe_route = ap.add_mutually_exclusive_group()
@@ -231,6 +236,10 @@ def main():
         ap.error('--flat-avoidance requires the isolated paced native 720p profile')
     if args.flat_swept_clearance and not args.flat_avoidance:
         ap.error('--flat-swept-clearance requires --flat-avoidance')
+    if args.flat_known_fixture and not args.flat_swept_clearance:
+        ap.error('--flat-known-fixture requires --flat-swept-clearance')
+    if args.flat_known_textured_backdrop and not args.flat_known_fixture:
+        ap.error('textured backdrop requires the known test basin')
     if (not 8<=args.flat_rolling_seconds<=135 or
             args.flat_rolling_seconds!=FLAT_ROLLING_SECONDS and not args.flat_swept_clearance):
         ap.error('rolling tracking budget is only valid in swept mode, from 8 to 135 seconds')
@@ -279,7 +288,8 @@ def main():
     if (args.pipe_display_hz is not None or args.pipe_stereo_readback is not None) and not args.pipe_timing:
         ap.error('pipe graphics settings are limited to the short timing diagnostic')
     build = json.loads(args.pipe_full_qr_build.read_text()) if args.pipe_full_qr_build else None
-    stem = ('flat_rolling' if args.flat_swept_clearance else 'flat_avoidance' if args.flat_avoidance else
+    stem = ('flat_known_fixture' if args.flat_known_fixture else 'flat_rolling' if args.flat_swept_clearance
+            else 'flat_avoidance' if args.flat_avoidance else
             'cross_pipe_survey' if args.cross_pipe else
             'side_pillar_survey' if args.side_pillars else 'multiview_survey')
     evidence_root = args.evidence_root.resolve()
@@ -338,6 +348,10 @@ def main():
         if args.flat_swept_clearance:
             task_s,flat_tracking_s=ROLLING_START_SETTLE_S,args.flat_rolling_seconds
             route='fixed-depth B0: stationary startup only, native live mapping while checking bounded swept steps'
+        if args.flat_known_fixture:
+            route='fixed-depth B0 known fixture: live RTAB-Map display, Nav2 on separate declared geometry, SVIn2 only'
+            if args.flat_known_textured_backdrop:
+                route+=', physical optical texture outside the known region'
         timeout_s=(task_s+flat_tracking_s)/DEMO_PACE+60.
     graphics_env = {}
     if args.pipe_timing:
@@ -430,7 +444,8 @@ def main():
                                            tracking=args.pipe_bay_track,
                                            replan_on_native_map=args.pipe_bay_replan_on_native_map))
         if args.flat_avoidance:
-            jobs.update(flat_nav2_jobs(result,conf,task_s,rolling=args.flat_swept_clearance))
+            jobs.update(flat_nav2_jobs(result,conf,task_s,rolling=args.flat_swept_clearance,
+                                       known_fixture=args.flat_known_fixture))
         return {label: placed_command(label, argv) for label, argv in jobs.items()}
 
     def config_snapshot(result, options):
@@ -443,16 +458,26 @@ def main():
             install_floor_look_rig(conf/'robot.scn',conf/'svin2-application.yaml')
         if args.pipe_functional_bay:
             install_bay(scene)
+        if args.flat_known_fixture:
+            from flat_known_fixture import install_known_fixture
+            install_known_fixture(scene,textured_backdrop=args.flat_known_textured_backdrop)
         if live_map:
-            (conf/'rtabmap.yaml').write_text(yaml.safe_dump(bay_map_config(
+            mapping_config=bay_map_config(
                 args.pipe_bay_refresh_stationary_map,
-                latest_observation=args.pipe_bay_latest_observation or args.flat_avoidance)))
+                latest_observation=args.pipe_bay_latest_observation or args.flat_avoidance)
+            if args.flat_known_fixture and args.pipe_track_light_recording:
+                # Preserve the actual map messages and calibration in the
+                # bag. Only omit stored camera binary blobs from this demo DB.
+                mapping_config['/**']['ros__parameters']['Mem/BinDataKept']='false'
+            (conf/'rtabmap.yaml').write_text(yaml.safe_dump(mapping_config))
             if args.flat_avoidance:
                 from flat_nav2 import planner_config
-                (conf/'flat_nav2.yaml').write_text(yaml.safe_dump(planner_config()))
+                (conf/'flat_nav2.yaml').write_text(yaml.safe_dump(planner_config(known_fixture=args.flat_known_fixture)))
             (result/'stage3_observer').mkdir()
             (conf/'rtabmap_commands.json').write_text(json.dumps(live_jobs(result,conf),indent=2)+'\n')
-            (conf/'map_source.txt').write_text('Stonefish live stereo and SVIn2 only; no replay or known-map feed\n')
+            text = ('RTAB output: live stereo; Nav2 only: separate declared fixture geometry; SVIn2 feedback\n'
+                    if args.flat_known_fixture else 'Stonefish live stereo and SVIn2 only; no replay or known-map feed\n')
+            (conf/'map_source.txt').write_text(text)
             if (RUNTIME.parent/'versions.tsv').is_file():
                 shutil.copy2(RUNTIME.parent/'versions.tsv',conf/'rtabmap_versions.tsv')
         if build:
@@ -479,6 +504,8 @@ def main():
             filenames.add('flat_nav2.py')
         if args.flat_swept_clearance:
             filenames.add('rolling_flat.py')
+        if args.flat_known_fixture:
+            filenames.add('flat_known_fixture.py')
         if args.pipe_bay_approach_brake:
             filenames.add('bay_approach_brake.py')
         for filename in sorted(filenames):
@@ -542,17 +569,26 @@ def main():
     contacts = CONTACTS + ('pipeline',) if args.cross_pipe else CONTACTS
     if args.pipe_functional_bay:
         contacts += (BAY_CONTACT,)
+    if args.flat_known_fixture:
+        from flat_known_fixture import KNOWN_CONTACT
+        contacts += (KNOWN_CONTACT,)
+    if args.flat_known_textured_backdrop:
+        from flat_known_fixture import KNOWN_BACKDROP_CONTACT
+        contacts += (KNOWN_BACKDROP_CONTACT,)
     runner.TOPICS += ['/inspection/contact/'+x for x in contacts]
     if live_map:
         runner.TOPICS.extend((*DERIVED,OCTOMAP_3D_TOPIC))
     if tracking:
         runner.TOPICS.append('/stage4/live_bay/guidance')
     if args.flat_avoidance:
-        from flat_nav2 import GRID_TOPIC, PLAN_TOPIC
-        runner.TOPICS.extend((GRID_TOPIC,PLAN_TOPIC,'/global_costmap/costmap_raw'))
+        from flat_nav2 import GRID_TOPIC, KNOWN_GRID_TOPIC, PLAN_TOPIC
+        runner.TOPICS.extend((KNOWN_GRID_TOPIC if args.flat_known_fixture else GRID_TOPIC,
+                              PLAN_TOPIC,'/global_costmap/costmap_raw'))
         os.environ.update(STAGE3_FLAT_SURVEY='1',STAGE3_FLAT_MAP_MAX_AGE_MS=str(FLAT_MAP_MAX_AGE_MS),
                           STAGE3_FLAT_TRACK_SECS=str(flat_tracking_s),
-                          STAGE3_FLAT_SWEPT='1' if args.flat_swept_clearance else '0')
+                          STAGE3_FLAT_SWEPT='1' if args.flat_swept_clearance else '0',
+                          STAGE3_FLAT_KNOWN_FIXTURE='1' if args.flat_known_fixture else '0',
+                          STAGE3_FLAT_KNOWN_BACKDROP='1' if args.flat_known_textured_backdrop else '0')
     runner.TOPICS=tracking_record_topics(runner.TOPICS,args.pipe_track_light_recording)
     os.environ.update(STAGE3_CONTOUR_SURVEY='1', STAGE3_MULTIVIEW_SURVEY='1')
     if args.side_pillars:

@@ -55,6 +55,15 @@ def main():
     except ValueError:
         raise SystemExit('flat map age and tracking window must be integers') from None
     rolling=os.environ.get('STAGE3_FLAT_SWEPT')=='1'
+    known=os.environ.get('STAGE3_FLAT_KNOWN_FIXTURE')=='1'
+    if known:
+        if not rolling:
+            raise SystemExit('known fixture requires the isolated swept pilot')
+        from flat_known_fixture import KNOWN_CONTACT
+        pilot.qualified_pilot.CONTACTS=(*pilot.qualified_pilot.CONTACTS,KNOWN_CONTACT)
+        if os.environ.get('STAGE3_FLAT_KNOWN_BACKDROP')=='1':
+            from flat_known_fixture import KNOWN_BACKDROP_CONTACT
+            pilot.qualified_pilot.CONTACTS=(*pilot.qualified_pilot.CONTACTS,KNOWN_BACKDROP_CONTACT)
     if not (1 <= map_age_ms <= 1500 and 5 <= tracking_s <= (135 if rolling else 90)):
         raise SystemExit('invalid isolated B0 map-age or tracking window')
 
@@ -62,7 +71,10 @@ def main():
         sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'stage4'))
         from online_bay_tracking import attach_controller
 
-        if rolling:
+        if known:
+            attach_controller(node,map_age_ms*1_000_000,timeout_s=tracking_s,
+                              fixed_depth=True,swept=True,known_fixture=True)
+        elif rolling:
             attach_controller(node,map_age_ms*1_000_000,timeout_s=tracking_s,fixed_depth=True,swept=True)
         else:
             attach_controller(node,map_age_ms*1_000_000,timeout_s=tracking_s,fixed_depth=True)

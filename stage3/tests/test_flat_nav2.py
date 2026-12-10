@@ -56,6 +56,22 @@ def test_smac_config_preserves_unknown_gate_and_launches_planner_only(tmp_path):
     assert 'node_names:=[planner_server]' in commands['flat_nav2_lifecycle']
 
 
+def test_known_fixture_uses_body_width_and_bounded_soft_cost_without_altering_sensed_map():
+    from flat_nav2 import KNOWN_GRID_TOPIC
+    from swept_clearance import B0_HALF_AXES_M
+
+    def grid(known):
+        return planner_config(known_fixture=known)['global_costmap']['global_costmap']['ros__parameters']
+
+    assert grid(True)['octomap_projection']['map_topic']==KNOWN_GRID_TOPIC
+    assert grid(True)['robot_radius']==pytest.approx(max(B0_HALF_AXES_M))
+    assert grid(True)['inflation']['inflation_radius']==.85
+    assert grid(True)['inflation']['cost_scaling_factor']==8.
+    assert grid(True)['track_unknown_space'] is True
+    assert grid(False)['robot_radius']==.4
+    assert grid(False)['inflation']['cost_scaling_factor']==3.
+
+
 def test_costmap_gate_rejects_incompatible_timestamps_geometry_and_content():
     pytest.importorskip('nav2_msgs.msg')
     from nav2_msgs.msg import Costmap

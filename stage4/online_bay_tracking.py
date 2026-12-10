@@ -17,6 +17,7 @@ LEASE_AGE_NS = 120_000_000
 LOOK_AHEAD_M = .16
 GOAL_TOLERANCE_M = .10
 SETTLED_SPEED_MPS = .05
+KNOWN_ADVICE_AGE_NS = 500_000_000
 
 
 def native_identity(msg):
@@ -85,23 +86,58 @@ def permitted_target(lease, now, pose, native, tf_digest, max_map_age):
     return tuple(values)
 
 
-def attach_controller(pilot, max_map_age, timeout_s=30., *, fixed_depth=False, swept=False):
+def known_route_advice(lease, now, pose, native, tf_digest, max_map_age):
+    """Validate non-commanding Nav2 advice before locally recomputing motion."""
+    if not isinstance(lease,dict) or not native or not tf_digest:
+        return None
+    if (lease.get('map_provenance')!='declared_sim_fixture'
+            or lease.get('motion_source')!='known_nav2_route_advice'
+            or lease.get('tf_sha256')!=tf_digest
+            or type(lease.get('issued_ns')) is not int
+            or not 0<=now-lease['issued_ns']<=KNOWN_ADVICE_AGE_NS
+            or type(lease.get('map_source_ns')) is not int
+            or not 0<=now-lease['map_source_ns']<=max_map_age
+            or lease['map_source_ns']>native[0]
+            or (lease['map_source_ns']==native[0]
+                and lease.get('native_payload_sha256')!=native[1])):
+        return None
+    key=MapKey(native[0],'stage3_map',lease.get('clock_map_id'),native[1]+':'+tf_digest)
+    if live_input_rejection(now,key,pose,max_map_age) is not None:
+        return None
+    path=lease.get('known_nav2_route_ned_m')
+    goal=lease.get('goal_ned_m')
+    if (not isinstance(path,list) or not 2<=len(path)<=400
+            or any(not isinstance(p,list) or len(p)!=3
+                   or any(type(x) not in (float,int) or not math.isfinite(x) for x in p)
+                   for p in [*path,goal])
+            or math.dist(path[-1][:2],goal[:2])>.11):
+        return None
+    return path,tuple(goal)
+
+
+def attach_controller(pilot, max_map_age, timeout_s=30., *, fixed_depth=False, swept=False,
+                      known_fixture=False):
     """Reuse the survey node as the sole simulated wrench writer after survey."""
     from octomap_msgs.msg import Octomap
     from rclpy.qos import qos_profile_sensor_data
     from scipy.spatial.transform import Rotation
     from std_msgs.msg import String
     from tf2_msgs.msg import TFMessage
-    from rolling_motion import MODE, admissible_motion, velocity_wrench
+    from rolling_motion import MODE, admissible_motion, velocity_wrench, world_xy
 
     if swept and not fixed_depth:
         raise ValueError('swept guidance is restricted to the fixed-depth B0 lane')
+    if known_fixture and not swept:
+        raise ValueError('known-map handoff requires its isolated swept pilot')
+    expected_map_provenance='declared_sim_fixture' if known_fixture else 'native_observation'
+    goal_hold_ns=10_000_000_000 if known_fixture else 1_000_000_000
 
     lease,native,latest_map_ns,tf_digest,latest_tf_ns = None,None,0,None,0
     prior_tick,last_log,settled_since = 0,0,None
     last_reason = None
     stop_depth = None
     flat_depth = None
+    fixture_check = checked_route = checked_pose = last_motion = None
 
     def read_lease(message):
         nonlocal lease
@@ -159,6 +195,7 @@ def attach_controller(pilot, max_map_age, timeout_s=30., *, fixed_depth=False, s
 
     def step():
         nonlocal prior_tick,last_log,settled_since,last_reason,stop_depth,flat_depth
+        nonlocal fixture_check,checked_route,checked_pose,last_motion
         now=pilot.tick
         if pilot.bad_clock or time.monotonic()-pilot.wall_tick>.5:
             return pilot.abort('live_bay_clock_stale_or_regressed')
@@ -182,10 +219,41 @@ def attach_controller(pilot, max_map_age, timeout_s=30., *, fixed_depth=False, s
         pose,velocity,stamp=sample
         newest=pilot.health[next(reversed(pilot.health))]
         state=LivePose(stamp,('local_ned','bluerov2/base_link'),tuple(pose[:3]),newest)
-        allowed=permitted_target(lease,now,state,native,tf_digest,max_map_age)
         braking=(pose[5],velocity[:2])
-        if swept and (not admissible_motion(pose[3:6],velocity) or allowed is None
+        if known_fixture:
+            advice=known_route_advice(lease,now,state,native,tf_digest,max_map_age)
+            if advice is None:
+                return stop('known_nav2_advice_unavailable',depth,braking)
+            from flat_known_fixture import KNOWN_GOAL_NE, known_volume
+            from flat_nav2 import slab_cells
+            from rolling_flat import RollingFlat
+
+            route,goal=advice
+            anchor=pilot.anchor
+            expected=anchor[:2]+world_xy(anchor[3],KNOWN_GOAL_NE)
+            if math.dist(goal[:2],expected)>1e-8:
+                return stop('known_nav2_wrong_goal',depth,braking)
+            if fixture_check is None:
+                base=known_volume(.10,anchor[:2],anchor[3],anchor[2])
+                slab=slab_cells(base,goal[2],.43)
+                identity=lambda p:p
+                fixture_check=RollingFlat(base,slab,identity,identity,goal[2])
+            if checked_route!=route:
+                checked_route=route
+                fixture_check.route=tuple(np.asarray(p) for p in route)
+                checked_pose=None
+            if checked_pose!=stamp:
+                last_motion=fixture_check.step(pose[:3],pose[3:6],velocity,goal,path_only=True)
+                checked_pose=stamp
+            target,motion_source,_=last_motion
+            if target is None:
+                return stop('known_local_sweep_'+motion_source,depth,braking)
+            allowed=target,goal
+        else:
+            allowed=permitted_target(lease,now,state,native,tf_digest,max_map_age)
+        if swept and not known_fixture and (not admissible_motion(pose[3:6],velocity) or allowed is None
                       or lease.get('motion_model')!=MODE
+                      or lease.get('map_provenance')!=expected_map_provenance
                       or lease.get('pose_attitude_rpy')!=list(pose[3:6])
                       or lease.get('pose_twist_frd')!=list(velocity)):
             return stop('swept_lease_missing_or_motion_outside_envelope',depth,braking)
@@ -200,9 +268,11 @@ def attach_controller(pilot, max_map_age, timeout_s=30., *, fixed_depth=False, s
             settled_since=settled_since or now
         else:
             settled_since=None
-        if settled_since is not None and now-settled_since>=1_000_000_000:
+        if settled_since is not None and now-settled_since>=goal_hold_ns:
             pilot.send()
-            pilot.report('live_bay_goal_reached',goal_error_m=goal_error,fixed_depth_m=flat_depth)
+            pilot.report('live_bay_goal_reached',goal_error_m=goal_error,fixed_depth_m=flat_depth,
+                         goal_hold_ns=now-settled_since,
+                         map_provenance=expected_map_provenance)
             pilot.report('run_finished',live_bay_tracking_completed=True,task_reference_completed=not pilot.loss,
                          loss_count=pilot.loss_count,recovery_count=pilot.recovery_count,paused_ns=pilot.paused_ns)
             pilot.exit_code=0
@@ -225,7 +295,9 @@ def attach_controller(pilot, max_map_age, timeout_s=30., *, fixed_depth=False, s
         pilot.send(*xy,depth_wrench(flat_depth if fixed_depth else target[2],depth),0.)
         if now-last_log>=200_000_000:
             pilot.report('live_bay_tracking_sample',target_ned_m=target,goal_ned_m=goal,
-                         actual_ned_m=tuple(pose[:3]),source_pose_ns=stamp,map_source_ns=lease['map_source_ns'])
+                         actual_ned_m=tuple(pose[:3]),source_pose_ns=stamp,
+                         map_source_ns=native[0] if known_fixture else lease['map_source_ns'],
+                         map_provenance=expected_map_provenance)
             last_log=now
 
     pilot.after_survey=step

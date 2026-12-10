@@ -6,7 +6,7 @@ import pytest
 
 ROOT=Path(__file__).resolve().parents[2]
 sys.path[:0]=[str(ROOT/'stage3'),str(ROOT/'stage4')]
-from rolling_flat import RollingFlat
+from rolling_flat import RollingFlat, forward_route_direction
 from rolling_motion import DRIVE_LIMIT_N, stopping_m, velocity_wrench
 from volume_planner import FREE, OCCUPIED, UNKNOWN, Volume
 
@@ -42,3 +42,28 @@ def test_drive_cap_and_active_braking_are_distinct():
     assert np.linalg.norm(velocity_wrench(0.,(0.,0.),(.10,.10)))<=DRIVE_LIMIT_N+1e-9
     assert np.dot(velocity_wrench(0.,(.06,.02),(0.,0.),brake=True),(.06,.02))<0.
     assert stopping_m(.06)>.108
+
+
+def test_sparse_nav2_route_does_not_chase_a_point_behind_its_projection():
+    route=((0.,0.,2.5),(1.,0.,2.5),(2.,.2,2.5))
+    assert forward_route_direction(np.array([.40,.06]),route)==pytest.approx(
+        np.arctan2(-.06,.16))
+
+
+def test_known_route_can_nudge_a_heading_but_never_bypass_sweep():
+    volume=lattice()
+    slab=volume.voxels[:,:,0].copy()
+    goal=(.8,0.,2.5)
+    route=((0.,0.,2.5),goal)
+    slab[22,19]=OCCUPIED
+    plan=RollingFlat(volume,slab,lambda p:p,lambda p:p,2.5,route)
+    start=route[0]
+    attitude=(0.,0.,0.)
+    assert not plan.motion_result(start,attitude,np.zeros(6),np.array([1.,0.]),.1).allowed
+    target,kind,check=plan.step(start,attitude,np.zeros(6),goal,path_only=True)
+    assert kind=='nav2_clearance_adjusted_segment' and check.allowed
+    assert target[0]>0.
+    slab[20:,:]=OCCUPIED
+    blocked=RollingFlat(volume,slab,lambda p:p,lambda p:p,2.5,route)
+    target,kind,check=blocked.step(start,attitude,np.zeros(6),goal,path_only=True)
+    assert target is None and kind=='occupied' and not check.allowed

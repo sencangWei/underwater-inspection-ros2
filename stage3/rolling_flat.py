@@ -10,6 +10,35 @@ from swept_clearance import SweptClearance
 from volume_planner import UNKNOWN
 
 
+def forward_route_direction(here, route, lookahead=.16):
+    """Project onto the path, then take a point ahead rather than a waypoint behind."""
+    points=np.asarray(route,dtype=float)[:,:2]
+    if len(points)<2:
+        return None
+    vec=np.diff(points,axis=0)
+    length=np.linalg.norm(vec,axis=1)
+    valid=length>1e-8
+    if not any(valid):
+        return None
+    f=np.zeros(len(length))
+    f[valid]=np.clip(np.sum((here-points[:-1])*vec,axis=1)[valid]/length[valid]**2,0.,1.)
+    projected=points[:-1]+f[:,None]*vec
+    distance=np.linalg.norm(projected-here,axis=1)
+    distance[~valid]=np.inf
+    idx=int(np.argmin(distance))
+    p=projected[idx]
+    for k in range(idx,len(length)):
+        endpoint=points[k+1]
+        leg=np.linalg.norm(endpoint-p)
+        if leg>lookahead:
+            endpoint=p+(endpoint-p)*lookahead/leg
+            break
+        lookahead-=leg
+        p=endpoint
+    offset=endpoint-here
+    return atan2(offset[1],offset[0]) if np.linalg.norm(offset)>1e-8 else None
+
+
 class RollingFlat:
     def __init__(self, volume, cells, world, local, depth, route=()):
         # Explicit UNKNOWN border for the robot's current footprint near the
@@ -42,7 +71,7 @@ class RollingFlat:
         return self.swept.check(map_start,map_yaw,[(*self.map_xy(p),map_yaw) for p in points],
                                 convex_envelope=True)
 
-    def step(self, pos, attitude, velocity, goal):
+    def step(self, pos, attitude, velocity, goal, *, path_only=False):
         if not admissible_motion(attitude,velocity):
             return None,'motion_outside_envelope',None
         here=np.asarray(pos[:2])
@@ -52,15 +81,17 @@ class RollingFlat:
             check=self.motion_result(pos,attitude,velocity,np.zeros(2),0.)
             return ((*here,pos[2]),'goal_stop',check) if check.allowed else (None,check.reason,check)
         directions=[]
-        if self.route:
-            closest=min(range(len(self.route)),key=lambda i: np.linalg.norm(self.route[i][:2]-here))
-            for next_point in self.route[closest:]:
-                offset=next_point[:2]-here
-                if np.linalg.norm(offset)>=.07:
-                    directions.append((atan2(offset[1],offset[0]),'nav2_short_segment'))
-                    break
+        if self.route and (heading:=forward_route_direction(here,self.route)) is not None:
+            directions.append((heading,'nav2_short_segment'))
+            if path_only:
+                # The raster route may hug either side of the corridor. Let an
+                # exact swept check choose a nearby heading that still has a
+                # forward component along the lookahead, never a reverse leg.
+                directions.extend((heading+f*pi/8,'nav2_clearance_adjusted_segment')
+                                  for f in (1,-1,2,-2))
         angle=atan2(delta[1],delta[0])
-        directions.extend((angle+mult*pi/8,'local_observed_step') for mult in (0,1,-1,2,-2,3,-3,4,-4))
+        if not path_only:
+            directions.extend((angle+mult*pi/8,'local_observed_step') for mult in (0,1,-1,2,-2,3,-3,4,-4))
         first_reject=None
         for yaw,source in directions:
             direction=np.array([cos(yaw),sin(yaw)])
@@ -70,4 +101,4 @@ class RollingFlat:
                 return ((*tuple(here+direction*distance),pos[2]),source,check)
             if first_reject is None:
                 first_reject=check
-        return None,first_reject.reason,first_reject
+        return (None,first_reject.reason,first_reject) if first_reject else (None,'route_unavailable',None)

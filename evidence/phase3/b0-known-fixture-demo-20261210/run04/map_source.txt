@@ -1,0 +1,1 @@
+RTAB output: live stereo; Nav2 only: separate declared fixture geometry; SVIn2 feedback

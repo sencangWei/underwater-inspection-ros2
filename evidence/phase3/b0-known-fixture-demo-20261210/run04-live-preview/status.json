@@ -1,0 +1,97 @@
+{
+  "scope": "read-only status; no truth topic or actuation subscription",
+  "clock": {
+    "state": "receiving",
+    "source_ns": 19862551748339999,
+    "receipt_age_ms": 0.03,
+    "sim_s_per_wall_s": 0.598
+  },
+  "streams": {
+    "left_camera": {
+      "state": "receiving",
+      "source_ns": 19862551718340004,
+      "source_age_ms": 30.0,
+      "unique_receipt_hz": 6.03,
+      "values": {
+        "width": 1280,
+        "height": 720,
+        "rate_scope": "CameraInfo metadata, not decoded RGB"
+      }
+    },
+    "right_camera": {
+      "state": "receiving",
+      "source_ns": 19862551718340004,
+      "source_age_ms": 30.0,
+      "unique_receipt_hz": 6.03,
+      "values": {
+        "width": 1280,
+        "height": 720,
+        "rate_scope": "CameraInfo metadata, not decoded RGB"
+      }
+    },
+    "imu": {
+      "state": "receiving",
+      "source_ns": 19862551718340002,
+      "source_age_ms": 30.0,
+      "unique_receipt_hz": 29.36,
+      "values": {
+        "gyro_rad_s": [
+          -0.0054971592299556905,
+          -0.01998889876883484,
+          -0.0016011505061600219
+        ],
+        "acceleration_m_s2": [
+          0.07026931555683123,
+          0.006225115120762489,
+          -9.813171646850918
+        ],
+        "orientation_xyzw": [
+          -0.0014446914262295216,
+          0.0031227683307694996,
+          0.1495357178379353,
+          0.9887503376865814
+        ],
+        "orientation_rpy_deg": [
+          -0.11017924683767769,
+          0.3785755891945365,
+          17.199781976743697
+        ]
+      }
+    },
+    "ping360": {
+      "state": "receiving",
+      "source_ns": 19862551708340000,
+      "source_age_ms": 40.0,
+      "unique_receipt_hz": 11.9,
+      "values": {
+        "angle_rad": 0.3141592741012573,
+        "bin_count": 500,
+        "max_range_m": 20.0,
+        "scope": "single beam, not full sweep"
+      }
+    },
+    "octomap": {
+      "state": "receiving",
+      "source_ns": 19862551418340000,
+      "source_age_ms": 330.0,
+      "unique_receipt_hz": 1.17,
+      "values": {
+        "frame_id": "stage3_map",
+        "resolution_m": 0.10000000149011612,
+        "bytes": 191648,
+        "binary": false
+      }
+    },
+    "nav2_path": {
+      "state": "receiving",
+      "source_ns": 19862551138340000,
+      "source_age_ms": 610.0,
+      "unique_receipt_hz": 1.2,
+      "values": {
+        "poses": 14,
+        "observation": "path_published",
+        "execution": "not_verified"
+      }
+    }
+  }
+}

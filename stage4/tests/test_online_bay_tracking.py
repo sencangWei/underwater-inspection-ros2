@@ -12,7 +12,8 @@ from scipy.spatial.transform import Rotation
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from online_bay_tracking import (LEASE_AGE_NS,LEASE_TOPIC,MAP_TOPIC,TF_TOPIC,attach_controller,
-                                certificate_hash,follow_target,native_identity,permitted_target)
+                                certificate_hash,follow_target,known_route_advice,native_identity,
+                                permitted_target)
 from online_plan_handoff import LOCAL_FRAMES, LivePose
 
 
@@ -59,6 +60,18 @@ def test_lease_rejects_changed_identity_time_or_bad_target(overrides):
     assert permitted_target(make_lease(),NOW,truth,NATIVE,TF,MAX_MAP) is None
 
 
+def test_known_route_advice_is_separate_and_does_not_require_the_same_pose_as_the_planner():
+    state=make_source()
+    path=[list(START),[2.,2.,3.]]
+    msg=make_lease(map_provenance='declared_sim_fixture',motion_source='known_nav2_route_advice',
+                   known_nav2_route_ned_m=path,pose_source_ns=STAMP-123_000_000,
+                   issued_ns=NOW-300_000_000)
+    assert known_route_advice(msg,NOW,state,NATIVE,TF,MAX_MAP)==(path,(2.,2.,3.))
+    assert permitted_target(msg,NOW,state,NATIVE,TF,MAX_MAP) is None
+    assert known_route_advice(dict(msg,map_provenance='native_observation'),NOW,state,NATIVE,TF,MAX_MAP) is None
+    assert known_route_advice(msg,NOW,state,NATIVE,'new_tf',MAX_MAP) is None
+
+
 @pytest.mark.parametrize('swept',[False,True])
 def test_controller_holds_measured_depth_on_revocation_and_zeros_on_depth_failure(swept):
     octomap=pytest.importorskip('octomap_msgs.msg')
@@ -95,6 +108,7 @@ def test_controller_holds_measured_depth_on_revocation_and_zeros_on_depth_failur
     if swept:
         from rolling_motion import MODE
         msg=make_lease(native_payload_sha256=digest,motion_model=MODE,pose_attitude_rpy=[0.,0.,0.],
+                       map_provenance='native_observation',
                        pose_twist_frd=[.01,0.,0.,0.,0.,0.])
         subscriptions[LEASE_TOPIC](standard.String(data=json.dumps(dict(msg,pose_twist_frd=[0.]*6))))
         pilot.after_survey()

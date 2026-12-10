@@ -10,14 +10,24 @@ from run_b0_costmap_replay import COSTMAP, FRAME, planner_config as base_planner
 
 
 GRID_TOPIC = '/stage3/map/flat_nav2_grid'
+KNOWN_GRID_TOPIC = '/stage3/demo_known/map'
 PLAN_TOPIC = '/stage3/flat_nav2/path'
 FLAT_PLAN_TIMEOUT_S = .40
 
 
-def planner_config():
+def planner_config(*, known_fixture=False):
     config = base_planner_config('smac2d')
     costmap = config['global_costmap']['global_costmap']['ros__parameters']
-    costmap['octomap_projection']['map_topic'] = GRID_TOPIC
+    costmap['octomap_projection']['map_topic'] = KNOWN_GRID_TOPIC if known_fixture else GRID_TOPIC
+    if known_fixture:
+        from swept_clearance import B0_HALF_AXES_M
+
+        # Smac2D is only a route proposer here. Base the hard radius on the
+        # widest body half-axis and let the exact oriented braking sweep make
+        # the final decision. Shorter-range soft costs keep the route away
+        # from both the post and the edge of this narrow known basin.
+        costmap['robot_radius'] = max(B0_HALF_AXES_M)
+        costmap['inflation'].update(inflation_radius=.85,cost_scaling_factor=8.)
     config['planner_server']['ros__parameters']['GridBased']['max_planning_time'] = .20
     return config
 
@@ -118,7 +128,7 @@ def route_ned(path, start, goal, resolution):
 class FlatNav2:
     """Use one private ROS executor in the observer's serial planning worker."""
 
-    def __init__(self):
+    def __init__(self, *, known_fixture=False):
         import rclpy
         from nav2_msgs.action import ComputePathToPose
         from nav2_msgs.msg import Costmap
@@ -131,7 +141,8 @@ class FlatNav2:
         self.executor = SingleThreadedExecutor(context=self.node.context)
         self.executor.add_node(self.node)
         durable = QoSProfile(depth=1,durability=DurabilityPolicy.TRANSIENT_LOCAL)
-        self.grids = self.node.create_publisher(OccupancyGrid,GRID_TOPIC,durable)
+        self.grids = self.node.create_publisher(OccupancyGrid,
+            KNOWN_GRID_TOPIC if known_fixture else GRID_TOPIC,durable)
         self.routes = self.node.create_publisher(Path,PLAN_TOPIC,durable)
         self.client = ActionClient(self.node,ComputePathToPose,'/compute_path_to_pose')
         self.costmap = None

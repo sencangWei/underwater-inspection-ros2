@@ -176,7 +176,8 @@ def flat_plane_margin(volume, start, normal, body_half_height=FLAT_SLAB_HALF_HEI
     return slope,body_half_height/abs(normal[2])+float(abs(slope)@radius)
 
 
-def certify_flat_tracking_map(decoder,message,alignment,request,goal,planner,*,rolling=False):
+def certify_flat_tracking_map(decoder,message,alignment,request,goal,planner,*,rolling=False,
+                              known_anchor=None):
     """Authorize only Nav2 paths whose edges pass the exact measured slab."""
     from flat_nav2 import slab_cells
 
@@ -187,11 +188,19 @@ def certify_flat_tracking_map(decoder,message,alignment,request,goal,planner,*,r
     world = lambda p: FLIP*(r.apply(FLIP*np.asarray(p))+t)
     local = lambda p: tuple(FLIP*r.inv().apply(FLIP*np.asarray(p)-t))
     started = perf_counter()
-    volume = decode_volume(decoder,message,binary=True)
-    decoded=perf_counter()
     start = world((*request.start_ned_m[:2],goal[2]))
     end = world(goal)
     end[2]=start[2]
+    if known_anchor is None:
+        volume = decode_volume(decoder,message,binary=True)
+    else:
+        from flat_known_fixture import known_volume
+        n,e,d,yaw=known_anchor
+        anchor=world((n,e,d))
+        ray=world((n+math.cos(yaw),e+math.sin(yaw),d))-anchor
+        volume=known_volume(float(message.resolution),tuple(anchor[:2]),math.atan2(ray[1],ray[0]),
+                            float(anchor[2]))
+    decoded=perf_counter()
     # Extra 3 cm accounts for the allowed tilt of the actual vehicle, as
     # distinct from the map gauge tilt covered by flat_plane_margin.
     slope,half_height=flat_plane_margin(volume,start,normal,.43 if rolling else FLAT_SLAB_HALF_HEIGHT_M)
@@ -210,6 +219,8 @@ def certify_flat_tracking_map(decoder,message,alignment,request,goal,planner,*,r
             planner.publish_grid(volume,request.map_key.source_ns,float(start[2]),half_height)
         return route,RollingFlat(volume,slab,world,local,goal[2],route),dict(
             planner='SmacPlanner2D_and_rolling_local',result='swept_map_ready',
+            map_provenance='declared_sim_fixture' if known_anchor is not None else 'native_observation',
+            nav2_status=getattr(planner,'last_status',None),
             start_center_known=start_known, goal_center_known=goal_known,
             start_map_ned_m=start.tolist(),goal_map_ned_m=end.tolist(),
             projected_slab_half_height_m=half_height,observed_free_flat_cells=int((slab==0).sum()))
@@ -260,7 +271,7 @@ def latest_task(path):
     return start,finish
 
 
-def flat_goal_from_task(path, start, offset):
+def flat_anchor_from_task(path, start):
     for line in path.read_text().splitlines():
         try:
             event=json.loads(line)
@@ -272,10 +283,17 @@ def flat_goal_from_task(path, start, offset):
             if (not isinstance(anchor,list) or len(anchor)!=4
                     or any(type(x) not in (float,int) or not math.isfinite(x) for x in anchor)):
                 return None
-            n,e,_,yaw=anchor
-            x,y=offset
-            return (n+math.cos(yaw)*x-math.sin(yaw)*y,e+math.sin(yaw)*x+math.cos(yaw)*y)
+            return tuple(anchor)
     return None
+
+
+def flat_goal_from_task(path, start, offset):
+    anchor=flat_anchor_from_task(path,start)
+    if anchor is None:
+        return None
+    n,e,_,yaw=anchor
+    x,y=offset
+    return (n+math.cos(yaw)*x-math.sin(yaw)*y,e+math.sin(yaw)*x+math.cos(yaw)*y)
 
 
 class Observer(Node):
@@ -288,14 +306,19 @@ class Observer(Node):
         self.tracking=getattr(args,'tracking_guidance',False)
         self.replan_on_native_map=args.replan_on_native_map
         self.rolling_flat=args.flat_swept_clearance
+        self.known_fixture=args.flat_known_fixture
+        self.known_anchor=None
         self.flat_planner=None
         self.flat_goal=None
         self.flat_goal_offset=None
         if args.flat_nav2:
             from flat_nav2 import FlatNav2
             from flat_survey_reference import FLAT_GOAL_NE
-            self.flat_planner=FlatNav2()
+            self.flat_planner=FlatNav2(known_fixture=self.known_fixture)
             self.flat_goal_offset=FLAT_GOAL_NE
+            if self.known_fixture:
+                from flat_known_fixture import KNOWN_GOAL_NE
+                self.flat_goal_offset=KNOWN_GOAL_NE
         self.max_map_age_ns=(args.live_map_max_age_ms or 0)*1_000_000
         self.decoder,self.output=decoder,output
         self.maps=deque(maxlen=12)
@@ -407,16 +430,23 @@ class Observer(Node):
         pos=request.start_ned_m
         flat=getattr(self,'flat_planner',None)
         rolling=getattr(self,'rolling_flat',False)
+        known=getattr(self,'known_fixture',False)
         if flat is not None:
             if self.flat_goal is None:
                 self.flat_goal=flat_goal_from_task(self.pilot,start,self.flat_goal_offset)
                 if self.flat_goal is None:
                     self.track_event(now,'waiting',stamp,reason='survey_anchor_unavailable')
                     return
+                if known:
+                    self.known_anchor=flat_anchor_from_task(self.pilot,start)
             # Equal measured bytes and equal TF describe the same geometry.
             # Rolling leases still bind to the newest source stamp below.
             if not rolling:
                 current=(*current,stamp)
+            elif known:
+                # The isolated known field does not change with RTAB geometry.
+                # Native-map liveness and exact source stamps are still required.
+                current=(certificate_hash(*alignment[:2]),epoch,resolution)
             if self.track_plane_depth is None:
                 self.track_plane_depth=pos[2]
             if abs(self.track_plane_depth-pos[2])>.10:
@@ -427,11 +457,14 @@ class Observer(Node):
         if rolling:
             motion=self.routed_motion.get(pose_ns)
             if self.track_job_identity==current and edge is not None and motion is not None:
-                step_key=(current,pose_ns,edge)
-                if self.rolling_step_key!=step_key:
-                    self.rolling_step_key=step_key
-                    self.rolling_step=edge.step(pos,*motion,goal)
-                target,motion_source,check=self.rolling_step
+                if known:
+                    target,motion_source=(pos,'known_nav2_route_advice') if path else (None,'known_nav2_route_unavailable')
+                else:
+                    step_key=(current,pose_ns,edge)
+                    if self.rolling_step_key!=step_key:
+                        self.rolling_step_key=step_key
+                        self.rolling_step=edge.step(pos,*motion,goal)
+                    target,motion_source,check=self.rolling_step
             else:
                 target=None
         else:
@@ -441,6 +474,8 @@ class Observer(Node):
         # motion and a minimum source-time interval, never on every timer.
         retry=(self.track_attempt is not None and target is None and now-self.track_attempt[0]>=250_000_000
                and math.dist(pos,self.track_attempt[1])>=.03)
+        if known and not path and self.track_attempt is not None:
+            retry=now-self.track_attempt[0]>=500_000_000
         if self.track_running is None and (self.track_job_identity!=current or retry):
             self.track_job_identity=current
             self.track_attempt=(now,pos)
@@ -451,7 +486,8 @@ class Observer(Node):
                              reused_path_candidate=bool(seed_path))
             if flat is not None:
                 self.track_running=self.track_pool.submit(certify_flat_tracking_map,self.decoder,msg,alignment,
-                                                           request,goal,flat,rolling=rolling)
+                                                           request,goal,flat,rolling=rolling,
+                                                           known_anchor=self.known_anchor if known else None)
             else:
                 task=(stamp,now,start,finish,status,self.max_map_age_ns)
                 self.track_running=self.track_pool.submit(certify_tracking_map,self.decoder,msg,alignment,task,
@@ -469,7 +505,13 @@ class Observer(Node):
         if rolling:
             from rolling_motion import MODE
             row.update(motion_model=MODE,pose_attitude_rpy=motion[0],pose_twist_frd=motion[1],
-                       motion_source=motion_source,initial_only_unknown_cells=check.initial_only_unknown_cells)
+                       motion_source=motion_source,
+                       initial_only_unknown_cells=check.initial_only_unknown_cells if check else None,
+                       map_provenance='declared_sim_fixture' if known else 'native_observation')
+        if known:
+            # Advice only. The pilot never applies this target and instead
+            # checks the route using its latest exact admitted pose locally.
+            row['known_nav2_route_ned_m']=[p.tolist() for p in path]
         self.guidance.publish(String(data=json.dumps(row,allow_nan=False)))
         self.track_event(now,'lease_published',stamp,pose_source_ns=pose_ns,target_ned_m=target)
 
@@ -616,6 +658,8 @@ def main():
     parser.add_argument('--flat-nav2',action='store_true',help='track the certified fixed-depth SmacPlanner2D path')
     parser.add_argument('--flat-swept-clearance',action='store_true',
                         help='allow bounded observed steps while building the fixed-depth map')
+    parser.add_argument('--flat-known-fixture',action='store_true',
+                        help='explicit known-map SVIn2 control demonstration')
     args,ros_args=parser.parse_known_args()
     if not math.isfinite(args.task_seconds) or args.task_seconds<=(0. if args.flat_swept_clearance else 8.):
         parser.error('invalid task or rolling startup hold duration')
@@ -630,6 +674,8 @@ def main():
         parser.error('fixed-depth Nav2 requires tracking')
     if args.flat_swept_clearance and not args.flat_nav2:
         parser.error('swept clearance is limited to the fixed-depth demo')
+    if args.flat_known_fixture and not args.flat_swept_clearance:
+        parser.error('the known fixture requires the isolated swept-mode demo')
     with args.output.open('x') as output, TemporaryDirectory(prefix='b0-live-3d-decoder-') as loc:
         with args.output.with_suffix('.build.log').open('x') as log:
             decoder=compile_decoder(Path(loc),RUNTIME,log)
