@@ -14,6 +14,7 @@ from nav_msgs.msg import Odometry
 from octomap_msgs.msg import Octomap
 import rclpy
 from rclpy.executors import ExternalShutdownException
+from rclpy.impl.implementation_singleton import rclpy_implementation
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
 from scipy.spatial.transform import Rotation
@@ -306,6 +307,10 @@ def main():
             rclpy.spin(node)
         except (KeyboardInterrupt,ExternalShutdownException):
             pass
+        except rclpy_implementation.RCLError:
+            # Humble may invalidate the context while spin is creating its wait set.
+            if rclpy.ok():
+                raise
         finally:
             node.close()
             node.destroy_node()

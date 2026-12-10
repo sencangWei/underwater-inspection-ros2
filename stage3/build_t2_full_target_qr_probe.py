@@ -15,6 +15,10 @@ from build_t2_reprojection_consistency_probe import archive_member_hash, exactly
 MODE_ENV = 'STAGE2_SQRT_FULL_TARGET_QR'
 MARKER = 'STAGE2_COVARIANCE_SQRT_FULL_TARGET_QR enabled=1'
 HEADER = 'stage2_square_root_covariance.hpp'
+PARALLEL_EVAL_ENV = 'STAGE2_FULL_QR_EVAL_THREADS'
+PARALLEL_EVAL_MARKER = 'STAGE2_FULL_QR_EVAL_THREADS='
+EVAL_TIMING_ENV = 'STAGE2_FULL_QR_EVAL_TIMING'
+EVAL_TIMING_MARKER = 'STAGE2_FULL_QR_EVAL_TIMING'
 FROZEN_SOURCES = {
     'Map.cpp': '9c4104d9e7090742db6ba06b3332ee34affca36f5d81bdee9ef705ffc891131c',
     HEADER: '9bf9fae738e62100f0dc72d3a6654bd40c58eb791218c265abe307fe6793448b',
@@ -82,7 +86,71 @@ def members(archive):
     return {m: archive_member_hash(archive,m) for m in rows}
 
 
-def build(out, evidence):
+def patch_parallel_evaluate(source):
+    """Keep the graph, Jacobian point, rank tolerance and QR branch unchanged."""
+    source = exactly_replace(source, '#include <array>\n',
+                             '#include <array>\n#include <chrono>\n#include <string_view>\n')
+    source = exactly_replace(source, '// A is already feature-projected', f'''inline int fullQrEvaluateThreads() {{
+  static const int threads = [] {{
+    const char* value = std::getenv("{PARALLEL_EVAL_ENV}");
+    if (!value) return 1;
+    const std::string_view setting(value);
+    const int count = setting=="4" ? 4 : setting=="2" ? 2 : 1;
+    std::fprintf(stderr,"{PARALLEL_EVAL_MARKER}%d\\n",count);
+    return count;
+  }}();
+  return threads;
+}}
+
+inline bool fullQrEvaluateTiming() {{
+  static const bool enabled = [] {{
+    const char* value = std::getenv("{EVAL_TIMING_ENV}");
+    return value && std::string_view(value)=="1";
+  }}();
+  return enabled;
+}}
+
+// A is already feature-projected''')
+    source = exactly_replace(source, '''  ::ceres::Problem::EvaluateOptions options;
+  options.apply_loss_function = true;
+  options.num_threads = 1;''', '''  const bool full_qr = !horizontal_heading_gradient &&
+      mode==Stage2VelocityCovarianceMode::velocity_and_gyro_bias && fullTargetQrEnabled();
+  const bool timed = full_qr && fullQrEvaluateTiming();
+  using Clock = std::chrono::steady_clock;
+  const auto prepare_start = timed ? Clock::now() : Clock::time_point{};
+  ::ceres::Problem::EvaluateOptions options;
+  options.apply_loss_function = true;
+  options.num_threads = full_qr ? fullQrEvaluateThreads() : 1;''')
+    source = exactly_replace(source, '''  double cost = 0.;
+  if (!problem.Evaluate''', '''  double cost = 0.;
+  const auto evaluate_start = timed ? Clock::now() : Clock::time_point{};
+  if (!problem.Evaluate''')
+    source = exactly_replace(source, '''  if (jacobian.num_cols != size + 3 * static_cast<int>(nuisance.size())''',
+                             '''  const auto project_start = timed ? Clock::now() : Clock::time_point{};
+  if (jacobian.num_cols != size + 3 * static_cast<int>(nuisance.size())''')
+    source = exactly_replace(source, '''  if (!horizontal_heading_gradient &&
+      mode==Stage2VelocityCovarianceMode::velocity_and_gyro_bias && fullTargetQrEnabled()) {''',
+                             '''  if (full_qr) {
+    const auto qr_start = timed ? Clock::now() : Clock::time_point{};''')
+    return exactly_replace(source,
+        '''    if (!targetQrCovariance(reduced_jac,target,backward_rank,cov,axes)) return false;
+    Eigen::Map<Eigen::Matrix<double,6,6,Eigen::RowMajor>> pose_result(p);''',
+        f'''    const bool valid = targetQrCovariance(reduced_jac,target,backward_rank,cov,axes);
+    if (timed) {{
+      const auto qr_end = Clock::now();
+      const auto ms = [](Clock::duration elapsed) {{
+        return std::chrono::duration<double,std::milli>(elapsed).count();
+      }};
+      std::fprintf(stderr,"{EVAL_TIMING_MARKER} evaluate_threads=%d prepare_ms=%.6f "
+                   "evaluate_ms=%.6f project_ms=%.6f qr_ms=%.6f valid=%d\\n",
+                   options.num_threads,ms(evaluate_start-prepare_start),ms(project_start-evaluate_start),
+                   ms(qr_start-project_start),ms(qr_end-qr_start),int(valid));
+    }}
+    if (!valid) return false;
+    Eigen::Map<Eigen::Matrix<double,6,6,Eigen::RowMajor>> pose_result(p);''')
+
+
+def build(out, evidence, parallel_evaluate=False):
     if out == evidence or any(p.exists() or p.is_relative_to(OVERLAY) for p in (out,evidence)):
         raise ValueError('use fresh separate directories outside the active native overlay')
     base = OVERLAY/'build'
@@ -115,6 +183,8 @@ def build(out, evidence):
     shutil.copy2(original/'stage2_marginal_covariance.hpp',out)
     source = (original/HEADER).read_text()
     patched = patch_header(source)
+    if parallel_evaluate:
+        patched = patch_parallel_evaluate(patched)
     (out/HEADER).write_text(patched)
     (evidence/'candidate.patch').write_text(''.join(difflib.unified_diff(
         source.splitlines(keepends=True),patched.splitlines(keepends=True),f'a/{HEADER}',f'b/{HEADER}')))
@@ -142,6 +212,12 @@ def build(out, evidence):
                 only_replaced_archive_members=changed,base_paths={str(p):h for p,h in baseline.items()},
                 environment={MODE_ENV:'1','STAGE2_SQUARE_ROOT_COVARIANCE':'1','STAGE2_SQRT_BACKWARD_RANK':'1'},
                 note='isolated candidate build only, no sensor or pose replay')
+    if parallel_evaluate:
+        if PARALLEL_EVAL_MARKER.encode() not in candidate.read_bytes():
+            raise ValueError('parallel-evaluate marker is missing from the isolated build')
+        info['parallel_evaluate'] = dict(default_threads=1, allowed_thread_counts=[1,2,4],
+                                         threads_env=PARALLEL_EVAL_ENV, timing_env=EVAL_TIMING_ENV,
+                                         timing_default=False)
     (evidence/'summary.json').write_text(json.dumps(info,indent=2)+'\n')
     return info
 
@@ -150,5 +226,7 @@ if __name__=='__main__':
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('build',type=Path)
     p.add_argument('evidence',type=Path)
+    p.add_argument('--parallel-evaluate', action='store_true',
+                   help='build isolated full-state QR Jacobian evaluation thread-count A/B')
     a = p.parse_args()
-    print(json.dumps(build(a.build.resolve(),a.evidence.resolve()),indent=2))
+    print(json.dumps(build(a.build.resolve(),a.evidence.resolve(),a.parallel_evaluate),indent=2))

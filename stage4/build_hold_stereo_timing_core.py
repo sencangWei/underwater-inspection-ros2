@@ -175,12 +175,20 @@ def digest(path):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--out', required=True, type=Path)
+    parser.add_argument('--offscreen-loading', action='store_true',
+                        help='also preserve the verified no-desktop EGL loading path')
     args = parser.parse_args()
     out = args.out.resolve()
     output = out/'libStonefish.so'
     objects = {'OpenGLPipeline.cpp': trace_pipeline, 'OpenGLRealCamera.cpp': trace_camera,
                'OpenGLOcean.cpp': gate_ocean}
-    sources = {name: edit((CPP/name).read_text()) for name,edit in objects.items()}
+    inputs = {CPP/name: edit for name,edit in objects.items()}
+    proof_extra = {}
+    if args.offscreen_loading:
+        from build_hold_offscreen_loading import SOURCE, MARKER, patch_source
+        inputs[SOURCE] = patch_source
+        proof_extra.update(runtime_marker=MARKER, scope='stereo tracing with isolated SDL offscreen loading')
+    sources = {path: edit(path.read_text()) for path,edit in inputs.items()}
     flags = {}
     for line in (BUILD/TARGET/'flags.make').read_text().splitlines():
         if ' = ' in line and line.startswith('CXX_'):
@@ -192,8 +200,10 @@ def main():
     out.mkdir()
     link[link.index('-o')+1] = str(output)
     cmds = []
-    for name,source in sources.items():
-        old = f'{TARGET}/Library/src/graphics/{name}.o'
+    for path,source in sources.items():
+        name = path.name
+        relative = path.relative_to(BASE/'core-source')
+        old = f'{TARGET}/{relative}.o'
         if link.count(old) != 1:
             parser.error(f'locked object link boundary changed: {old}')
         (out/name).write_text(source)
@@ -208,8 +218,8 @@ def main():
             log.flush()
             subprocess.run(cmd,cwd=BUILD,stdout=log,stderr=subprocess.STDOUT,check=True)
     proof = dict(library=str(output),library_sha256=digest(output),baseline_sha256=digest(BASELINE),
-                 only_replaced_sources={n:{'baseline_sha256':digest(CPP/n),'probe_sha256':digest(out/n)}
-                                        for n in sources})
+                 only_replaced_sources={p.name:{'baseline_sha256':digest(p),'probe_sha256':digest(out/p.name)}
+                                        for p in sources}, **proof_extra)
     (out/'build_provenance.json').write_text(json.dumps(proof,indent=2)+'\n')
     return 0
 

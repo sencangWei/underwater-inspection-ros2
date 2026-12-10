@@ -1,6 +1,7 @@
 // Standalone reference for the isolated full-state covariance candidate.
 #include "stage2_square_root_covariance.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <iostream>
 #include <stdexcept>
@@ -46,7 +47,13 @@ Mat covarianceReference(const Mat& j) {
 void compare(const Mat& j, bool should_admit, bool horizontal) {
   ::ceres::Problem problem;
   double pose[6]{}, speed[9]{};
-  problem.AddResidualBlock(new LinearCost(j),nullptr,pose,speed);
+  // Multiple independent residual blocks sharing the same input state also
+  // exercise Ceres' parallel Jacobian evaluation in the opt-in build.
+  constexpr Eigen::Index block_size = 5;
+  for (Eigen::Index start=0;start<j.rows();start+=block_size) {
+    problem.AddResidualBlock(new LinearCost(j.middleRows(start,std::min(block_size,j.rows()-start))),
+                             nullptr,pose,speed);
+  }
   RowMat pc(6,6), vc(9,9);
   const Eigen::Vector3d heading(.17,-.22,1.);
   const bool admitted = horizontal
