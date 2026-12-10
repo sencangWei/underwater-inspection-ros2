@@ -24,12 +24,15 @@ from export_b0_octomap_3d import check_native_file, map_stamp
 from local_mapping_odom import admitted_stamp, source_ns
 from project_guarded_native_b0 import RUNTIME, compile_decoder
 from run_native_3d_plan import CLEARANCE_M, CertifiedSpace, FLIP, load_leaves, query
+from online_plan_handoff import (LivePose, MapKey, live_input_rejection,
+                                 request_from_live_pose)
 
 
 MAP = '/stage3/map/octomap_full'
 PRIVATE_TF = '/stage3/live_tf'
 STATUS = '/stage2/feedback/status'
 ODOM = '/stage3/provisional/odometry'
+ROUTED_ODOM = '/stage2/feedback/odometry'
 ENDPOINTS = ((.85, -.15, 3.25), (2.40, 1.10, 3.25))
 PERIOD_NS = 1_000_000_000
 BRACKET_NS = 100_000_000
@@ -45,13 +48,35 @@ def stable_alignment(transforms, stamp):
         return None
     r,t = transforms[low]
     other_r,other_t = transforms[high]
-    if ((r.inv()*other_r).magnitude()<=1e-8
-            and np.allclose(t,other_t,atol=1e-8,rtol=0)):
+    if same_alignment((r,t),(other_r,other_t)):
         return r,t,(low,high)
     return None
 
 
-def decode_and_query(decoder, message, alignment, task):
+def same_alignment(a, b):
+    return ((a[0].inv()*b[0]).magnitude()<=1e-8
+            and np.allclose(a[1],b[1],atol=1e-8,rtol=0))
+
+
+def live_request(now, stamp, message, alignment, transforms, epoch, pose, max_map_age_ns):
+    """Bind the current routed start to the same admitted map epoch and TF gauge."""
+    r,t,bracket = alignment
+    payload = hashlib.sha256(message.data.tobytes()).hexdigest()
+    tf_revision = hashlib.sha256(np.r_[r.as_matrix().ravel(),t].astype('>f8').tobytes()).hexdigest()
+    key = MapKey(stamp,message.header.frame_id,epoch,payload+':'+tf_revision)
+    if reason := live_input_rejection(now,key,pose,max_map_age_ns):
+        return None,reason
+    at_pose = stable_alignment(transforms,pose.source_ns)
+    if at_pose is None:
+        return None,'current_pose_tf_unbracketed'
+    if (not same_alignment(alignment,at_pose)
+            or any(not same_alignment(alignment,v) for tick,v in transforms.items()
+                   if bracket[0]<=tick<=at_pose[2][-1])):
+        return None,'map_to_odom_changed_since_snapshot'
+    return request_from_live_pose(now,key,pose,max_map_age_ns=max_map_age_ns),None
+
+
+def decode_and_query(decoder, message, alignment, task, request=None):
     stamp,receipt,start,finish = task
     r,t,bracket = alignment
     data = message.data.tobytes()
@@ -63,7 +88,8 @@ def decode_and_query(decoder, message, alignment, task):
         check_native_file(files[1],data)
         volume=load_leaves(files[2],message.resolution,message.header.frame_id)
     cert=CertifiedSpace(volume,CLEARANCE_M)
-    a,b=(FLIP*(r.apply(FLIP*np.asarray(p))+t) for p in ENDPOINTS)
+    endpoints = ENDPOINTS if request is None else (request.start_ned_m,ENDPOINTS[1])
+    a,b=(FLIP*(r.apply(FLIP*np.asarray(p))+t) for p in endpoints)
     three=query(volume,a,b,cert=cert)
     if not (cert.contains(a) and cert.contains(b)):
         fixed=dict(result='STOP',start_certified=cert.contains(a),goal_certified=cert.contains(b))
@@ -73,13 +99,25 @@ def decode_and_query(decoder, message, alignment, task):
         z=(a[2]+b[2])*.5
         fixed=query(volume,[a[0],a[1],z],[b[0],b[1],z],fixed=True,cert=cert)
     local=[(FLIP*r.inv().apply(FLIP*np.asarray(p)-t)).tolist() for p in three['path_ned_m']]
-    return dict(kind='live_map_query',source_stamp_ns=stamp,query_dispatched_source_ns=receipt,
+    if request is not None and local:
+        # The native planner certifies the exact transformed start. Retain its
+        # original local value instead of leaking inverse-transform rounding.
+        local[0] = list(request.start_ned_m)
+    row = dict(kind='live_map_query',source_stamp_ns=stamp,query_dispatched_source_ns=receipt,
                 task_started_source_ns=start,task_finished_source_ns_when_dispatched=finish,
                 source_pose_admission_exact=True,map_from_odom_bracket_ns=bracket,
-                clearance_m=CLEARANCE_M,native_resolution_m=volume.step,frozen_local_ned_endpoints=ENDPOINTS,
+                clearance_m=CLEARANCE_M,native_resolution_m=volume.step,
                 native_payload_sha256=hashlib.sha256(data).hexdigest(),
                 truth_in_map=False,published_commands=False,
                 fixed_depth=fixed,three_d=three,path_local_ned_m=local)
+    if request is None:
+        row['frozen_local_ned_endpoints'] = ENDPOINTS
+    else:
+        row.update(query_start_source='exact_admitted_svin2',query_start_pose_source_ns=request.pose_source_ns,
+                   query_endpoints_local_ned_m=endpoints,clock_map_id=request.map_key.clock_map_id,
+                   map_alignment_revision=request.map_key.revision,
+                   authorized_for_control=False)
+    return row
 
 
 def latest_task(path):
@@ -104,6 +142,8 @@ class Observer(Node):
         self.pilot=args.pilot
         self.task_ns=round(args.task_seconds*1e9)
         self.tail_ns=DEMO_TAIL_NS if args.observe_demo_tail else TAIL_NS
+        self.actual_start=args.start_from_admitted_pose
+        self.max_map_age_ns=(args.live_map_max_age_ms or 0)*1_000_000
         self.decoder,self.output=decoder,output
         self.maps=deque(maxlen=12)
         self.transform={}
@@ -111,11 +151,17 @@ class Observer(Node):
         self.poses=deque(maxlen=480)
         self.running=None
         self.last_job=0
+        self.map_epochs={}
+        self.routed_poses={}
+        self.latest_status=None
+        self.last_rejection=None
         self.pool=ThreadPoolExecutor(max_workers=1)
         self.create_subscription(Octomap,MAP,self.on_map,qos_profile_sensor_data)
         self.create_subscription(TFMessage,PRIVATE_TF,self.on_tf,100)
         self.create_subscription(String,STATUS,self.on_status,qos_profile_sensor_data)
         self.create_subscription(Odometry,ODOM,self.on_pose,qos_profile_sensor_data)
+        if self.actual_start:
+            self.create_subscription(Odometry,ROUTED_ODOM,self.on_routed_pose,qos_profile_sensor_data)
         self.create_timer(.10,self.schedule)
 
     def persist(self, row):
@@ -141,18 +187,63 @@ class Observer(Node):
             self.transform={s:v for s,v in self.transform.items() if s>=cutoff}
 
     def on_status(self, msg):
-        if (s:=admitted_stamp(json.loads(msg.data))) is not None:
+        row=json.loads(msg.data)
+        if self.actual_start:
+            previous=self.latest_status
+            if previous is not None and previous.get('clock_map_id')!=row.get('clock_map_id'):
+                self.routed_poses.clear()
+                self.map_epochs.clear()
+                self.maps.clear()
+                self.transform.clear()
+                self.admitted.clear()
+                self.poses.clear()
+            self.latest_status=row
+        if (s:=admitted_stamp(row)) is not None:
             self.admitted.append(s)
+            if self.actual_start:
+                self.map_epochs[s]=row.get('clock_map_id')
+                if len(self.map_epochs)>480:
+                    self.map_epochs.pop(next(iter(self.map_epochs)))
 
     def on_pose(self, msg):
         if (msg.header.frame_id,msg.child_frame_id)==('stage3_odom','stage3_base_link'):
             self.poses.append(source_ns(msg.header.stamp))
 
+    def on_routed_pose(self, msg):
+        stamp=source_ns(msg.header.stamp)
+        p=msg.pose.pose.position
+        self.routed_poses[stamp]=((msg.header.frame_id,msg.child_frame_id),(p.x,p.y,p.z))
+        if len(self.routed_poses)>32:
+            self.routed_poses.pop(next(iter(self.routed_poses)))
+
+    def request(self, now, stamp, msg, alignment):
+        status=self.latest_status or {}
+        current=status.get('source_ns')
+        sample=self.routed_poses.get(current)
+        pose=LivePose(current,*sample,status) if sample is not None else None
+        if status.get('full_state_valid') is not True:
+            reason='latest_svin2_status_not_admitted'
+            request=None
+        else:
+            request,reason=live_request(now,stamp,msg,alignment,self.transform,
+                                        self.map_epochs.get(stamp),pose,self.max_map_age_ns)
+        if reason and self.last_rejection!=(stamp,reason):
+            self.last_rejection=(stamp,reason)
+            self.persist(dict(kind='live_map_query_rejected',source_stamp_ns=stamp,
+                              query_dispatched_source_ns=now,query_start_pose_source_ns=current,
+                              reason=reason,published_commands=False))
+        return request
+
     def result(self, wait=False):
         if self.running is None or (not wait and not self.running.done()):
             return
         try:
-            self.persist(self.running.result())
+            row=self.running.result()
+            if self.actual_start and row['clock_map_id']!=(self.latest_status or {}).get('clock_map_id'):
+                self.persist(dict(kind='live_map_query_rejected',source_stamp_ns=row['source_stamp_ns'],
+                                  reason='estimator_epoch_changed_while_planning',published_commands=False))
+            else:
+                self.persist(row)
         except (ValueError,OSError,RuntimeError,subprocess.SubprocessError) as error:
             self.persist(dict(kind='live_map_query_failed',source_stamp_ns=self.last_job,error=str(error)))
         finally:
@@ -177,8 +268,11 @@ class Observer(Node):
             alignment=stable_alignment(self.transform,stamp)
             if alignment is None:
                 continue
+            request=self.request(now,stamp,msg,alignment) if self.actual_start else None
+            if self.actual_start and request is None:
+                break
             self.last_job=stamp
-            self.running=self.pool.submit(decode_and_query,self.decoder,msg,alignment,(stamp,now,start,finish))
+            self.running=self.pool.submit(decode_and_query,self.decoder,msg,alignment,(stamp,now,start,finish),request)
             break
 
     def close(self):
@@ -193,9 +287,16 @@ def main():
     parser.add_argument('--task-seconds',type=float,required=True)
     parser.add_argument('--observe-demo-tail', action='store_true',
                         help='query through 4 s of the existing 5.25 s passive capture tail')
+    parser.add_argument('--start-from-admitted-pose', action='store_true',
+                        help='query from the latest exact routed SVIn2 pose, never command tracking')
+    parser.add_argument('--live-map-max-age-ms', type=int,
+                        help='explicit map freshness budget for the actual-start diagnostic')
     args,ros_args=parser.parse_known_args()
     if not math.isfinite(args.task_seconds) or args.task_seconds<=8.:
         parser.error('nominal task must exceed 8 seconds')
+    if (args.start_from_admitted_pose != (args.live_map_max_age_ms is not None)
+            or (args.live_map_max_age_ms is not None and args.live_map_max_age_ms<=0)):
+        parser.error('actual-start query requires an explicit positive --live-map-max-age-ms')
     with args.output.open('x') as output, TemporaryDirectory(prefix='b0-live-3d-decoder-') as loc:
         with args.output.with_suffix('.build.log').open('x') as log:
             decoder=compile_decoder(Path(loc),RUNTIME,log)

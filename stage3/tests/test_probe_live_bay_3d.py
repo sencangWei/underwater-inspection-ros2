@@ -1,13 +1,18 @@
 """Focus on time/frame gates of the log-only live route probe."""
+from array import array
 import json
 from pathlib import Path
 import sys
+from types import SimpleNamespace
 
 import numpy as np
 from scipy.spatial.transform import Rotation
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from probe_live_bay_3d import ENDPOINTS, latest_task, stable_alignment
+import probe_live_bay_3d as probe
+from probe_live_bay_3d import ENDPOINTS, latest_task, live_request, stable_alignment
+from online_plan_handoff import LOCAL_FRAMES, LivePose
+from volume_planner import FREE, Volume
 
 
 def tf(translation=(0.,0.,0.), pitch=0.):
@@ -35,3 +40,60 @@ def test_open_pilot_log_can_be_read_without_changing_query(tmp_path):
     path.write_text('\n'.join(written+[json.dumps({'event':'task_finished','source_ns':10})]))
     assert latest_task(path)==(5,10)
     assert ENDPOINTS==((.85,-.15,3.25),(2.40,1.10,3.25))
+
+
+def live_inputs():
+    stamp=1_000_000_000
+    pose_stamp=stamp+600_000_000
+    status=dict(feedback_source='svin2',truth_comparison=False,clock_map_id='test_epoch',
+                time_status='valid',full_state_valid=True,horizontal_valid=True,
+                reason='selected_source_admitted',frame_id=LOCAL_FRAMES[0],child_frame_id=LOCAL_FRAMES[1],
+                source_ns=pose_stamp,sample_time_session_ns=pose_stamp)
+    pose=LivePose(pose_stamp,LOCAL_FRAMES,(-.62,-.14,3.21),status)
+    message=SimpleNamespace(data=array('b',[2,3,5]),resolution=.25,
+                            header=SimpleNamespace(frame_id='stage3_map'))
+    tr={stamp:tf((.02,.03,.05),.02),pose_stamp:tf((.02,.03,.05),.02)}
+    return stamp,message,pose,tr
+
+
+def test_actual_start_binds_map_payload_alignment_and_exact_local_pose():
+    stamp,message,pose,tr=live_inputs()
+    alignment=stable_alignment(tr,stamp)
+    request,reason=live_request(pose.source_ns,stamp,message,alignment,tr,'test_epoch',pose,1_200_000_000)
+    assert reason is None and request.start_ned_m==pose.position_ned_m!=ENDPOINTS[0]
+    assert request.pose_source_ns==pose.source_ns
+    assert request.map_key.clock_map_id=='test_epoch'
+    assert len(request.map_key.revision.split(':'))==2
+
+    changed=tr.copy()
+    changed[stamp+200_000_000]=tf((.02,.03,.06),.02)
+    assert live_request(pose.source_ns,stamp,message,alignment,changed,'test_epoch',pose,1_200_000_000)[1] == (
+        'map_to_odom_changed_since_snapshot')
+    assert live_request(pose.source_ns,stamp,message,alignment,{stamp:tr[stamp]},'test_epoch',pose,1_200_000_000)[1] == (
+        'current_pose_tf_unbracketed')
+    assert live_request(pose.source_ns,stamp,message,alignment,tr,'previous_epoch',pose,1_200_000_000)[1] == (
+        'map_pose_epoch_mismatch')
+    assert live_request(pose.source_ns+250_000_001,stamp,message,alignment,tr,'test_epoch',pose,1_200_000_000)[1] == (
+        'pose_missing_or_stale')
+
+
+def test_decode_uses_current_start_only_when_requested_and_preserves_map_convention(monkeypatch):
+    stamp,message,pose,tr=live_inputs()
+    alignment=stable_alignment(tr,stamp)
+    request,_=live_request(pose.source_ns,stamp,message,alignment,tr,'test_epoch',pose,1_200_000_000)
+    monkeypatch.setattr(probe.subprocess,'run',lambda *_args,**_kw: None)
+    monkeypatch.setattr(probe,'check_native_file',lambda *_args: None)
+    volume=Volume(np.full((36,36,36),FREE),(-3.,-4.,0.),.25,'local_ned')
+    monkeypatch.setattr(probe,'load_leaves',lambda *_args: volume)
+    task=(stamp,pose.source_ns,1,None)
+    old=probe.decode_and_query(None,message,alignment,task)
+    row=probe.decode_and_query(None,message,alignment,task,request)
+    r,t=alignment[:2]
+    actual_start=probe.FLIP*(r.apply(probe.FLIP*np.asarray(pose.position_ned_m))+t)
+    assert np.allclose(row['three_d']['start_ned_m'],actual_start,rtol=0.,atol=1e-12)
+    assert row['three_d']['all_segments_certified'] is True
+    assert row['path_local_ned_m'][0]==list(pose.position_ned_m)
+    assert row['query_start_pose_source_ns']==pose.source_ns
+    assert row['authorized_for_control'] is False and row['published_commands'] is False
+    assert 'frozen_local_ned_endpoints' not in row
+    assert old['frozen_local_ned_endpoints']==ENDPOINTS and old['three_d']['start_ned_m']!=tuple(actual_start)
