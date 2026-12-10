@@ -112,7 +112,7 @@ def spawn(log,processes,label,argv,extra_env=None):
     return proc
 
 
-def main():
+def main(argv=None, *, output_dir=None, pilot_script=None, extra_topics=(), snapshot_extra=None):
     cli=argparse.ArgumentParser(description=__doc__)
     cli.add_argument('case',choices=('B0','T2'))
     cli.add_argument('feedback_source',choices=('truth','svin2'))
@@ -144,7 +144,7 @@ def main():
     cli.add_argument('--relative-sonar-only',action='store_true',
                      help='one Ping360 measurement path, avoiding correlated native range residuals')
     cli.add_argument('--visual-ransac-budget-gate',action='store_true')
-    args=cli.parse_args()
+    args=cli.parse_args(argv)
     args.msis_sector_bins=(0,35) if args.msis_sector=='right' else (-32,16)
     if (args.sequence<=0 or not 1<=args.domain<=232 or args.domain==73 or
         Path(os.environ.get('STAGE1_BRIDGE_BUILD_ROOT','')).resolve()!=CLOCK):
@@ -175,7 +175,10 @@ def main():
     if args.fault_left_camera and args.feedback_source!='svin2':
         cli.error('camera interruption applies to native SVIn2 only')
     suffix='_fault_left' if args.fault_left_camera else ''
+    # Older Stage 3 runners replace the default declaration in place.
     out=HERE/f'{args.case}_{args.feedback_source}_{args.sequence:02d}{suffix}'
+    if output_dir is not None:
+        out=output_dir
     failed=out.with_name(out.name+'_failed')
     if out.exists() or failed.exists():
         cli.error('run sequence already exists')
@@ -204,6 +207,8 @@ def main():
                  injected_fault='withhold_left_sensor_for_4s_at_task_plus_3s' if args.fault_left_camera else None)
     try:
         scene,assets,cfg=config_snapshot(out,args)
+        if snapshot_extra is not None:
+            snapshot_extra(cfg)
         bridge=CLOCK/'bridge-install'
         sim=bridge/'lib/stonefish_ros2/stonefish_simulator'
         os.environ['LD_LIBRARY_PATH']=f'{bridge}/lib:{os.environ.get("LD_LIBRARY_PATH","")}'
@@ -212,7 +217,7 @@ def main():
             fault_topics=['/stage2/fault/left_image'] if args.fault_left_camera else []
             if args.ping360_relative:
                 fault_topics.append('/stage2_acoustic/relative_xy')
-            launch('bag',['ros2','bag','record','--storage','sqlite3','-o',out/'raw',*TOPICS,*fault_topics])
+            launch('bag',['ros2','bag','record','--storage','sqlite3','-o',out/'raw',*TOPICS,*fault_topics,*extra_topics])
             if args.ping360_relative:
                 front=[sys.executable,ROOT/'stage2/ping360_stream.py',out,out/'ping360.jsonl',
                        '--sector',*args.msis_sector_bins]
@@ -280,7 +285,7 @@ def main():
                                                     else 'horizontal_square_root' if args.horizontal_marginals
                                                     else 'square_root' if args.square_root else 'schur')
             launch('router',route)
-            pilot=launch('pilot',[sys.executable,HERE/'pilot.py','--feedback-source',args.feedback_source,
+            pilot=launch('pilot',[sys.executable,pilot_script or HERE/'pilot.py','--feedback-source',args.feedback_source,
                                   '--config',cfg,'--trace',out/'pilot.jsonl',
                                   *(['--resume-bench-task'] if args.resume_bench_task else [])])
             launch('stonefish',[sim,assets,scene,'100.0','640','480','low','--ros-args','-r','__ns:=/stage1_sim',

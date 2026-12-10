@@ -25,7 +25,8 @@ class StationHoldConfig:
     pose_max_age_ns: int = 250_000_000
     velocity_max_age_ns: int = 250_000_000
     brake_exit_mps: float = .05
-    rebrake_mps: float = .09
+    rebrake_mps: float = .09  # Hold or zero translation reference.
+    return_rebrake_mps: float = .20
     brake_dwell_ns: int = 300_000_000
     brake_timeout_ns: int = 5_000_000_000
     speed_filter_tau_s: float = .12
@@ -38,12 +39,14 @@ class StationHoldConfig:
         times = (self.input_max_age_ns, self.pose_max_age_ns,
                  self.velocity_max_age_ns, self.brake_dwell_ns, self.brake_timeout_ns)
         values = (self.joystick_deadzone, self.brake_exit_mps, self.rebrake_mps,
+                  self.return_rebrake_mps,
                   self.speed_filter_tau_s, self.arrival_radius_m, self.return_gain_per_s,
                   self.return_speed_mps, self.return_accel_mps2)
         if not (all(type(t) is int and t>0 for t in times)
                 and all(isfinite(x) and x>0 for x in values)
                 and self.joystick_deadzone < 1.
-                and self.brake_exit_mps < self.rebrake_mps
+                and self.brake_exit_mps < self.rebrake_mps < self.return_rebrake_mps
+                and self.return_speed_mps < self.return_rebrake_mps
                 and self.brake_dwell_ns < self.brake_timeout_ns):
             raise ValueError('invalid station hold configuration')
 
@@ -222,7 +225,11 @@ class StationHold:
             self._start_brake(now_ns)
             return self._automatic('locked_on_release',reset=True)
 
-        if self._mode!='brake' and self._speed>=cfg.rebrake_mps:
+        # Normal commanded return can exceed the hold disturbance threshold.
+        # A hold or vetoed (zero-reference) return retains the tighter guard.
+        overspeed = (cfg.return_rebrake_mps if self._mode=='return' and self._command!=ZERO
+                     else cfg.rebrake_mps)
+        if self._mode!='brake' and self._speed>=overspeed:
             self._start_brake(now_ns)
             return self._automatic('rebrake')
 

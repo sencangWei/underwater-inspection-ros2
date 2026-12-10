@@ -159,3 +159,22 @@ def test_rejects_same_stamp_with_conflicting_values():
     step(h,60,axes=.5)
     assert step(h,80,joy_t=60).reason=='inconsistent_joystick_stamp'
     assert step(h,100).target is None
+
+
+
+def test_return_speed_and_overspeed_use_distinct_thresholds():
+    h = StationHold(CFG)
+    arm(h, speed=0.)
+    for t in (40, 60, 80, 100):
+        cmd = step(h,t,x=1.)
+    assert cmd.mode=='return'
+    for t in range(120, 1_000, 20):
+        cmd = step(h,t,x=1.,speed=-.15)
+        assert cmd.mode=='return'
+    assert hypot(*cmd.velocity_ne_mps)==pytest.approx(CFG.return_speed_mps)
+    assert step(h,1_100,x=1.,speed=-.3).reason=='rebrake'
+
+
+def test_return_guard_cannot_trip_at_command_cap():
+    with pytest.raises(ValueError,match='invalid station hold configuration'):
+        StationHoldConfig(return_rebrake_mps=.15)

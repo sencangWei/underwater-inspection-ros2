@@ -6,6 +6,21 @@
 - `run_hold_actuation_preflight.sh FIXED_B0_CONFIG NEW_OUTPUT_DIR` 保持艇体固定，在独立 ROS 域上通过真值路由、已安装的 50 Hz 分配器和 Stonefish 实测实际推力阶跃。使用冻结快照，不会从固定架结果推断摇杆回中停距，亦不是正式 BR/H 矩阵。
 - B0 自由艇体正式 BR/H 测试按既有文档用人工手柄输入，先真值表 A，再 SVIn2 表 B。有流 H3 固定同一场景及同一控制设置对比扰动观测器开关。记录真实漂移、估计漂移、限幅和推力抖动。后续再进入 T2/T5。
 
+## B0 自由艇体功能冒烟
+
+本运行使用程序发布标准 ROS Joy 消息，在 B0 启动支撑解除后前推、回中，并记录现有推进器分配器驱动自由艇体的实测仿真响应。只允许真值水平反馈和独立 Bar30 压力深度。回中源戳锁点，先给零水平速度参考刹车，再在已知空旷走廊内回拉。走廊与场景接触订阅是本地实验保护，不是在线感知避障。不会接入活动飞控。
+
+在已有源戳版 Stonefish 1.6 构建的仓库根目录运行。DDS 域须为空闲隔离域，序号换到新值。
+
+```bash
+source scripts/env.sh
+export STAGE1_BRIDGE_BUILD_ROOT="$PWD/.local/stage2-sample-clock"
+source stage1/bridge/setup.sh
+python3 stage4/run_b0_hold_smoke.py --sequence 4 --domain 214
+```
+
+运行保留原始 ROS bag、控制 JSONL、启动日志和配置快照。退出为零要求通过 `hold_score.json` 的脚本功能检查，状态依次为刹车、回拉、保持，持续保持至少 10 秒。结果不计入正式人工表 A，也不能证明 SVIn2 表 B 或抗流达标。保持状态持续时间不等于全程在 ±5 cm 内。
+
 ## 早期独立规划演示 · 不计定点验收
 
 只验证规划能否用深度绕过横跨通道的管道。使用已知仿真障碍图，不接 ROS、定位、地图接收或控制。坐标采用 NED，第三轴为深度，向下为正。
