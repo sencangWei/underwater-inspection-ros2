@@ -5,6 +5,7 @@ from hashlib import sha256
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import sys
 from types import ModuleType
@@ -23,6 +24,41 @@ from pipe_survey_reference import (
 HERE = Path(__file__).resolve().parent
 REFERENCE = HERE / 'contour_multiview_reference.py'
 WALL_TIMEOUT = 96
+STAGE4 = ROOT / 'stage4'
+OFFSCREEN_MARKER = 'STAGE4_OFFSCREEN_LOADING_THREAD=disabled'
+
+
+def apply_demo_stereo(config, budget):
+    """Change both simulated sensors and their matched native calibration."""
+    if str(STAGE4) not in sys.path:
+        sys.path.append(str(STAGE4))
+    from run_b0_hold_smoke import apply_stereo_raster
+
+    application = config / 'svin2-application.yaml'
+    if len(re.findall(r'^resizeFactor: 1\.0$', application.read_text(), re.M)) != 1:
+        raise ValueError('native 720p live mapping requires resizeFactor=1.0')
+    condition = config / 'condition.yaml'
+    updated, count = re.subn(r'^camera_profile: 480p$', 'camera_profile: 720p',
+                             condition.read_text(), flags=re.M)
+    if count != 1:
+        raise ValueError('expected one original 480p camera profile')
+    apply_stereo_raster(config, 720)
+    condition.write_text(updated)
+    if budget:
+        from demo_svin2_profile import apply_svin2_demo_budget
+        apply_svin2_demo_budget(config)
+        shutil.copy2(STAGE4 / 'demo_svin2_profile.py', config / 'demo_svin2_profile.py')
+
+
+def verified_offscreen_core(provenance, frozen_core):
+    proof = json.loads(provenance.read_text())
+    core = Path(proof['library']).resolve()
+    if (core.name != frozen_core.name
+            or proof.get('runtime_marker') != OFFSCREEN_MARKER
+            or sha256(core.read_bytes()).hexdigest() != proof['library_sha256']
+            or sha256(frozen_core.read_bytes()).hexdigest() != proof['baseline_sha256']):
+        raise ValueError('offscreen core provenance does not match the frozen core and runtime marker')
+    return core
 
 
 def main():
@@ -43,6 +79,12 @@ def main():
     ap.add_argument('--pipe-bay-floor-look', action='store_true', help='aim both bay cameras down together')
     ap.add_argument('--pipe-bay-live-map', action='store_true', help='record native RTAB 3D maps during the bay survey')
     ap.add_argument('--pipe-bay-live-query', action='store_true', help='also run the read-only three-dimensional query during capture')
+    ap.add_argument('--pipe-camera-height', type=int, choices=(720,),
+                    help='use native 1280x720 stereo in the live functional bay')
+    ap.add_argument('--pipe-demo-estimator-budget', action='store_true',
+                    help='apply the experimental workload limit without reducing native 720p resolution')
+    ap.add_argument('--pipe-offscreen-core-build', type=Path,
+                    help='pin the Stage 4 offscreen-loading-only core for live mapping')
     ap.add_argument('--pipe-display-hz', type=int, choices=(5,20), help='change only diagnostic spectator presentation rate')
     ap.add_argument('--pipe-stereo-readback', choices=('async','sync'),
                     help='compare stereo buffer readback only, with native RGBA retained')
@@ -62,6 +104,10 @@ def main():
         ap.error('--pipe-bay-live-map requires --pipe-functional-bay')
     if args.pipe_bay_live_query and not args.pipe_bay_live_map:
         ap.error('--pipe-bay-live-query requires --pipe-bay-live-map')
+    if (args.pipe_camera_height or args.pipe_demo_estimator_budget or args.pipe_offscreen_core_build) and not args.pipe_bay_live_map:
+        ap.error('720p, demo budget and offscreen options require --pipe-bay-live-map')
+    if args.pipe_demo_estimator_budget and args.pipe_camera_height != 720:
+        ap.error('--pipe-demo-estimator-budget requires --pipe-camera-height 720')
     if args.pipe_full_qr_build and not pipe_diagnostic:
         ap.error('--pipe-full-qr-build is limited to the experimental cross-pipe routes')
     if (args.pipe_display_hz is not None or args.pipe_stereo_readback is not None) and not args.pipe_timing:
@@ -122,6 +168,14 @@ def main():
              "                raise RuntimeError('requested full-state QR marker missing')\n"
              "            if args.covariance_target_qr and "),
         ]
+    if args.pipe_offscreen_core_build:
+        edits.append((
+            '            if args.covariance_target_qr and ',
+            f'            if {OFFSCREEN_MARKER!r} not in (out/\'run.log\').read_text().splitlines():\n'
+            "                summary['completed']=False\n"
+            "                raise RuntimeError('requested offscreen-loading marker missing')\n"
+            '            if args.covariance_target_qr and ',
+        ))
     for old, new in edits:
         if src.count(old) != 1:
             raise RuntimeError('comparison runner output or timeout contract changed')
@@ -130,6 +184,13 @@ def main():
     runner.__file__ = str(SOURCE)
     runner.__dict__.update(STAGE3_OUTPUT=out, STAGE3_WALL_TIMEOUT=timeout_s)
     exec(compile(src, str(SOURCE), 'exec'), runner.__dict__)
+    offscreen_core = None
+    if args.pipe_offscreen_core_build:
+        try:
+            offscreen_core = verified_offscreen_core(args.pipe_offscreen_core_build,
+                                                    runner.CLOCK/'core-install/lib/libStonefish.so')
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            ap.error(f'invalid offscreen core build: {error}')
     if build:
         candidate = Path(build['candidate']).resolve()
         if (build.get('passed') is not True or build.get('only_replaced_archive_members')!=['Map.cpp.o']
@@ -158,6 +219,8 @@ def main():
 
     def config_snapshot(result, options):
         scene, assets, conf = config_original(result, options)
+        if args.pipe_camera_height:
+            apply_demo_stereo(conf, args.pipe_demo_estimator_budget)
         if args.cross_pipe:
             install_fixture(scene)
         if args.pipe_floor_look or args.pipe_bay_floor_look:
@@ -173,6 +236,8 @@ def main():
                 shutil.copy2(RUNTIME.parent/'versions.tsv',conf/'rtabmap_versions.tsv')
         if build:
             shutil.copy2(args.pipe_full_qr_build,conf/'native-build.json')
+        if offscreen_core:
+            shutil.copy2(args.pipe_offscreen_core_build,conf/'offscreen-core-build.json')
         if graphics_env:
             (conf/'graphics_env.json').write_text(json.dumps(graphics_env,indent=2)+'\n')
         filenames = {'contour_multiview_reference.py','contour_survey_reference.py',
@@ -183,9 +248,14 @@ def main():
             filenames.add('probe_live_bay_3d.py')
         for filename in sorted(filenames):
             shutil.copy2(HERE / filename, conf / filename)
+        demo = ''
+        if args.pipe_camera_height:
+            demo += f'camera_profile=720p-native\ndemo_estimator_budget={int(args.pipe_demo_estimator_budget)}\n'
+        if offscreen_core:
+            demo += f'offscreen_runtime_marker={OFFSCREEN_MARKER}\n'
         (conf / 'survey-profile.txt').write_text(
             f'feedback=svin2\nseconds={task_s}\nwall_timeout_s={timeout_s}\n'
-            f'route={route}\nflags={" ".join(PROFILE)}\n')
+            f'route={route}\nflags={" ".join(PROFILE)}\n{demo}')
         return scene, assets, conf
 
     def spawn(log, processes, label, cmd, env=None):
@@ -204,6 +274,11 @@ def main():
                     spawn_original(log,processes,name,command,runtime_environment(RUNTIME))
         if label == 'stonefish' and graphics_env:
             env = {**(env or {}),**graphics_env}
+        if label == 'stonefish' and offscreen_core:
+            # Only the simulator loads the isolated core. Keep nominal rendering and
+            # the existing runtime's patched SDL path after the verified core.
+            env = {**(env or {}), 'SDL_VIDEODRIVER':'offscreen',
+                   'LD_LIBRARY_PATH':f'{offscreen_core.parent}:{os.environ["LD_LIBRARY_PATH"]}'}
         return spawn_original(log, processes, label, cmd, env)
 
     runner.spawn, runner.config_snapshot = spawn, config_snapshot
