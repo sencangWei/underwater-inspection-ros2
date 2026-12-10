@@ -6,6 +6,7 @@ from collections import Counter
 import csv
 from functools import partial
 import json
+import math
 from pathlib import Path
 import sqlite3
 import sys
@@ -49,7 +50,12 @@ def sector_phases(beams, initial, changes):
         # The sensor capture tick can be one physics step behind the latest
         # /clock already observed by the command client. Only a bearing never
         # present in the previous sector identifies the start.
-        earliest = change['requested_source_ns'] - 10_000_000
+        requested = change['requested_source_ns']
+        # Stonefish converts both stamps from floating seconds. At long
+        # epochs a single 10 ms tick can differ by one float ULP after
+        # nanosecond conversion. Do not skip the measured edge for that.
+        precision_ns = math.ceil(math.ulp(requested / NS) * NS)
+        earliest = requested - 10_000_000 - precision_ns
         start = next((b['stamp_ns'] for b in beams
                       if earliest <= b['stamp_ns'] < next_switch
                       and b['bearing_bin'] == low), None)

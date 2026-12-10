@@ -38,6 +38,21 @@ def test_measured_new_edge_can_precede_service_observer_tick_by_one_physics_tick
         ((-32,16),[old]), ((-63,1),[transition,subsequent])]
 
 
+def test_float_roundoff_preserves_measured_switch_edge_without_adding_a_tick():
+    # Actual 4090D T2 capture: first native low-edge pulse was 10 ms + 2 ns
+    # before the requested service tick at this absolute source epoch.
+    requested = 33_090_128_738_186_002
+    old = beam(requested-40_000_002, -2)
+    transition = beam(requested-10_000_002, -63)
+    next_beam = beam(requested+9_999_998, -62)
+    later_turnaround = beam(requested+2_659_999_998, -63)
+    change = [dict(requested_source_ns=requested, ack_source_ns=requested, sector=[-63,1])]
+    assert sector_phases([old,transition,next_beam,later_turnaround],(-44,16),change) == [
+        ((-44,16),[old]), ((-63,1),[transition,next_beam,later_turnaround])]
+    with pytest.raises(ValueError, match='starting bearing'):
+        sector_phases([old,beam(requested-10_000_005,-63),next_beam],(-44,16),change)
+
+
 def test_longest_gap_counts_start_and_end_even_with_no_accepted_pair():
     seconds = 10**9
     assert biggest_gap([], 3*seconds, 10*seconds) == 7
