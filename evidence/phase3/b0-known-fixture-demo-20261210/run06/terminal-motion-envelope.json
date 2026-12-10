@@ -1,0 +1,39 @@
+{
+  "scope": "offline source-timestamp comparison; truth was not a control input",
+  "stop_log": {
+    "event": "live_bay_tracking_stop",
+    "source_ns": 19863057685827002,
+    "feedback_source": "svin2",
+    "reason": "known_local_sweep_motion_outside_envelope",
+    "depth_hold_m": 2.483327833506958
+  },
+  "stop_after_handoff_s": 129.030000001,
+  "/stage2/feedback/odometry": {
+    "source_age_ms": 50.000002,
+    "body_horizontal_velocity_mps": [
+      -0.05183494368829909,
+      0.030943297168444447
+    ],
+    "horizontal_speed_mps": 0.06036844396556698,
+    "max_abs_roll_pitch_rad": 0.015615953385262449,
+    "yaw_rate_rad_s": 0.0,
+    "thresholds_exceeded": [
+      "horizontal_speed"
+    ]
+  },
+  "/bluerov2/odometry": {
+    "source_age_ms": 0.0,
+    "body_horizontal_velocity_mps": [
+      0.017689069774362576,
+      -0.009266600583734722
+    ],
+    "horizontal_speed_mps": 0.0199693033393942,
+    "max_abs_roll_pitch_rad": 0.01607911699782827,
+    "yaw_rate_rad_s": -0.0008700219412338812,
+    "thresholds_exceeded": []
+  },
+  "/stage2/feedback/depth": {
+    "source_age_ms": 60.000002,
+    "bar30_depth_m": 2.448931965436396
+  }
+}
