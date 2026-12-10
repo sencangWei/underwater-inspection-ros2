@@ -87,6 +87,22 @@ def apply_stereo_raster(config, height):
     application.write_text(revised)
 
 
+def limit_physics_workers(world, workers):
+    """Use Stonefish ScenarioParser::ParseSolver's native worker setting."""
+    model = ET.parse(world)
+    root = model.getroot()
+    solvers = root.findall('solver')
+    if root.tag != 'scenario' or len(solvers) > 1:
+        raise ValueError('ambiguous Stonefish solver section')
+    solver = solvers[0] if solvers else ET.SubElement(root, 'solver')
+    threading = solver.findall('multithreading')
+    if len(threading) > 1:
+        raise ValueError('ambiguous physics worker setting')
+    item = threading[0] if threading else ET.SubElement(solver, 'multithreading')
+    item.set('max_physics_threads', str(workers))
+    model.write(world, encoding='utf-8', xml_declaration=True)
+
+
 def prepare_current_step(config):
     """Freeze the no-current approach and the existing B1 surveyed scene."""
     world = config/'world.scn'
@@ -157,6 +173,8 @@ def snapshot_extra(config, source, build_manifest, pace, pace_build, render_conf
         encoding='utf-8',
     )
     (config/'render_lane.json').write_text(json.dumps(render_config, indent=2)+'\n')
+    if render_config.get('physics_workers') is not None:
+        limit_physics_workers(config/'world.scn', render_config['physics_workers'])
     if headless:
         physics = {
             'case': case, 'fixture_east_limit_m': 1.0 if case == 'B1' else .32,
@@ -322,6 +340,8 @@ def main():
                      help='isolate a two-iteration solver A/B within the explicit B0 demo estimator budget')
     cli.add_argument('--demo-keyframe-limit', type=int, choices=(2,),
                      help='isolate a smaller retained camera graph within the explicit clear-water B0 budget')
+    cli.add_argument('--physics-workers', type=int, choices=(4,),
+                     help='isolate a four-worker Stonefish physics pool on the native 720p B0 lane')
     cli.add_argument('--demo-pair-neutral', action='store_true',
                      help='one zero-horizontal cycle awaiting a valid notified odometry pair, B0 demo only')
     cli.add_argument('--trace-visual-support', action='store_true',
@@ -352,6 +372,8 @@ def main():
         cli.error('demo optimizer iterations require --demo-estimator-budget')
     if args.demo_keyframe_limit is not None and not args.demo_estimator_budget:
         cli.error('demo keyframe limit requires --demo-estimator-budget')
+    if args.physics_workers is not None and not args.demo_estimator_budget:
+        cli.error('physics worker comparison requires --demo-estimator-budget')
     if args.demo_pair_neutral and not (args.demo_estimator_budget and args.dispatch_on_pair):
         cli.error('demo neutral pair join requires the explicit estimator budget and exact-pair dispatch')
     if (args.estimator_image_height is not None
@@ -471,6 +493,7 @@ def main():
                          demo_estimator_budget=args.demo_estimator_budget,
                          demo_optimizer_iterations=args.demo_optimizer_iterations,
                          demo_keyframe_limit=args.demo_keyframe_limit,
+                         physics_workers=args.physics_workers,
                          demo_pair_neutral=args.demo_pair_neutral,
                          trace_visual_support=args.trace_visual_support,
                          render_core_probe=bool(args.render_core_probe),
@@ -519,6 +542,9 @@ def main():
             raise ValueError('requested stereo poll rate proof missing')
         if args.render_tick_hz is not None and f'STAGE4_RENDER_TICK_HZ={args.render_tick_hz}' not in log:
             raise ValueError('requested render tick rate proof missing')
+        if (args.physics_workers is not None
+                and f'Multithreading physics using {args.physics_workers} threads.' not in log):
+            raise ValueError('requested Stonefish physics worker count not applied')
         if core_required and any(
                 f'{k}={v}' not in log for k,v in RENDER_PROFILES[args.render_profile].items()):
             raise ValueError('requested render behaviour marker missing')

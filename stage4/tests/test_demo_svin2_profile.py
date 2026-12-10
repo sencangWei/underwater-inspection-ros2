@@ -6,7 +6,8 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from demo_svin2_profile import apply_svin2_demo_budget, pending_pose_notice
-from run_b0_hold_smoke import PHASE2, scale_intrinsics
+from run_b0_hold_smoke import PHASE2, limit_physics_workers, scale_intrinsics
+from xml.etree import ElementTree as ET
 
 
 def test_limits_preserve_raw_raster_clock_and_four_sensor_flags(tmp_path):
@@ -63,3 +64,16 @@ def test_neutral_join_is_new_inside_age_same_epoch_and_exact_status_only():
     assert not pending_pose_notice(status, 100, 'different', 85, False, 15)
     assert not pending_pose_notice(status, 100, 'same', 90, False, 15)
     assert not pending_pose_notice(dict(status, horizontal_valid=False), 100, 'same', 85, False, 15)
+
+
+@pytest.mark.parametrize('solver', ['', '<solver><erp value=".2"/></solver>'])
+def test_physics_workers_are_an_isolated_stonefish_solver_option(tmp_path, solver):
+    world = tmp_path/'world.scn'
+    world.write_text(f'<scenario>{solver}<environment><ocean waves="unchanged"/>'
+                     '</environment></scenario>')
+    limit_physics_workers(world, 4)
+    root = ET.parse(world).getroot()
+    assert root.find('solver/multithreading').attrib == {'max_physics_threads': '4'}
+    assert root.find('environment/ocean').attrib == {'waves': 'unchanged'}
+    if solver:
+        assert root.find('solver/erp').attrib == {'value': '.2'}
