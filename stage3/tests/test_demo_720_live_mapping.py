@@ -1,5 +1,6 @@
 from hashlib import sha256
 import json
+import os
 from pathlib import Path
 import sys
 from xml.etree import ElementTree as ET
@@ -8,7 +9,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from run_b0_multiview_survey import (OFFSCREEN_MARKER, PHASE2, apply_demo_stereo,
-                                     main, verified_offscreen_core)
+                                     demo_command, main, verified_offscreen_core)
 
 
 def test_stereo_snapshot_keeps_native_raster(tmp_path):
@@ -62,3 +63,36 @@ def test_offscreen_core_requires_matching_marker_and_hashes(tmp_path):
     manifest.write_text(json.dumps({**proof, 'runtime_marker':'incorrect'}))
     with pytest.raises(ValueError, match='runtime marker'):
         verified_offscreen_core(manifest, frozen)
+
+
+@pytest.mark.parametrize('extra', [
+    ['--pipe-native-cpus', '2'],
+    ['--pipe-native-cpus', '2', '--pipe-aux-cpus', '2,3'],
+    ['--pipe-native-cpus', '99', '--pipe-aux-cpus', '3'],
+])
+def test_demo_split_cpus_require_both_disjoint_allowed_masks(monkeypatch, extra):
+    monkeypatch.setattr(os, 'sched_getaffinity', lambda pid: {2,3,4})
+    monkeypatch.setattr(sys, 'argv', ['run_b0_multiview_survey.py', '--cross-pipe',
+                        '--pipe-functional-bay', '--pipe-bay-live-map', '--pipe-camera-height', '720', *extra])
+    with pytest.raises(SystemExit) as error:
+        main()
+    assert error.value.code == 2
+
+
+def test_immediate_router_dispatch_requires_opt_in_720p(monkeypatch):
+    monkeypatch.setattr(sys, 'argv', ['run_b0_multiview_survey.py', '--cross-pipe',
+                        '--pipe-functional-bay', '--pipe-bay-live-map', '--pipe-dispatch-on-pair'])
+    with pytest.raises(SystemExit) as error:
+        main()
+    assert error.value.code == 2
+
+
+def test_affinity_covers_mapping_jobs_and_exact_pair_only_reaches_router():
+    argv = ['/executable', 'option']
+    assert demo_command('svin2', argv, {4,3}, {8,7}, True) == ['taskset','--cpu-list','3,4',*argv]
+    assert demo_command('router', argv, {4,3}, {8,7}, True) == [
+        'taskset','--cpu-list','7,8',*argv,'--dispatch-on-pair']
+    for label in ('stonefish','bag','pilot','rtabmap','stage3_inputs','stage3_observer','pipe_3d_query'):
+        assert demo_command(label, argv, {4,3}, {8,7}, True) == ['taskset','--cpu-list','7,8',*argv]
+    assert demo_command('router', argv, None, None, False) == argv
+    assert argv == ['/executable', 'option']

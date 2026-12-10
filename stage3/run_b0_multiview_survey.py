@@ -28,6 +28,23 @@ STAGE4 = ROOT / 'stage4'
 OFFSCREEN_MARKER = 'STAGE4_OFFSCREEN_LOADING_THREAD=disabled'
 
 
+def demo_cpu_mask(value):
+    if str(STAGE4) not in sys.path:
+        sys.path.append(str(STAGE4))
+    from run_b0_hold_smoke import cpu_mask
+
+    return cpu_mask(value)
+
+
+def demo_command(label, argv, native_cpus, aux_cpus, dispatch_on_pair):
+    if label == 'router' and dispatch_on_pair:
+        argv = [*argv, '--dispatch-on-pair']
+    mask = native_cpus if label == 'svin2' else aux_cpus
+    if mask:
+        argv = ['taskset', '--cpu-list', ','.join(map(str, sorted(mask))), *argv]
+    return argv
+
+
 def apply_demo_stereo(config, budget):
     """Change both simulated sensors and their matched native calibration."""
     if str(STAGE4) not in sys.path:
@@ -85,6 +102,12 @@ def main():
                     help='apply the experimental workload limit without reducing native 720p resolution')
     ap.add_argument('--pipe-offscreen-core-build', type=Path,
                     help='pin the Stage 4 offscreen-loading-only core for live mapping')
+    ap.add_argument('--pipe-native-cpus', type=demo_cpu_mask,
+                    help='assign SVIn2 to comma-separated CPU IDs for native 720p live mapping')
+    ap.add_argument('--pipe-aux-cpus', type=demo_cpu_mask,
+                    help='assign simulation and all mapping jobs to disjoint comma-separated CPU IDs')
+    ap.add_argument('--pipe-dispatch-on-pair', action='store_true',
+                    help='enable the Stage 4 immediate exact-pair dispatch policy on the feedback router')
     ap.add_argument('--pipe-display-hz', type=int, choices=(5,20), help='change only diagnostic spectator presentation rate')
     ap.add_argument('--pipe-stereo-readback', choices=('async','sync'),
                     help='compare stereo buffer readback only, with native RGBA retained')
@@ -108,6 +131,13 @@ def main():
         ap.error('720p, demo budget and offscreen options require --pipe-bay-live-map')
     if args.pipe_demo_estimator_budget and args.pipe_camera_height != 720:
         ap.error('--pipe-demo-estimator-budget requires --pipe-camera-height 720')
+    split_cpus = args.pipe_native_cpus is not None or args.pipe_aux_cpus is not None
+    explicit_dispatch = split_cpus or args.pipe_dispatch_on_pair
+    if explicit_dispatch and not (args.pipe_camera_height == 720 and args.pipe_bay_live_map):
+        ap.error('affinity and pair dispatch require the native 720p live functional bay')
+    if split_cpus and (not args.pipe_native_cpus or not args.pipe_aux_cpus
+                       or args.pipe_native_cpus & args.pipe_aux_cpus):
+        ap.error('provide both non-overlapping --pipe-native-cpus and --pipe-aux-cpus masks')
     if args.pipe_full_qr_build and not pipe_diagnostic:
         ap.error('--pipe-full-qr-build is limited to the experimental cross-pipe routes')
     if (args.pipe_display_hz is not None or args.pipe_stereo_readback is not None) and not args.pipe_timing:
@@ -207,6 +237,9 @@ def main():
         if not (RUNTIME/'opt/ros/humble/lib/rtabmap_slam/rtabmap').is_file():
             ap.error('the archived RTAB-Map runtime is unavailable')
 
+    def placed_command(label, argv):
+        return demo_command(label, argv, args.pipe_native_cpus, args.pipe_aux_cpus, args.pipe_dispatch_on_pair)
+
     def live_jobs(result, conf):
         jobs = mapping_jobs(result,conf)
         if args.pipe_bay_live_query:
@@ -215,7 +248,7 @@ def main():
                                      '--output', str(result/'live_3d_queries.jsonl'),
                                      '--task-seconds', str(BAY_SECONDS),
                                      '--ros-args','-p','use_sim_time:=true']
-        return jobs
+        return {label: placed_command(label, argv) for label, argv in jobs.items()}
 
     def config_snapshot(result, options):
         scene, assets, conf = config_original(result, options)
@@ -238,6 +271,12 @@ def main():
             shutil.copy2(args.pipe_full_qr_build,conf/'native-build.json')
         if offscreen_core:
             shutil.copy2(args.pipe_offscreen_core_build,conf/'offscreen-core-build.json')
+        if explicit_dispatch:
+            schedule = {'native_cpus': sorted(args.pipe_native_cpus or ()),
+                        'aux_cpus': sorted(args.pipe_aux_cpus or ()),
+                        'router_dispatch_on_pair': args.pipe_dispatch_on_pair,
+                        'scope': 'combined live deployment profile, not single-variable evidence'}
+            (conf/'live_execution_profile.json').write_text(json.dumps(schedule,indent=2)+'\n')
         if graphics_env:
             (conf/'graphics_env.json').write_text(json.dumps(graphics_env,indent=2)+'\n')
         filenames = {'contour_multiview_reference.py','contour_survey_reference.py',
@@ -279,7 +318,7 @@ def main():
             # the existing runtime's patched SDL path after the verified core.
             env = {**(env or {}), 'SDL_VIDEODRIVER':'offscreen',
                    'LD_LIBRARY_PATH':f'{offscreen_core.parent}:{os.environ["LD_LIBRARY_PATH"]}'}
-        return spawn_original(log, processes, label, cmd, env)
+        return spawn_original(log, processes, label, placed_command(label, cmd), env)
 
     runner.spawn, runner.config_snapshot = spawn, config_snapshot
     contacts = CONTACTS + ('pipeline',) if args.cross_pipe else CONTACTS
