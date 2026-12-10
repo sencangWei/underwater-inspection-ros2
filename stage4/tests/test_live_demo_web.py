@@ -25,6 +25,7 @@ def test_loopback_routes_and_stale_preview(tmp_path):
                 assert '水下机器人' in html and '已知地图绕管 · 真值控制对照' in html
                 assert '在线规划跟踪' in html and 'pipe_actual' in html
                 assert '二维俯视投影' in html and 'query_path' in html and '三维规划地图' in html
+                assert '墙钟频率' in html and 'gyro_rad_s' in html and 'bin_count' in html
                 assert page.headers['X-Content-Type-Options']=='nosniff'
             with pytest.raises(HTTPError) as missing:
                 urlopen(base+'/status.json',timeout=2)

@@ -6,12 +6,12 @@
 
 | 片段 | 现场看什么 | 已验证边界 |
 |---|---|---|
-| B0 原生 720p 建图 | 实时相机、IMU、Bar30、逐束 Ping360，原生 3D OctoMap、占据图俯视投影、三维查询剖面 | 采用明确标注的 0.60 倍墙钟节奏。ROV 按采集航线运动，在线查询只读，不驱动推进器。灰色是未知，不能通行。 |
+| B0 原生 720p 建图 | 实时相机、IMU、Bar30、逐束 Ping360，原生 3D OctoMap、占据图俯视投影、三维查询剖面 | #98 在 0.60 倍墙钟下记录 62 条三维地图，四次查询为两次 STOP、两次三维通过，定深均 STOP。ROV 按采集航线运动，在线查询只读，不驱动推进器。 |
 | P01 绕管跟踪 | 同深路线被挡，规划器生成下潜绕行路线，Stonefish 中的艇跟随，计划与实际轨迹并排显示 | 已知地图和真值位置反馈，专测控制，不是在线建图闭环。云端 #01 无碰撞，最小艇体净距 0.235 m，到达误差 0.118 m。 |
 | B1 锁点后抗流 | 前推、松杆、刹车、拉回、保持。确认锁点后向东注入 0.30 m/s 水流 | 真值反馈对照。云端 #11/#12 从水流确认后均保持至少 10 仿真秒，峰值偏移 12.10 ± 0.02 cm，10 秒偏移 1.24 ± 0.01 cm（n=2，样本标准差）。 |
 | B0 SVIn2 锁点 | 原生 720p、同一程序手柄，显示控制状态和估计新鲜度，末尾对照独立真值审计 | 云端 #102，0.60 倍墙钟，真值仅录包供离线评测。10 仿真秒保持窗口峰值 5.06 cm，末值 1.43 cm；单次功能演示。 |
 
-浏览器只读。当前桌面 SSH 转发端口为 **8768**（建图）、**8767**（绕管）、**8765**（B1 抗流）。没有新消息时显示陈旧状态，不能拿旧画面冒充正在运行。原始双目 1280×720；浏览器预览为减轻传输单独缩小，不影响录包和 SVIn2。
+浏览器只读。当前桌面 SSH 转发端口为 **8769**（建图）、**8767**（绕管）、**8765**（B1 抗流）。没有新消息时显示陈旧状态，不能拿旧画面冒充正在运行。原始双目 1280×720，浏览器左目预览为减轻传输单独缩小，不影响双目录包和 SVIn2。
 
 用云端仓库根目录和已部署的 `activate-720p.sh`，换未占用的序号逐段跑。不要并发运行重载的建图和锁点。监视器的 `--pilot-log` 与 `--query-log` 必须指向当次目录，ROS 域亦需对应。原速 720p 的反馈过期问题仍未通过，不通过放宽 250 ms 准入或切换真值掩盖。
 
@@ -35,6 +35,26 @@ python3 stage4/run_b0_hold_smoke.py --case B0 --feedback-source svin2 --camera-h
   --render-core-probe "$off" --omit-stereo-gpu-trace --wall-timeout-s 180 \
   --wall-pace .60 --paced-simulator-build "$pace" --sequence ESTSEQ --domain 214
 ```
+
+重跑时，监视器与运行命令分开启动。以下以云端建图为例，其他片段换各自的证据目录和 ROS 域，省略查询日志。已知地图跟踪和真值纯物理对照没有左目预览，省略 `--preview`。
+
+```bash
+source /root/autodl-tmp/stage4/activate-720p.sh
+export ROS_LOCALHOST_ONLY=1 ROS_DOMAIN_ID=212
+ros="$PWD/.local/stage3-humble/root/opt/ros/humble"
+export LD_LIBRARY_PATH="$ros/lib:$ros/lib/x86_64-linux-gnu:$LD_LIBRARY_PATH"
+export AMENT_PREFIX_PATH="$ros:$AMENT_PREFIX_PATH"
+export PYTHONPATH="$ros/local/lib/python3.10/dist-packages:$ros/lib/python3.10/site-packages:$PYTHONPATH"
+run=evidence/phase3/B0_svin2_cross_pipe_survey_SEQ
+status=$(mktemp /tmp/stage4-live.XXXXXX.json)
+python3 stage4/live_demo_monitor.py --json-out "$status" --pilot-log "$run/pilot.jsonl" \
+  --query-log "$run/live_3d_queries.jsonl" --quiet &
+monitor_pid=$!
+trap 'kill "$monitor_pid" 2>/dev/null || true' EXIT
+python3 stage4/live_demo_web.py --status "$status" --port 8770 --preview --preview-fps 2
+```
+
+浏览器访问前，把云端的 8770 转发到本地回环。网页自身不提供控制入口。演示结束后，用 `audit_hold_smoke_truth.py` 对估计反馈的锁点试次做独立真值审计。
 
 ## 整场原速验收目标
 

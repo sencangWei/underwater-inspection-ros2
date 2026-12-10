@@ -18,13 +18,14 @@ HTML = '''<!doctype html><html lang="zh"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>水下机器人 · 实时演示</title><style>
 *{box-sizing:border-box}body{color:#e9f7ff;background:#102331;font:16px system-ui;margin:24px auto;max-width:1080px;padding:0 16px}
+[hidden]{display:none!important}
 h1{font-size:28px;margin-bottom:4px}h2{font-size:18px;margin-top:0}p{color:#bcd6e1}main{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}
 section{padding:16px;background:#193443;border:1px solid #315464;border-radius:12px}#camera{grid-column:1/-1}img{display:block;max-width:100%;width:640px;border-radius:6px}
 dl{display:grid;grid-template-columns:116px 1fr;gap:7px;margin-bottom:0}dt{color:#a8c5d3}dd{margin:0;overflow-wrap:anywhere}small{color:#aac9d5}
 svg{width:100%;max-width:520px;height:auto;margin-top:10px}svg text{fill:#aac9d5;font-size:12px}
 canvas{width:100%;max-width:360px;image-rendering:pixelated;aspect-ratio:auto;margin-top:8px;border:1px solid #496574}
 </style><h1>水下机器人 · 实时演示</h1><p id="clock">等待监视器数据</p><main>
-<section><h2>传感器</h2><dl id="sensor"></dl></section>
+<section><h2>传感器</h2><dl id="sensor"></dl><small>Hz 为页面收到消息的墙钟频率。</small></section>
 <section><h2>地图与规划</h2><dl id="mapping"></dl></section>
 <section><h2>在线占据图 · 二维俯视投影</h2><p id="grid_state">待地图数据</p>
 <canvas id="grid" hidden role="img" aria-label="当前 OctoMap 二维占据格投影"></canvas>
@@ -52,6 +53,7 @@ const preview = __PREVIEW__;
 const text = (id,v) => document.getElementById(id).textContent=v;
 const labels = {no_messages:'待数据',stale:'过期',receiving:'在线',ahead_of_last_clock:'超前待对齐'};
 const num = (x,d=2) => typeof x==='number' ? x.toFixed(d) : '—';
+const xyz = (a,d=2) => Array.isArray(a)&&a.length===3 ? a.map(n=>num(n,d)).join(' / ') : '—';
 const hz = s => (labels[s?.state] || '待数据') + (s?.unique_receipt_hz==null ? '' : ` / ${num(s.unique_receipt_hz,1)} Hz`);
 const sensorRow = (s,detail) => hz(s) + (detail ? ' / '+detail : '');
 const display = (id, rows) => {
@@ -105,8 +107,11 @@ function show(x) {
   const cam=s=>s?.values?.width ? `${s.values.width}×${s.values.height}（CameraInfo）`:'';
   text('clock', x.clock_ns ? `仿真时钟 ${(x.clock_ns/1e9).toFixed(3)} s` : '仿真时钟待数据');
   display('sensor', [['双目左',sensorRow(s.left_camera,cam(s.left_camera))],['双目右',sensorRow(s.right_camera,cam(s.right_camera))],
-    ['IMU',hz(s.imu)], ['Bar30 深度',sensorRow(s.bar30,s.bar30?.values?.depth_m==null?'':num(s.bar30.values.depth_m,2)+' m')],
-    ['Ping360 逐束',sensorRow(s.ping360,s.ping360?.values?.angle_rad==null?'':num(s.ping360.values.angle_rad,2)+' rad')]]);
+    ['IMU',hz(s.imu)], ['角速度 rad/s',xyz(s.imu?.values?.gyro_rad_s,3)],
+    ['加速度 m/s²',xyz(s.imu?.values?.acceleration_m_s2)],
+    ['Bar30 深度',sensorRow(s.bar30,s.bar30?.values?.depth_m==null?'':num(s.bar30.values.depth_m,2)+' m')],
+    ['Ping360 逐束',sensorRow(s.ping360,s.ping360?.values?.angle_rad==null?'':num(s.ping360.values.angle_rad,2)+' rad')],
+    ['该束采样点',s.ping360?.values?.bin_count??'—']]);
   const qv=q.values||{}, mv=s.octomap?.values||{}, pv=s.nav2_path?.values||{};
   display('mapping', [['三维占据图',sensorRow(s.octomap,mv.bytes==null?'':`${mv.bytes} 字节`)],
     ['Nav2 路径',sensorRow(s.nav2_path,pv.poses==null?'':`${pv.poses} 个姿态`)],
