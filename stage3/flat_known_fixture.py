@@ -1,5 +1,6 @@
-"""Explicit, surveyed B0 simulation fixture. Never publish it as a sensor map."""
+"""Explicit surveyed simulation fixture. Never publish it as a sensor map."""
 
+import json
 import math
 from pathlib import Path
 from xml.etree import ElementTree as ET
@@ -23,6 +24,70 @@ BASIN_LO = (-.90, -1.55, -.75)
 BASIN_HI = (3.00, 1.55, .75)
 BACKDROP_NED_OFFSET_M = (3.06, 0., 0.)
 BACKDROP_SIZE_M = (.06, 4.2, 2.7)
+B1_TAG_LOOK = 'flat_demo_b1_apriltag_board'
+B1_TAG_TEXTURE = 'flat-demo-b1-tag-board.png'
+B1_TAG_SURVEY = 'b1-tag-board.json'
+B1_TAG_PPM = 480
+# Marker id, east/depth offsets from the board centre, and black square side in
+# texture pixels (an integer multiple of the 6+2 AprilTag36h11 cell count).
+B1_TAG_LAYOUT = (
+    (0, .015, 0., 48), (1, .225, 0., 56),
+    (2, -.175, .020, 48), (3, .415, .035, 48),
+    (4, -.06, -.155, 40), (5, .145, -.155, 40), (6, .34, -.155, 40),
+    (7, -.60, -.24, 96), (8, .62, -.24, 96),
+    (9, -1.08, .26, 128), (10, 1.04, .24, 128),
+    (11, -.34, .34, 96), (12, .37, .37, 96),
+    (13, -1.34, -.36, 128), (14, 1.34, -.36, 128),
+)
+
+
+def write_b1_tag_board(base_texture, destination, spawn, center):
+    import cv2
+    from PIL import Image
+
+    aruco = getattr(cv2,'aruco',None)
+    if aruco is None or not hasattr(aruco,'DICT_APRILTAG_36h11'):
+        raise ValueError('the opt-in B1 board requires the OpenCV ArUco AprilTag36h11 dictionary')
+    dictionary = aruco.getPredefinedDictionary(aruco.DICT_APRILTAG_36h11)
+    draw_marker = aruco.generateImageMarker if hasattr(aruco,'generateImageMarker') else aruco.drawMarker
+    width, height = (round(size*B1_TAG_PPM) for size in BACKDROP_SIZE_M[1:])
+    with Image.open(base_texture) as base:
+        canvas = base.resize((width,height),getattr(Image,'Resampling',Image).BILINEAR).convert('RGB')
+    n_front = float(center[0]-spawn[0]-BACKDROP_SIZE_M[0]/2)
+    corners, pixel_corners, sizes = {}, {}, {}
+    used = np.zeros((height,width),dtype=bool)
+    for ident,east,down,side_px in B1_TAG_LAYOUT:
+        assert side_px % 8 == 0
+        x0 = round(width/2+east*B1_TAG_PPM)-side_px//2
+        y0 = round(height/2+down*B1_TAG_PPM)-side_px//2
+        x1,y1 = x0+side_px,y0+side_px
+        white = side_px//4
+        if (x0<white or y0<white or x1+white>width or y1+white>height
+                or used[y0-white:y1+white,x0-white:x1+white].any()):
+            raise ValueError('B1 optical landmark or quiet zone exceeds or overlaps the board layout')
+        used[y0-white:y1+white,x0-white:x1+white] = True
+        canvas.paste((255,255,255),(x0-white,y0-white,x1+white,y1+white))
+        tag = Image.fromarray(draw_marker(dictionary,ident,side_px)).convert('RGB')
+        canvas.paste(tag,(x0,y0))
+        points = ((x0,y0),(x1,y0),(x1,y1),(x0,y1))
+        key = str(ident)
+        pixel_corners[key] = points
+        # BuildBox uv_mode=1 negative-N face and vertical image flip in
+        # LoadTexture map image +x to +E, image +y to +D. Use pixel edges at
+        # the transition to the white quiet zone, not its outside boundary.
+        corners[key] = [[n_front, float(center[1]-spawn[1]+(x-width/2)/B1_TAG_PPM),
+                          float(center[2]+(y-height/2)/B1_TAG_PPM)] for x,y in points]
+        sizes[key] = side_px/B1_TAG_PPM
+    with destination.open('xb') as image:
+        canvas.save(image,format='PNG')
+    survey = dict(schema='b1_apriltag_board_v1',dictionary='DICT_APRILTAG_36h11',frame_id='fixture_ned',
+                  world_ned_origin_m=[float(spawn[0]),float(spawn[1]),0.],
+                  uv_mode=1,face_normal_ned=[-1,0,0],texture_file=destination.name,
+                  texture_width_height_px=[width,height],corners_order='TL,TR,BR,BL of black square edges',
+                  corners_texture_xy_px=pixel_corners,corners_ned_m=corners,marker_size_m=sizes)
+    with (destination.parent/B1_TAG_SURVEY).open('x') as stream:
+        json.dump(survey,stream,indent=2,allow_nan=False)
+        stream.write('\n')
 
 
 def _vec(node, name):
@@ -83,8 +148,10 @@ def _append_contact(root, template, object_name):
     root.append(contact)
 
 
-def install_known_fixture(world_path, *, textured_backdrop=False):
-    """Add a contact-monitored post and optionally add texture outside the surveyed basin."""
+def install_known_fixture(world_path, *, textured_backdrop=False, tagged_backdrop=False):
+    """Add a monitored post and optional optical contrast outside the surveyed basin."""
+    if tagged_backdrop and not textured_backdrop:
+        raise ValueError('B1 tag board requires the existing textured backdrop geometry')
     world = Path(world_path)
     tree = ET.parse(world)
     root = tree.getroot()
@@ -148,9 +215,12 @@ def install_known_fixture(world_path, *, textured_backdrop=False):
         backdrop=ET.Element('static',name=KNOWN_BACKDROP_CONTACT,type='box')
         ET.SubElement(backdrop,'dimensions',xyz=' '.join(map(str,BACKDROP_SIZE_M)))
         ET.SubElement(backdrop,'material',name='Concrete')
-        ET.SubElement(backdrop,'look',name=KNOWN_LOOK)
-        xyz=spawn+BACKDROP_NED_OFFSET_M
-        placement=ET.SubElement(backdrop,'world_transform',xyz=' '.join(f'{v:.7f}' for v in xyz),rpy='0 0 0')
+        if tagged_backdrop:
+            ET.SubElement(backdrop,'look',name=B1_TAG_LOOK,uv_mode='1')
+        else:
+            ET.SubElement(backdrop,'look',name=KNOWN_LOOK)
+        backdrop_center=spawn+BACKDROP_NED_OFFSET_M
+        placement=ET.SubElement(backdrop,'world_transform',xyz=' '.join(f'{v:.7f}' for v in backdrop_center),rpy='0 0 0')
         backdrop_lo,backdrop_hi=_world_bounds(backdrop,placement)
         if not backdrop_lo[0]>hi[0]+1e-6:
             raise ValueError('texture backdrop must lie strictly behind the declared basin')
@@ -162,6 +232,11 @@ def install_known_fixture(world_path, *, textured_backdrop=False):
     write_texture(texture)
     ET.SubElement(looks,'look',name=KNOWN_LOOK,rgb='1.0 1.0 1.0',roughness='0.9',
                   texture=str(texture.resolve()))
+    if tagged_backdrop:
+        tag_texture = world.parent/B1_TAG_TEXTURE
+        write_b1_tag_board(texture,tag_texture,spawn,backdrop_center)
+        ET.SubElement(looks,'look',name=B1_TAG_LOOK,rgb='1.0 1.0 1.0',roughness='0.9',
+                      texture=str(tag_texture.resolve()))
     post=ET.SubElement(root,'static',name=KNOWN_CONTACT,type='cylinder')
     ET.SubElement(post,'dimensions',radius=str(POST_RADIUS_M),height=str(POST_HEIGHT_M))
     ET.SubElement(post,'material',name='Concrete')

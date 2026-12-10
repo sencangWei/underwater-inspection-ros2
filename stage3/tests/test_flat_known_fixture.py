@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 from string import Template
 import sys
@@ -10,7 +11,8 @@ import pytest
 
 ROOT=Path(__file__).resolve().parents[2]
 sys.path[:0]=[str(ROOT/'stage3'),str(ROOT/'stage4')]
-from flat_known_fixture import (BASIN_HI,KNOWN_BACKDROP_CONTACT,KNOWN_CONTACT,KNOWN_GOAL_NE,
+from flat_known_fixture import (B1_TAG_LOOK,B1_TAG_SURVEY,B1_TAG_TEXTURE,BASIN_HI,
+                                KNOWN_BACKDROP_CONTACT,KNOWN_CONTACT,KNOWN_GOAL_NE,
                                 KNOWN_LOOK,KNOWN_TEXTURE,POST_NE,POST_RADIUS_M,
                                 install_known_fixture,known_volume)
 from pipe_underpass import grid_astar
@@ -99,6 +101,84 @@ def test_optical_backdrop_is_textured_and_physically_outside_the_basin(tmp_path)
     # The wall has not been smuggled into the existing known-plan geometry.
     volume=known_volume(.1,(0.,0.),0.,2.5)
     assert volume.voxels[volume.index((3.06,0.,2.5))]==UNKNOWN
+    assert not (tmp_path/B1_TAG_SURVEY).exists()
+
+
+def test_b1_tagged_board_preserves_geometry_and_has_calibrated_detectable_corners(tmp_path):
+    cv2=pytest.importorskip('cv2')
+    if not hasattr(cv2,'aruco'):
+        pytest.skip('OpenCV AprilTag detector required for this optional fixture')
+    old_dir=tmp_path/'original'
+    new_dir=tmp_path/'b1'
+    old_dir.mkdir()
+    new_dir.mkdir()
+    old_world=render(old_dir,PARKED+SUPPORT)
+    world=render(new_dir,PARKED+SUPPORT)
+    install_known_fixture(old_world,textured_backdrop=True)
+    install_known_fixture(world,textured_backdrop=True,tagged_backdrop=True)
+    old,new=[ET.parse(w).getroot() for w in (old_world,world)]
+    assert ET.tostring(old.find(f"static[@name='{KNOWN_CONTACT}']"))==ET.tostring(
+        new.find(f"static[@name='{KNOWN_CONTACT}']"))
+    board = new.find(f"static[@name='{KNOWN_BACKDROP_CONTACT}']")
+    old_board = old.find(f"static[@name='{KNOWN_BACKDROP_CONTACT}']")
+    assert board.find('look').attrib == {'name':B1_TAG_LOOK,'uv_mode':'1'}
+    assert new.find(f"looks/look[@name='{B1_TAG_LOOK}']").get('texture')==str(new_dir/B1_TAG_TEXTURE)
+    board.find('look').attrib = old_board.find('look').attrib
+    assert ET.tostring(board)==ET.tostring(old_board)
+    assert ET.tostring(new.find(f"contact[@name='collision_{KNOWN_BACKDROP_CONTACT}']"))==ET.tostring(
+        old.find(f"contact[@name='collision_{KNOWN_BACKDROP_CONTACT}']"))
+    assert (old_dir/KNOWN_TEXTURE).read_bytes()==(new_dir/KNOWN_TEXTURE).read_bytes()
+
+    survey=json.loads((new_dir/B1_TAG_SURVEY).read_text())
+    assert survey['world_ned_origin_m']==[-5.15,0.,0.] and survey['uv_mode']==1
+    assert survey['face_normal_ned']==[-1,0,0] and survey['frame_id']=='fixture_ned'
+    texture=cv2.imread(str(new_dir/B1_TAG_TEXTURE),cv2.IMREAD_GRAYSCALE)
+    assert tuple(texture.shape[::-1])==tuple(survey['texture_width_height_px'])
+    dictionary=cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_APRILTAG_36h11)
+    if hasattr(cv2.aruco,'ArucoDetector'):
+        found,ids,_=cv2.aruco.ArucoDetector(dictionary).detectMarkers(texture)
+    else:
+        found,ids,_=cv2.aruco.detectMarkers(texture,dictionary)
+    assert sorted(ids.ravel())==list(range(15))
+    for c,ident in zip(found,ids.ravel()):
+        key=str(ident)
+        pixels=np.asarray(survey['corners_texture_xy_px'][key])
+        np.testing.assert_allclose(c.reshape(4,2),pixels,atol=1.)
+        n,e,d=np.asarray(survey['corners_ned_m'][key]).T
+        s=survey['marker_size_m'][key]
+        np.testing.assert_allclose(n,3.03)
+        np.testing.assert_allclose(e[[1,2]]-e[[0,3]],s)
+        np.testing.assert_allclose(d[[2,3]]-d[[1,0]],s)
+
+    def visible_at(rig):
+        eye_results = []
+        for eye in (-.06,.06):
+            origin = np.asarray(rig)+(.30,eye,0.)
+            visible = set()
+            for key,array in survey['corners_ned_m'].items():
+                delta = np.asarray(array)-origin
+                p = delta[:,1:]*834.0642386183716/delta[:,0,None]
+                if not np.all(np.abs(p)<[620,340]):
+                    continue
+                # An entire ID has to clear the upright post, not just its centre.
+                if origin[0]<POST_NE[0]:
+                    u = delta[:,:2]/np.linalg.norm(delta[:,:2],axis=1,keepdims=True)
+                    separation = abs(u[:,0]*(POST_NE[1]-origin[1])-u[:,1]*(POST_NE[0]-origin[0]))
+                    if np.any(separation<=POST_RADIUS_M):
+                        continue
+                visible.add(key)
+            eye_results.append(visible)
+        return set.intersection(*eye_results)
+
+    assert {'9','10','13','14'}<=visible_at((0.,0.,2.5))
+    assert {'0','1'}<=visible_at((*KNOWN_GOAL_NE,2.5))
+
+
+def test_tagged_board_requires_opted_in_backdrop_geometry(tmp_path):
+    world=render(tmp_path)
+    with pytest.raises(ValueError,match='existing textured backdrop geometry'):
+        install_known_fixture(world,tagged_backdrop=True)
+    assert not (tmp_path/B1_TAG_SURVEY).exists()
 
 
 def test_optical_backdrop_rejects_overlap_outside_the_known_basin(tmp_path):

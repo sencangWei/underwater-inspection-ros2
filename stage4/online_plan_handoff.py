@@ -10,11 +10,17 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from math import dist, isfinite
 from numbers import Real
+import os
 
 
 POINT = tuple[float, float, float]
 LOCAL_FRAMES = ('local_ned', 'bluerov2/base_link')
 MAX_POSE_AGE_NS = 250_000_000
+
+
+def selected_demo_feedback():
+    """The tagged B1 fixture is a separate opt-in, never a truth fallback."""
+    return 'fusion' if os.environ.get('STAGE3_B1_FIDUCIAL_AID') == '1' else 'svin2'
 
 
 @dataclass(frozen=True)
@@ -73,7 +79,7 @@ def live_input_rejection(now_ns, map_key, pose, max_map_age_ns):
         return 'map_pose_epoch_mismatch'
     s = pose.status
     if not (pose.frames == LOCAL_FRAMES and (s.get('frame_id'),s.get('child_frame_id')) == LOCAL_FRAMES
-            and s.get('feedback_source') == 'svin2' and s.get('truth_comparison') is False
+            and s.get('feedback_source') == selected_demo_feedback() and s.get('truth_comparison') is False
             and s.get('time_status') == 'valid' and s.get('full_state_valid') is True
             and s.get('horizontal_valid') is True and s.get('reason') == 'selected_source_admitted'
             and s.get('source_ns') == s.get('sample_time_session_ns') == pose.source_ns

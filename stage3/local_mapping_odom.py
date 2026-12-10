@@ -1,6 +1,7 @@
 """Private, provisional Z-up/FLU projection of admitted Stage 2 odometry."""
 
 from copy import deepcopy
+import os
 
 import numpy as np
 from scipy.spatial.transform import Rotation
@@ -18,7 +19,8 @@ def source_ns(stamp):
 
 
 def admitted_stamp(status):
-    if (status.get('feedback_source') == 'svin2' and status.get('truth_comparison') is False and
+    selected = 'fusion' if os.environ.get('STAGE3_B1_FIDUCIAL_AID') == '1' else 'svin2'
+    if (status.get('feedback_source') == selected and status.get('truth_comparison') is False and
             status.get('time_status') == 'valid' and status.get('full_state_valid') is True and
             status.get('odometry_published') is True and type(status.get('source_ns')) is int and
             status['source_ns'] > 0):

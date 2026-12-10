@@ -1,4 +1,4 @@
-"""Run the existing B0 survey or an opt-in T5 known-scene regression."""
+"""Run the B0 survey or an opt-in known-scene B1/T5 current comparison."""
 
 import argparse
 from hashlib import sha256
@@ -9,6 +9,7 @@ import re
 import shutil
 import sys
 from types import ModuleType
+from xml.etree import ElementTree as ET
 
 from contour_survey_reference import CONTACTS, PHASE2, ROOT
 from contour_multiview_reference import TASK_SECONDS
@@ -35,6 +36,30 @@ RAW_STEREO_IMAGES = ('/bluerov2/stereo/left/image_color','/bluerov2/stereo/right
 
 def tracking_record_topics(topics, light):
     return [topic for topic in topics if not light or topic not in RAW_STEREO_IMAGES]
+
+
+def comparison_profile(case, bench_pinned_prefix):
+    if not bench_pinned_prefix:
+        return PROFILE
+    if case != 'B1':
+        raise ValueError('the measured supported prefix is exposed only in B1')
+    return (*PROFILE, '--bench-pinned-prefix')
+
+
+def b1_pinned_prefix_provenance(scene, candidate_sha256):
+    glue = ET.parse(scene).find("./glue[@name='stage2_comparison_support']")
+    if (glue is None or glue.get('activated')!='true'
+            or glue.find("first_body[@name='bluerov2/base_link']") is None
+            or glue.find("second_body[@name='fixture_anchor/base_link']") is None
+            or glue.find("ros_service[@topic='/stage2_comparison/support']") is None):
+        raise ValueError('B1 measured initializer requires the physical startup fixture')
+    return dict(
+        native_flag='STAGE2_VIO_BENCH_PINNED=verified_fixture_prefix_3s',
+        startup_mode='supported_stationary',prefix_from_first_imu_source_ns=3_000_000_000,
+        release_gate='unchanged physical support service, >=6s pilot source time',
+        expected_source_marker='[STAGE2_BENCH_FIXTURE]',
+        acceptance='last constrained source_ns must strictly precede support_release_requested',
+        build_sha256=candidate_sha256)
 
 
 def bay_map_config(refresh_stationary, *, latest_observation=False):
@@ -165,8 +190,21 @@ def main():
                     help='separate known-map B0 integration proof; live mapping remains display-only')
     ap.add_argument('--flat-known-textured-backdrop',action='store_true',
                     help='add a textured physical backdrop outside the known test basin')
-    ap.add_argument('--t5', action='store_true',
-                    help='opt-in canonical joint T5 current for the raw 720p known-fixture regression')
+    current_case = ap.add_mutually_exclusive_group()
+    current_case.add_argument('--t5', action='store_true',
+                              help='opt-in canonical joint T5 current for the raw 720p known-fixture regression')
+    current_case.add_argument('--b1', action='store_true',
+                              help='opt-in canonical clear-water B1 with constant flow and a verified applied-current startup')
+    ap.add_argument('--b1-bench-pinned-prefix',action='store_true',
+                    help='B1 only: reuse the verified, supported first 3s native initializer')
+    ap.add_argument('--b1-tagged-backdrop',action='store_true',
+                    help='B1 known-fixture optical test with a high-contrast surveyed board; no tag feedback')
+    ap.add_argument('--b1-fiducial-aid',action='store_true',
+                    help='B1 comparison using surveyed stereo detections as the selected estimate, with SVIn2 recorded separately')
+    ap.add_argument('--b1-calibrated-trim',action='store_true',
+                    help='B1 surveyed fixture only: initialize crossflow trim from the offline steady-window calibration')
+    ap.add_argument('--b1-weak-current-demo',action='store_true',
+                    help='separate clear-water +0.05 m/s east demonstration, not canonical B1 acceptance')
     ap.add_argument('--flat-rolling-seconds',type=int,default=FLAT_ROLLING_SECONDS,
                     help='swept test tracking budget in source seconds (8 to 135)')
     pipe_route = ap.add_mutually_exclusive_group()
@@ -244,6 +282,18 @@ def main():
         ap.error('textured backdrop requires the known test basin')
     if args.t5 and (not args.flat_known_fixture or args.pipe_track_light_recording):
         ap.error('--t5 requires --flat-known-fixture and full raw stereo recording')
+    if args.b1 and (not args.flat_known_fixture or args.pipe_track_light_recording):
+        ap.error('--b1 requires --flat-known-fixture and full raw stereo recording')
+    if args.b1_bench_pinned_prefix and not (args.b1 and args.pipe_full_qr_build):
+        ap.error('--b1-bench-pinned-prefix requires --b1 and the pinned --pipe-full-qr-build')
+    if args.b1_tagged_backdrop and not (args.b1 and args.flat_known_textured_backdrop):
+        ap.error('--b1-tagged-backdrop requires B1 and its physical textured backdrop')
+    if args.b1_fiducial_aid and (not args.b1_tagged_backdrop or args.b1_bench_pinned_prefix):
+        ap.error('--b1-fiducial-aid requires the measured B1 board and no SVIn2 control initializer')
+    if args.b1_calibrated_trim and not args.b1_fiducial_aid:
+        ap.error('--b1-calibrated-trim requires the independently qualified B1 landmark-aided estimate')
+    if args.b1_weak_current_demo and (not args.b1_fiducial_aid or args.b1_calibrated_trim):
+        ap.error('weak-current demonstration requires B1 surveyed feedback without the 0.30 m/s trim prior')
     if (not 8<=args.flat_rolling_seconds<=135 or
             args.flat_rolling_seconds!=FLAT_ROLLING_SECONDS and not args.flat_swept_clearance):
         ap.error('rolling tracking budget is only valid in swept mode, from 8 to 135 seconds')
@@ -299,8 +349,10 @@ def main():
     evidence_root = args.evidence_root.resolve()
     if not evidence_root.is_dir():
         ap.error('--evidence-root must be an existing directory')
-    case = 'T5' if args.t5 else 'B0'
-    out = evidence_root / f'{case}_svin2_{stem}_{args.sequence:02d}'
+    case = 'B1' if args.b1 else 'T5' if args.t5 else 'B0'
+    selected = 'fusion' if args.b1_fiducial_aid else 'svin2'
+    profile = comparison_profile(case,args.b1_bench_pinned_prefix)
+    out = evidence_root / f'{case}_{selected}_{stem}_{args.sequence:02d}'
     reference = (HERE/'pipe_survey_reference.py' if args.cross_pipe else
                  HERE/'side_pillar_survey_reference.py' if args.side_pillars else REFERENCE)
     task_s = PIPE_SECONDS if args.cross_pipe else SIDE_PILLAR_SECONDS if args.side_pillars else TASK_SECONDS
@@ -345,20 +397,32 @@ def main():
         # discovery, not for extending the tracker source-time authority.
         timeout_s=max(timeout_s,(task_s+tracking_s)/DEMO_PACE+60.)
     if args.flat_avoidance:
-        from flat_survey_reference import FLAT_SECONDS, ROLLING_START_SETTLE_S
+        from flat_survey_reference import FLAT_SECONDS, ROLLING_START_SETTLE_S, WEAK_DEMO_START_SETTLE_S
         reference=HERE/'flat_survey_reference.py'
         task_s=FLAT_SECONDS
         flat_tracking_s=FLAT_TRACK_SECONDS
         route='fixed-depth B0: east-side stereo survey, then native SmacPlanner2D tracking with Bar30 depth hold'
         if args.flat_swept_clearance:
             task_s,flat_tracking_s=ROLLING_START_SETTLE_S,args.flat_rolling_seconds
+            if args.b1_weak_current_demo:
+                task_s=WEAK_DEMO_START_SETTLE_S
             route='fixed-depth B0: stationary startup only, native live mapping while checking bounded swept steps'
         if args.flat_known_fixture:
-            route=f'fixed-depth {case} known fixture: live RTAB-Map display, Nav2 on separate declared geometry, SVIn2 only'
+            route=f'fixed-depth {case} known fixture: live RTAB-Map display, Nav2 on separate declared geometry, estimate={selected}'
             if args.flat_known_textured_backdrop:
                 route+=', physical optical texture outside the known region'
+            if args.b1_fiducial_aid:
+                route+=', surveyed stereo fiducial estimate selected, SVIn2 recorded separately'
+            elif args.b1_tagged_backdrop:
+                route+=', contrast board changes physical appearance only; no tag feedback'
             if args.t5:
                 route+=', unchanged B0 controller tested against canonical T5 joint current; not anti-current acceptance'
+            if args.b1_weak_current_demo:
+                route+=', separate weak-current demonstration at fixed +0.05 m/s east; not canonical B1'
+            elif args.b1:
+                route+=', canonical fixed +0.30 m/s east physically acknowledged before support release'
+            if args.b1_calibrated_trim:
+                route+=', bounded initial westward trim from prior B1 steady-command calibration'
         timeout_s=(task_s+flat_tracking_s)/DEMO_PACE+60.
     graphics_env = {}
     if args.pipe_timing:
@@ -456,6 +520,9 @@ def main():
         if args.t5:
             jobs['t5_current'] = [sys.executable, str(HERE/'t5_current_driver.py'),
                                   str(conf/'condition.yaml'), str(result/'t5_current.jsonl')]
+        if args.b1_fiducial_aid:
+            jobs['b1_fiducial'] = [sys.executable, str(HERE/'b1_fiducial_aid.py'),
+                                   '--board',str(conf/'b1-tag-board.json'),'--scene',str(conf/'robot.scn')]
         return {label: placed_command(label, argv) for label, argv in jobs.items()}
 
     def config_snapshot(result, options):
@@ -469,6 +536,20 @@ def main():
             shutil.copy2(SOURCE_CONFIG, conf/'stage1_T5_source.yaml')
             shutil.copy2(STAGE1_TOOLS/'current_profile.py', conf/'stage1_current_profile.py')
             shutil.copy2(HERE/'t5_current_driver.py', conf/'t5_current_driver.py')
+        if args.b1:
+            from b1_current_gate import SOURCE_CONFIG, create_weak_demo_snapshot, validate_snapshot
+
+            if args.b1_weak_current_demo:
+                create_weak_demo_snapshot(conf)
+            else:
+                validate_snapshot(conf)
+            shutil.copy2(SOURCE_CONFIG, conf/'stage1_B1_source.yaml')
+            shutil.copy2(HERE/'b1_current_gate.py', conf/'b1_current_gate.py')
+            if args.b1_bench_pinned_prefix:
+                provenance = b1_pinned_prefix_provenance(scene, build['candidate_sha256'])
+                (conf/'b1-bench-pinned-prefix.json').write_text(json.dumps(provenance,indent=2)+'\n')
+            if args.b1_calibrated_trim:
+                shutil.copy2(STAGE4/'b1-planar-trim.json',conf/'b1-planar-trim.json')
         if args.cross_pipe:
             install_fixture(scene)
         if args.pipe_floor_look or args.pipe_bay_floor_look:
@@ -477,7 +558,8 @@ def main():
             install_bay(scene)
         if args.flat_known_fixture:
             from flat_known_fixture import install_known_fixture
-            install_known_fixture(scene,textured_backdrop=args.flat_known_textured_backdrop)
+            install_known_fixture(scene,textured_backdrop=args.flat_known_textured_backdrop,
+                                  **({'tagged_backdrop':True} if args.b1_tagged_backdrop else {}))
         if live_map:
             mapping_config=bay_map_config(
                 args.pipe_bay_refresh_stationary_map,
@@ -492,7 +574,7 @@ def main():
                 (conf/'flat_nav2.yaml').write_text(yaml.safe_dump(planner_config(known_fixture=args.flat_known_fixture)))
             (result/'stage3_observer').mkdir()
             (conf/'rtabmap_commands.json').write_text(json.dumps(live_jobs(result,conf),indent=2)+'\n')
-            text = ('RTAB output: live stereo; Nav2 only: separate declared fixture geometry; SVIn2 feedback\n'
+            text = (f'RTAB output: live stereo; Nav2 only: separate declared fixture geometry; {selected} feedback\n'
                     if args.flat_known_fixture else 'Stonefish live stereo and SVIn2 only; no replay or known-map feed\n')
             (conf/'map_source.txt').write_text(text)
             if (RUNTIME.parent/'versions.tsv').is_file():
@@ -523,6 +605,8 @@ def main():
             filenames.add('rolling_flat.py')
         if args.flat_known_fixture:
             filenames.add('flat_known_fixture.py')
+        if args.b1_fiducial_aid:
+            filenames.add('b1_fiducial_aid.py')
         if args.pipe_bay_approach_brake:
             filenames.add('bay_approach_brake.py')
         for filename in sorted(filenames):
@@ -552,8 +636,8 @@ def main():
             if args.pipe_bay_live_query:
                 demo += 'demo_query_passive_tail_s=4\n'
         (conf / 'survey-profile.txt').write_text(
-            f'feedback=svin2\nseconds={task_s}\nwall_timeout_s={timeout_s}\n'
-            f'route={route}\nflags={" ".join(PROFILE)}\n{demo}')
+            f'feedback={selected}\nseconds={task_s}\nwall_timeout_s={timeout_s}\n'
+            f'route={route}\nflags={" ".join(profile)}\n{demo}')
         return scene, assets, conf
 
     def spawn(log, processes, label, cmd, env=None):
@@ -562,6 +646,9 @@ def main():
             if Path(cmd[1]).resolve() != PHASE2 / 'pilot.py':
                 raise RuntimeError('comparison runner pilot contract changed')
             cmd[1] = str(reference)
+            env={**(env or {}), 'STAGE3_FLAT_B1_CURRENT':'1' if args.b1 else '0'}
+            if args.b1_weak_current_demo:
+                env['STAGE3_FLAT_B1_WEAK_DEMO']='1'
         if label == 'svin2' and build:
             env = {**env,'STAGE2_SQRT_FULL_TARGET_QR':'1'}
         if live_map:
@@ -603,6 +690,14 @@ def main():
         for topic in (REQUEST_TOPIC, APPLIED_TOPIC):
             if topic not in runner.TOPICS:
                 runner.TOPICS.append(topic)
+    if args.b1:
+        from b1_current_gate import APPLIED_TOPIC, REQUEST_TOPIC
+
+        for topic in (REQUEST_TOPIC, APPLIED_TOPIC):
+            if topic not in runner.TOPICS:
+                runner.TOPICS.append(topic)
+    if args.b1_fiducial_aid:
+        runner.TOPICS.extend(('/stage3/b1_fiducial/odometry','/stage3/b1_fiducial/quality'))
     if args.flat_avoidance:
         from flat_nav2 import GRID_TOPIC, KNOWN_GRID_TOPIC, PLAN_TOPIC
         runner.TOPICS.extend((KNOWN_GRID_TOPIC if args.flat_known_fixture else GRID_TOPIC,
@@ -614,6 +709,7 @@ def main():
                           STAGE3_FLAT_KNOWN_BACKDROP='1' if args.flat_known_textured_backdrop else '0')
     runner.TOPICS=tracking_record_topics(runner.TOPICS,args.pipe_track_light_recording)
     os.environ.update(STAGE3_CONTOUR_SURVEY='1', STAGE3_MULTIVIEW_SURVEY='1')
+    os.environ['STAGE3_B1_FIDUCIAL_AID']='1' if args.b1_fiducial_aid else '0'
     if args.side_pillars:
         os.environ['STAGE3_SIDE_PILLAR_SURVEY']='1'
     if args.cross_pipe:
@@ -630,7 +726,9 @@ def main():
         os.environ['STAGE3_CROSS_PIPE_ENTRY_COVERAGE']='1' if args.pipe_bay_entry_coverage else '0'
         os.environ['STAGE3_CROSS_PIPE_TRACKING_MAP_MS']=str(args.pipe_bay_live_actual_start_max_age_ms) if args.pipe_bay_track else '0'
         os.environ['STAGE3_CROSS_PIPE_TRACKING_SECONDS']=str(tracking_s) if args.pipe_bay_track else '0'
-    sys.argv = [str(SOURCE), case, 'svin2', str(args.sequence), '--domain', str(args.domain), *PROFILE]
+    sys.argv = [str(SOURCE), case, selected, str(args.sequence), '--domain', str(args.domain), *profile]
+    if args.b1:
+        return runner.main(allow_rendered_b1=True,allow_b1_fiducial=args.b1_fiducial_aid)
     return runner.main(allow_rendered_t5=True) if args.t5 else runner.main()
 
 

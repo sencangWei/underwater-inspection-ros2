@@ -88,6 +88,33 @@ def test_rolling_uses_stationary_start_only(monkeypatch):
     assert calls==[dict(timeout_s=30,fixed_depth=True,swept=True)]
 
 
+@pytest.mark.parametrize('trim',[None,[0.,-22.05]])
+def test_b1_binds_current_gate_before_controller_attach(monkeypatch,tmp_path,trim):
+    for key in ('STAGE3_FLAT_SURVEY','STAGE3_FLAT_SWEPT','STAGE3_FLAT_KNOWN_FIXTURE',
+                'STAGE3_FLAT_B1_CURRENT'):
+        monkeypatch.setenv(key,'1')
+    for name in ('reference','within_corridor','TASK_SECONDS'):
+        monkeypatch.setattr(survey.pilot,name,getattr(survey.pilot,name))
+    monkeypatch.setattr(survey.pilot.qualified_pilot,'CONTACTS',survey.pilot.qualified_pilot.CONTACTS)
+    monkeypatch.setattr(sys,'path',list(sys.path))
+    order=[]
+    node=SimpleNamespace(args=SimpleNamespace(config=tmp_path))
+    if trim is not None:
+        import json
+
+        (tmp_path/'b1-planar-trim.json').write_text(json.dumps(dict(case='B1',trim_body_n=trim)))
+    monkeypatch.setitem(sys.modules,'b1_current_gate',
+                       SimpleNamespace(attach_gate=lambda n, **_: order.append(('gate',n))))
+    monkeypatch.setitem(sys.modules,'online_bay_tracking',
+                       SimpleNamespace(attach_controller=lambda n,_ns,**kw:order.append(('control',n,kw))))
+    monkeypatch.setattr(survey.pilot,'main',lambda *,setup_position:setup_position(node))
+    survey.main()
+    assert order[0]==('gate',node)
+    assert order[1][0:2]==('control',node)
+    assert order[1][2]['known_fixture'] and order[1][2]['constant_current']
+    assert order[1][2].get('current_trim_body_n')==trim
+
+
 @pytest.mark.parametrize('name,value', [
     ('STAGE3_FLAT_SURVEY', '0'),
     ('STAGE3_FLAT_MAP_MAX_AGE_MS', '1501'),

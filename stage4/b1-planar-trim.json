@@ -1,0 +1,24 @@
+{
+  "case": "B1",
+  "scope": "initial lateral wrench trim for the surveyed simulation fixture only; online estimator and clearance still authorize each command",
+  "condition": {"jerlov": 0.10, "current_ned_mps": [0.0, 0.30, 0.0], "profile": "uniform"},
+  "trim_body_n": [0.0, -22.05],
+  "basis": "median across two runs of per-run median local-world east commanded force during settled hold, rounded to 0.01 N and applied as the lateral trim at the north-aligned admitted startup heading. No axial trim, no live flow feed, no live truth",
+  "reference_truth_use": "offline calibration of prior actuator command under the declared fixed-current simulator condition; not proof of estimated-feedback success",
+  "references": [
+    {
+      "trace": "evidence/phase4/B1_truth_hold_physics_23/pilot.jsonl",
+      "sha256": "f24a32b0c7917da368557105715a640207aafc8bf357eef62bc5ec9f1ef8715e",
+      "samples": 502,
+      "selection": "hold_sample with mode hold",
+      "median_command_ne_n": [0.5777888276312146, -22.058216564166326]
+    },
+    {
+      "trace": "evidence/phase4/B1_truth_hold_physics_24/pilot.jsonl",
+      "sha256": "73e113f24b01ae3ed80fd81d1c7b9b98d1de471020fb4426def126edbfdaa575",
+      "samples": 501,
+      "selection": "hold_sample with mode hold",
+      "median_command_ne_n": [0.5717084209124024, -22.04400340153194]
+    }
+  ]
+}

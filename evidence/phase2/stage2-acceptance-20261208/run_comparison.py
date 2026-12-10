@@ -121,11 +121,13 @@ def spawn(log,processes,label,argv,extra_env=None):
 
 
 def main(argv=None, *, output_dir=None, pilot_script=None, extra_topics=(), snapshot_extra=None,
-         full_qr_native=None, wall_timeout_s=None, headless_truth=False, allow_rendered_t5=False):
+         full_qr_native=None, wall_timeout_s=None, headless_truth=False, allow_rendered_t5=False,
+         allow_rendered_b1=False, allow_b1_fiducial=False):
     cli=argparse.ArgumentParser(description=__doc__)
-    cases=('B0','B1','T5') if headless_truth else ('B0','T2','T5') if allow_rendered_t5 else ('B0','T2')
+    cases=('B0','B1','T5') if headless_truth else (
+        'B0','T2',*(('T5',) if allow_rendered_t5 else ()),*(('B1',) if allow_rendered_b1 else ()))
     cli.add_argument('case',choices=cases)
-    cli.add_argument('feedback_source',choices=('truth','svin2'))
+    cli.add_argument('feedback_source',choices=('truth','svin2','fusion') if allow_b1_fiducial else ('truth','svin2'))
     cli.add_argument('sequence',type=int)
     cli.add_argument('--domain',type=int,required=True)
     cli.add_argument('--trace-native',action='store_true')
@@ -156,8 +158,12 @@ def main(argv=None, *, output_dir=None, pilot_script=None, extra_topics=(), snap
     cli.add_argument('--visual-ransac-budget-gate',action='store_true')
     args=cli.parse_args(argv)
     args.headless_truth=headless_truth
-    if args.case=='T5' and not headless_truth and args.feedback_source!='svin2':
-        cli.error('rendered T5 requires explicit SVIn2 feedback')
+    b1_fiducial = (allow_b1_fiducial and args.case=='B1' and not headless_truth
+                   and args.feedback_source=='fusion')
+    if allow_b1_fiducial and not b1_fiducial:
+        cli.error('surveyed landmark feedback is only for the explicitly aided rendered B1 fixture')
+    if args.case in ('T5','B1') and not headless_truth and args.feedback_source!='svin2' and not b1_fiducial:
+        cli.error(f'rendered {args.case} requires explicit SVIn2 feedback')
     if headless_truth and args.feedback_source!='truth':
         cli.error('the simulator without camera and sonar accepts only explicit truth feedback')
     args.msis_sector_bins=(0,35) if args.msis_sector=='right' else (-32,16)
@@ -167,7 +173,7 @@ def main(argv=None, *, output_dir=None, pilot_script=None, extra_topics=(), snap
     if full_qr_native is not None and (args.feedback_source!='svin2' or not args.square_root
                                        or args.horizontal_marginals or not full_qr_native.is_file()):
         cli.error('full QR requires an existing native SVIn2 executable and full square-root mode')
-    if args.feedback_source=='svin2' and not NATIVE.is_file():
+    if (args.feedback_source=='svin2' or b1_fiducial) and not NATIVE.is_file():
         cli.error('measured native covariance binary is unavailable')
     if args.horizontal_marginals and args.feedback_source!='svin2':
         cli.error('horizontal marginal mode applies only to native SVIn2')
@@ -225,6 +231,8 @@ def main(argv=None, *, output_dir=None, pilot_script=None, extra_topics=(), snap
                  injected_fault='withhold_left_sensor_for_4s_at_task_plus_3s' if args.fault_left_camera else None)
     if headless_truth:
         summary.update(physics_only=True, disabled_sensors=['camera_left','camera_right','msis'])
+    if b1_fiducial:
+        summary['estimator_source']='b1_surveyed_apriltag_stereo'
     try:
         scene,assets,cfg=config_snapshot(out,args)
         if snapshot_extra is not None:
@@ -257,7 +265,11 @@ def main(argv=None, *, output_dir=None, pilot_script=None, extra_topics=(), snap
             if args.feedback_source=='truth':
                 route.append('--truth-comparison')
             else:
-                route += ['--svin2-status','/stage2_vio/stage2_state_quality','--allow-status-covariance']
+                if b1_fiducial:
+                    route += ['--fusion-odom','/stage3/b1_fiducial/odometry',
+                              '--fusion-status','/stage3/b1_fiducial/quality']
+                else:
+                    route += ['--svin2-status','/stage2_vio/stage2_state_quality','--allow-status-covariance']
                 native_build=NATIVE.parents[3]/'build'
                 libs=ROOT/'.local/stage2-svin2-main/install-vendored-apps-metis-link/okvis_ros/lib'
                 env={'STAGE2_PUBLISH_COVARIANCE':'1','STAGE2_VIO_STARTUP_MODE':'supported_stationary',

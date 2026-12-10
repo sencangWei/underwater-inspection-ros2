@@ -142,3 +142,16 @@ def test_cli_disallows_event_dispatch_without_svin2_exact_status(monkeypatch,ext
     monkeypatch.setattr(sys,'argv',['router','--trace','trace.jsonl','--dispatch-on-pair',*extra])
     with pytest.raises(SystemExit,match='2'):
         node.parse_args()
+
+
+def test_pair_dispatch_accepts_only_opt_in_known_b1_fiducial_topics(monkeypatch):
+    monkeypatch.setenv('ROS_LOCALHOST_ONLY','1')
+    monkeypatch.setenv('ROS_DOMAIN_ID','213')
+    argv=['router','--trace','trace.jsonl','--dispatch-on-pair','--feedback-source','fusion',
+          '--fusion-odom','/stage3/b1_fiducial/odometry','--fusion-status','/stage3/b1_fiducial/quality']
+    monkeypatch.setattr(sys,'argv',argv)
+    monkeypatch.delenv('STAGE3_B1_FIDUCIAL_AID',raising=False)
+    with pytest.raises(SystemExit,match='2'):
+        node.parse_args()
+    monkeypatch.setenv('STAGE3_B1_FIDUCIAL_AID','1')
+    assert node.parse_args().dispatch_on_pair

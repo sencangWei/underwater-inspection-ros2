@@ -28,7 +28,7 @@ from project_guarded_native_b0 import RUNTIME, compile_decoder
 from run_native_3d_plan import CLEARANCE_M, CertifiedSpace, FLIP, load_leaves, query
 from import_octomap_leaves import load_native_binary_leaves
 from online_plan_handoff import (LivePose, MapKey, admit_route, live_input_rejection,
-                                 request_from_live_pose)
+                                 request_from_live_pose, selected_demo_feedback)
 from online_bay_tracking import LEASE_TOPIC, certificate_hash, follow_target, native_identity
 from volume_planner import FixedDepthSpace
 
@@ -215,12 +215,14 @@ def certify_flat_tracking_map(decoder,message,alignment,request,goal,planner,*,r
         if start_known and goal_known:
             raw=planner.plan(volume,request.map_key.source_ns,start,end,half_height_m=half_height)
             route=tuple(np.asarray(local(p)) for p in raw)
+            nav2_status=getattr(planner,'last_status',None)
         else:
             planner.publish_grid(volume,request.map_key.source_ns,float(start[2]),half_height)
+            nav2_status='start_center_unknown' if not start_known else 'goal_center_unknown'
         return route,RollingFlat(volume,slab,world,local,goal[2],route),dict(
             planner='SmacPlanner2D_and_rolling_local',result='swept_map_ready',
             map_provenance='declared_sim_fixture' if known_anchor is not None else 'native_observation',
-            nav2_status=getattr(planner,'last_status',None),
+            nav2_status=nav2_status,
             start_center_known=start_known, goal_center_known=goal_known,
             start_map_ned_m=start.tolist(),goal_map_ned_m=end.tolist(),
             projected_slab_half_height_m=half_height,observed_free_flat_cells=int((slab==0).sum()))
@@ -278,7 +280,7 @@ def flat_anchor_from_task(path, start):
         except json.JSONDecodeError:
             continue
         if (event.get('source_ns')==start and event.get('event')=='task_started'
-                and event.get('feedback_source')=='svin2'):
+                and event.get('feedback_source')==selected_demo_feedback()):
             anchor=event.get('anchor')
             if (not isinstance(anchor,list) or len(anchor)!=4
                     or any(type(x) not in (float,int) or not math.isfinite(x) for x in anchor)):

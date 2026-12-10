@@ -31,10 +31,12 @@ def ns(header_stamp):
     return header_stamp.sec*1_000_000_000+header_stamp.nanosec
 
 
-def seal(run, *, case='B0'):
+def seal(run, *, case='B0', feedback='svin2'):
     summary = json.loads((run/'summary.json').read_text())
     parts = sorted((run/'raw').glob('*.db3'))
-    if case not in ('B0','T5') or summary.get('case')!=case or summary.get('feedback_source')!='svin2':
+    eligible = feedback=='svin2' or (case=='B1' and feedback=='fusion'
+                                     and summary.get('estimator_source')=='b1_surveyed_apriltag_stereo')
+    if not eligible or case not in ('B0','B1','T5') or summary.get('case')!=case or summary.get('feedback_source')!=feedback:
         raise ValueError(f'expected estimated-feedback {case}')
     if not (run/'config_snapshot/flat_nav2.yaml').is_file():
         raise ValueError('run did not capture the flat Nav2 profile')

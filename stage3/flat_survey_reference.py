@@ -1,6 +1,7 @@
 """Fixed-depth, estimate-fed B0 mapping prefix, then hand off to live guidance."""
 
 from math import cos, pi, sin
+import json
 import os
 from pathlib import Path
 import sys
@@ -13,6 +14,7 @@ from side_pillar_survey_reference import KNOTS as SIDE_PILLAR_KNOTS
 
 FLAT_SECONDS = 91.
 ROLLING_START_SETTLE_S = 1.2
+WEAK_DEMO_START_SETTLE_S = 3.2
 FLAT_GOAL_NE = (4.90, 1.02)
 FLAT_HANDOFF_NE = (1.70, .08)
 FLAT_KNOTS = np.vstack((SIDE_PILLAR_KNOTS[:3], (
@@ -56,6 +58,10 @@ def main():
         raise SystemExit('flat map age and tracking window must be integers') from None
     rolling=os.environ.get('STAGE3_FLAT_SWEPT')=='1'
     known=os.environ.get('STAGE3_FLAT_KNOWN_FIXTURE')=='1'
+    current=os.environ.get('STAGE3_FLAT_B1_CURRENT')=='1'
+    weak_demo=os.environ.get('STAGE3_FLAT_B1_WEAK_DEMO')=='1'
+    if current and not known:
+        raise SystemExit('B1 constant-current control requires the isolated known fixture')
     if known:
         if not rolling:
             raise SystemExit('known fixture requires the isolated swept pilot')
@@ -72,8 +78,24 @@ def main():
         from online_bay_tracking import attach_controller
 
         if known:
-            attach_controller(node,map_age_ms*1_000_000,timeout_s=tracking_s,
-                              fixed_depth=True,swept=True,known_fixture=True)
+            if current:
+                from b1_current_gate import attach_gate
+
+                path=node.args.config/'b1-planar-trim.json'
+                trim_args={}
+                if path.is_file():
+                    record=json.loads(path.read_text())
+                    if (not isinstance(record,dict) or record.get('case')!='B1'
+                            or not isinstance(record.get('trim_body_n'),list)):
+                        raise ValueError('expected an explicit B1 body-frame trim snapshot')
+                    trim_args['current_trim_body_n']=record['trim_body_n']
+                attach_gate(node,allow_weak_demo=weak_demo)
+                attach_controller(node,map_age_ms*1_000_000,timeout_s=tracking_s,
+                                  fixed_depth=True,swept=True,known_fixture=True,constant_current=True,
+                                  **trim_args)
+            else:
+                attach_controller(node,map_age_ms*1_000_000,timeout_s=tracking_s,
+                                  fixed_depth=True,swept=True,known_fixture=True)
         elif rolling:
             attach_controller(node,map_age_ms*1_000_000,timeout_s=tracking_s,fixed_depth=True,swept=True)
         else:
@@ -81,7 +103,8 @@ def main():
 
     pilot.reference = (lambda anchor,_elapsed: anchor.copy()) if rolling else reference
     pilot.within_corridor = within_corridor
-    pilot.TASK_SECONDS = ROLLING_START_SETTLE_S if rolling else FLAT_SECONDS
+    pilot.TASK_SECONDS = ((WEAK_DEMO_START_SETTLE_S if weak_demo else ROLLING_START_SETTLE_S)
+                          if rolling else FLAT_SECONDS)
     return pilot.main(setup_position=configure)
 
 

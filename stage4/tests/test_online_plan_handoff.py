@@ -53,6 +53,17 @@ def test_snapshots_use_exact_pose_and_recheck_safe_small_join():
     assert result.reason == 'admitted' and result.path_ned_m == (moved,START,GOAL)
 
 
+def test_b1_fiducial_pair_requires_explicit_scope_and_never_accepts_truth(monkeypatch):
+    args = dict(max_map_age_ns=MAX_MAP_AGE)
+    estimate = pose(feedback_source='fusion')
+    monkeypatch.delenv('STAGE3_B1_FIDUCIAL_AID',raising=False)
+    assert request_from_live_pose(NOW,MAP,estimate,**args) is None
+    monkeypatch.setenv('STAGE3_B1_FIDUCIAL_AID','1')
+    assert request_from_live_pose(NOW,MAP,estimate,**args) is not None
+    assert request_from_live_pose(NOW,MAP,pose(),**args) is None
+    assert request_from_live_pose(NOW,MAP,pose(feedback_source='fusion',truth_comparison=True),**args) is None
+
+
 @pytest.mark.parametrize(('kwargs','reason'),[
     ({'path':()},'no_route'),
     ({'path':(START,)},'malformed_path'),

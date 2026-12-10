@@ -229,8 +229,12 @@ def parse_args():
         parser.error('truth requires an explicit comparison, and comparison cannot label an estimator run')
     if args.horizontal_marginals and (args.feedback_source!='svin2' or args.source_status_optional):
         parser.error('horizontal marginals require an exact-stamp native SVIn2 status')
-    if args.dispatch_on_pair and (args.feedback_source!='svin2' or args.source_status_optional):
-        parser.error('pair dispatch requires exact-stamp native SVIn2 status')
+    paired_mode = args.feedback_source=='svin2' or (
+        args.feedback_source=='fusion' and os.environ.get('STAGE3_B1_FIDUCIAL_AID')=='1'
+        and args.fusion_odom=='/stage3/b1_fiducial/odometry'
+        and args.fusion_status=='/stage3/b1_fiducial/quality')
+    if args.dispatch_on_pair and (not paired_mode or args.source_status_optional):
+        parser.error('pair dispatch requires an exact-stamp estimator status')
     if args.feedback_source!='truth' and getattr(args,f'{args.feedback_source}_odom') in (args.truth_odom,SOURCE_ODOM['truth']):
         parser.error('truth topic cannot be selected by an estimator mode')
     if args.pressure in (DEPTH_PRESSURE,SVIN2_PRESSURE):

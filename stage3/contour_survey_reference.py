@@ -42,11 +42,12 @@ def within_corridor(anchor, pose):
 
 def main(*, setup_position=None):
     ap = argparse.ArgumentParser(add_help=False)
-    ap.add_argument('--feedback-source', choices=('svin2',), required=True)
+    selected = 'fusion' if os.environ.get('STAGE3_B1_FIDUCIAL_AID') == '1' else 'svin2'
+    ap.add_argument('--feedback-source', choices=(selected,), required=True)
     args, _ = ap.parse_known_args()
-    if (args.feedback_source != 'svin2' or os.environ.get('STAGE3_CONTOUR_SURVEY') != '1'
+    if (args.feedback_source != selected or os.environ.get('STAGE3_CONTOUR_SURVEY') != '1'
             or os.environ.get('ROS_LOCALHOST_ONLY') != '1'):
-        raise SystemExit('isolated SVIn2 survey runner required')
+        raise SystemExit('isolated selected-estimate survey runner required')
     sys.path.insert(0, str(PHASE2))
     import pilot
     from visualization_msgs.msg import Marker

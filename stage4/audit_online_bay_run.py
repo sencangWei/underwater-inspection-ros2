@@ -64,13 +64,15 @@ def last_before(rows, stamps, now, max_age_ns):
     return rows[i] if i>=0 and now-stamps[i]<=max_age_ns else None
 
 
-def audit(run):
+def audit(run, *, feedback='svin2'):
     summary,topics,values=read_stopped_bag(run)
     pilot=[json.loads(line) for line in (run/'pilot.jsonl').read_text().splitlines()]
     start=next(row['source_ns'] for row in pilot if row['event']=='task_started')
     handoff=next(row['source_ns'] for row in pilot if row['event']=='task_finished')
     end=next(row['source_ns'] for row in reversed(pilot) if row['event'] in ('run_finished','run_failed'))
-    if summary['feedback_source']!='svin2' or any(r['feedback_source']!='svin2' for r in pilot) or end<handoff:
+    eligible=feedback=='svin2' or (feedback=='fusion' and summary.get('case')=='B1'
+                                  and summary.get('estimator_source')=='b1_surveyed_apriltag_stereo')
+    if not eligible or summary['feedback_source']!=feedback or any(r['feedback_source']!=feedback for r in pilot) or end<handoff:
         raise ValueError('expected one estimated-feedback bay run with completed survey handoff')
     started=[r for r in pilot if r['event']=='live_bay_tracking_started']
     samples=[r for r in pilot if r['event']=='live_bay_tracking_sample']

@@ -7,6 +7,7 @@ from contextlib import closing
 from hashlib import sha256
 import json
 import math
+import os
 from pathlib import Path
 import sqlite3
 from xml.etree import ElementTree as ET
@@ -19,10 +20,12 @@ from audit_flat_avoidance import (
     CONTACT_PREFIX, LEASE_TOPIC, MAP_TOPIC, audit_actuation, grid_geometry, ns, plan_points, rows, seal,
 )
 from audit_online_bay_run import POSE, RAW_IMAGES, TRUTH
+from b1_current_gate import APPLIED_TOPIC, EXPECTED_NED_MPS, REQUEST_TOPIC
 from flat_known_fixture import BASIN_HI, BASIN_LO, KNOWN_CONTACT, KNOWN_GOAL_NE, POST_NE, POST_RADIUS_M
 from flat_nav2 import FRAME, KNOWN_GRID_TOPIC, PLAN_TOPIC
 from online_bay_tracking import (
-    GOAL_TOLERANCE_M, KNOWN_ADVICE_AGE_NS, LEASE_AGE_NS, TF_TOPIC, certificate_hash, known_route_advice,
+    GOAL_TOLERANCE_M, KNOWN_ADVICE_AGE_NS, LEASE_AGE_NS, SETTLED_SPEED_MPS,
+    TF_TOPIC, certificate_hash, known_route_advice,
 )
 from online_plan_handoff import LivePose, MapKey, live_input_rejection
 
@@ -55,6 +58,7 @@ def fixture_scene(path):
 
 
 def read_streams(parts):
+    from geometry_msgs.msg import Vector3
     from nav_msgs.msg import OccupancyGrid, Odometry, Path as RosPath
     from octomap_msgs.msg import Octomap
     from rclpy.serialization import deserialize_message
@@ -63,6 +67,7 @@ def read_streams(parts):
     from tf2_msgs.msg import TFMessage
 
     kinds={MAP_TOPIC:Octomap, KNOWN_GRID_TOPIC:OccupancyGrid, PLAN_TOPIC:RosPath,
+           REQUEST_TOPIC:Vector3, APPLIED_TOPIC:Vector3,
            LEASE_TOPIC:String, STATUS:String, POSE:Odometry, TRUTH:Odometry,
            TF_TOPIC:TFMessage, **dict.fromkeys(CAMERAS,CameraInfo)}
     records,contact_count,topics=defaultdict(list),Counter(),set()
@@ -267,7 +272,7 @@ def estimate_alignment(track,poses,anchor):
                 final_aligned_actual_age_s=(track[-1][0]-samples[-1][0])/NS)
 
 
-def figure(path,track,radius,motion,aligned,*,case='B0'):
+def figure(path,track,radius,motion,aligned,*,case='B0',feedback='svin2'):
     import matplotlib
     matplotlib.use('Agg')
     from matplotlib.patches import Circle, Rectangle
@@ -283,9 +288,10 @@ def figure(path,track,radius,motion,aligned,*,case='B0'):
     points=np.asarray([row[1] for row in track])
     ax.plot(points[:,0],points[:,1],color='#08766a',lw=2.3,label='Actual trajectory (truth audit only)')
     extent=points[:,:2]
+    estimate_label='SVIn2' if feedback=='svin2' else 'Surveyed stereo + IMU'
     if aligned:
         estimates=np.asarray([row[1] for row in aligned])
-        ax.plot(estimates[:,0],estimates[:,1],color='#704fa0',lw=1.8,label='SVIn2 estimate used by controller')
+        ax.plot(estimates[:,0],estimates[:,1],color='#704fa0',lw=1.8,label=f'{estimate_label} estimate used by controller')
         ax.scatter(*estimates[-1],s=30,color='#704fa0',marker='x')
         extent=np.concatenate((extent,estimates))
     ax.scatter(*KNOWN_GOAL_NE,s=85,marker='*',color='#bf7a15',label='Goal')
@@ -293,7 +299,7 @@ def figure(path,track,radius,motion,aligned,*,case='B0'):
     ax.set(xlabel='North from spawn (m)',ylabel='East from spawn (m)',aspect='equal',
            xlim=(min(lo[0],extent[:,0].min())-.15,max(hi[0],extent[:,0].max())+.15),
            ylim=(min(lo[1],extent[:,1].min())-.22,max(hi[1],extent[:,1].max())+.22),
-           title=f'Known-fixture {case} | Nav2 declared map, SVIn2 feedback\n'
+           title=f'Known-fixture {case} | Nav2 declared map, {estimate_label} feedback\n'
                  + ('Executed side detour' if motion['physically_side_routed'] else 'Partial physical trajectory'))
     ax.legend(loc='upper left',fontsize=7)
     with path.open('xb') as stream:
@@ -301,12 +307,67 @@ def figure(path,track,radius,motion,aligned,*,case='B0'):
     plt.close(fig)
 
 
-def audit(run,plot=None,*,case='B0'):
-    summary,parts=seal(run,case=case)
+def fixed_current_evidence(pilot, records, expected_ned_mps=EXPECTED_NED_MPS):
+    expected = list(expected_ned_mps)
+    release = next((a['source_ns'] for a in pilot if a['event']=='support_release_requested'), None)
+    enable = [a for a in pilot if a['event']=='b1_current_enabled']
+    requests = [a for a in pilot if a['event']=='b1_current_requested']
+    applied = [a for a in pilot if a['event']=='b1_current_applied']
+    paired = bool(len(enable)==len(applied)==1 and release is not None
+                  and enable[0]['source_ns']<=applied[0]['source_ns']<release
+                  and any(enable[0]['source_ns']<=a['source_ns']<=applied[0]['source_ns']
+                          and a['source_ns']==applied[0]['request_source_ns'] for a in requests))
+    same_pilot = all(a.get('velocity_ned_mps')==expected for a in (*requests,*applied))
+    wire = {t:[vec(row) for _,row in records[t]] for t in (REQUEST_TOPIC,APPLIED_TOPIC)}
+    wire_ok = all(values and all(list(v)==expected for v in values) for values in wire.values())
+    return dict(passed=bool(paired and same_pilot and wire_ok),expected_ned_mps=expected,
+                applied_before_support_release=paired,all_vectors_match=bool(same_pilot and wire_ok),
+                request_count=len(wire[REQUEST_TOPIC]),physics_ack_count=len(wire[APPLIED_TOPIC]))
+
+
+def station_evidence(pilot, goal, poses, statuses, native, tf_ticks, digests):
+    samples = [x for x in pilot if x.get('event')=='live_bay_station_sample']
+    if goal is None:
+        return dict(passed=False,samples=len(samples),qualified_samples=0,hold_trace_samples=0)
+    t0 = goal['source_ns'] - goal.get('goal_hold_ns',0)
+    tx = goal.get('goal_ned_m')
+    held = []
+    qualification = 0
+    for row in samples:
+        t, stamp, map_t = row['source_ns'],row.get('source_pose_ns'),row.get('map_source_ns')
+        p=poses.get(stamp)
+        if (p is None or map_t not in native or not 0 <= t-map_t <= MAX_MAP_AGE_NS
+                or row.get('actual_ned_m')!=list(p[0]) or row.get('map_provenance')!=PROVENANCE
+                or row.get('target_ned_m')!=tx
+                or not matches_transform(tf_ticks,digests,map_t,stamp,row.get('tf_sha256'))):
+            continue
+        key=MapKey(map_t,FRAME,row.get('clock_map_id'),row['tf_sha256'])
+        if not any(live_input_rejection(t,key,LivePose(stamp,p[1],p[0],a),MAX_MAP_AGE_NS) is None
+                   for a in statuses.get(stamp,())):
+            continue
+        qualification += 1
+        if t0<=t<=goal['source_ns'] and row.get('hold_since_ns') == t0:
+            held.append(t)
+    held = sorted(set(held))
+    gaps = np.diff([t0,*held,goal['source_ns']])
+    okay = (len(held)>=2 and gaps.max()<=500_000_000 and qualification==len(samples)
+            and any(x.get('event')=='live_bay_station_acquired' and x['source_ns']<=t0 for x in pilot))
+    return dict(passed=bool(okay),samples=len(samples),qualified_samples=qualification,
+                hold_trace_samples=len(held),max_hold_trace_gap_s=float(gaps.max()/NS))
+
+
+def audit(run,plot=None,*,case='B0',feedback='svin2',weak_current_demo=False):
+    summary,parts=seal(run,case=case,feedback=feedback)
     if case=='T5':
         from t5_current_driver import profile_for
 
         profile_for(run/'config_snapshot/condition.yaml')
+    elif case=='B1':
+        from b1_current_gate import validate_snapshot
+
+        expected_current=validate_snapshot(run/'config_snapshot',allow_weak_demo=weak_current_demo)
+        if weak_current_demo and expected_current==EXPECTED_NED_MPS:
+            raise ValueError('weak-current audit requires its labelled config snapshot')
     params=yaml.safe_load((run/'config_snapshot/flat_nav2.yaml').read_text())
     if params['global_costmap']['global_costmap']['ros__parameters']['octomap_projection']['map_topic']!=KNOWN_GRID_TOPIC:
         raise ValueError('not the declared known-map planning profile')
@@ -326,7 +387,7 @@ def audit(run,plot=None,*,case='B0'):
     truth_subscribers=sorted({r.get('node','') for r in truth_graph.get('subscribers',[])})
     truth_graph_isolated=bool(truth_graph.get('publishers') and truth_subscribers
                               and set(truth_subscribers)=={'rosbag2_recorder'})
-    feedback_source=bool(pilot and all(r.get('feedback_source')=='svin2' for r in pilot))
+    feedback_source=bool(pilot and all(r.get('feedback_source')==feedback for r in pilot))
     native_all=defaultdict(set)
     for _,msg in records[MAP_TOPIC]:
         t=ns(msg.header.stamp)
@@ -421,7 +482,7 @@ def audit(run,plot=None,*,case='B0'):
         key=MapKey(map_t,FRAME,a.get('clock_map_id'),a.get('native_payload_sha256','')+':'+a.get('tf_sha256',''))
         if not any(live_input_rejection(t,key,LivePose(pose_t,routed[1],routed[0],s),MAX_MAP_AGE_NS) is None
                    for s in status.get(pose_t,())):
-            reasons['exact_svin2_admission_missing']+=1
+            reasons['exact_estimated_pose_admission_missing']+=1
             continue
         tracking_pairs[pose_t,map_t].append(t)
         motion_sources[str(a.get('motion_source'))]+=1
@@ -432,7 +493,7 @@ def audit(run,plot=None,*,case='B0'):
     route_opinions.sort(key=lambda a:a['issued_ns'])
     advice_ticks=[a['issued_ns'] for a in route_opinions]
     if route_opinions:
-        association='exact current admitted SVIn2 state and native map with eligible independent Nav2 advice'
+        association=f'exact current admitted {feedback} state and native map with eligible independent Nav2 advice'
         unmatched=sum(not control_sample_matches_advice(r,advice_ticks,route_opinions,poses,status,
                                                         native_all,tf_ticks,digests) for r in samples)
     else:
@@ -457,15 +518,17 @@ def audit(run,plot=None,*,case='B0'):
             track.append((t,relative,math.sqrt(sum(x*x for x in v))))
     track=sorted({r[0]:r for r in track}.values())
     motion=score_motion(track,radius,goal_event,handoff,stop)
-    checked_actuation=audit_actuation(run) if handoff is not None and stop is not None else None
+    checked_actuation=audit_actuation(run,feedback=feedback) if handoff is not None and stop is not None else None
     controller_hold=bool(goal_event and goal_event.get('map_provenance')==PROVENANCE
                          and goal_event.get('goal_hold_ns',0)>=10*NS)
     pass_flags=dict(
         same_run_720p_camera_and_live_native_maps=len(set(native)&paired)>=2,
         native_nav2_plan_on_known_grid=linked_plans>0,
-        exact_svin2_control_leases=bool(feedback_source and truth_graph_isolated and status_sources
-                                       and set(status_sources)=={'svin2'}
+        **{('exact_svin2_control_leases' if feedback=='svin2' else 'exact_fiducial_control_leases'):
+                         bool(feedback_source and truth_graph_isolated and status_sources
+                                       and set(status_sources)=={feedback}
                                        and leases and not reasons and samples and not unmatched),
+        },
         actual_drove_around_post=bool(motion and motion['physically_side_routed']),
         actual_track_centers_inside_declared_basin=bool(motion and motion['every_truth_center_inside_declared_basin']),
         no_recorded_contact=no_contact,
@@ -477,8 +540,24 @@ def audit(run,plot=None,*,case='B0'):
             motion and motion['terminal_hold'].get('truth_stayed_at_declared_goal')),
         runner_success=bool(summary.get('completed') and terminal and terminal['event']=='run_finished'),
     )
+    diagnostics = {}
+    if case=='B1':
+        flow = fixed_current_evidence(pilot,records,expected_current)
+        station = station_evidence(pilot,goal_event,poses,status,native_all,tf_ticks,digests)
+        diagnostics.update(fixed_current=flow,station_evidence=station,weak_current_demo=weak_current_demo)
+        pass_flags.update(physical_current_confirmed_before_motion=flow['passed'],
+                          independent_station_feedback_evidence=station['passed'],
+                          both_raw_camera_topics_recorded=all(t in topics for t in RAW_IMAGES),
+                          offline_actual_station_speed_within_limit=bool(motion and (
+                              motion['terminal_hold'].get('truth_peak_speed_mps',math.inf)<=SETTLED_SPEED_MPS)))
+        if feedback=='fusion':
+            fiducial_topics = ('/stage3/b1_fiducial/odometry','/stage3/b1_fiducial/quality')
+            pass_flags['fiducial_source_present_not_truth']=bool(
+                all(t in topics and graph.get(t,{}).get('publishers') for t in fiducial_topics)
+                and (run/'config_snapshot/b1-tag-board.json').is_file())
+            diagnostics['estimator_source']=summary['estimator_source']
     if plot is not None and motion:
-        figure(plot,track,radius,motion,aligned_samples(track,poses,anchor),case=case)
+        figure(plot,track,radius,motion,aligned_samples(track,poses,anchor),case=case,feedback=feedback)
     return dict(passed=all(pass_flags.values()),checks=pass_flags,run=run.name,
                 case=case,
                 scope='known simulated fixture integration only; live OctoMap is not the planning grid',
@@ -491,7 +570,8 @@ def audit(run,plot=None,*,case='B0'):
                 native_coloroctree_stamps_with_same_stamp_720p_pair=len(set(native)&paired),
                 declared_known_grid_stamps=len(grids),nav2_candidate_paths=sum(map(len,plans.values())),
                 exact_stamped_known_grid_and_native_map_plan_links=linked_plans,
-                exact_svin2_leases=len(leases)-sum(reasons.values()),total_leases=len(leases),
+                **{('exact_svin2_leases' if feedback=='svin2' else 'exact_fiducial_leases'):
+                   len(leases)-sum(reasons.values())},total_leases=len(leases),
                 rejected_lease_evidence=dict(reasons),motion_sources=dict(motion_sources),
                 tracking_samples=len(samples),tracking_sample_association=association,
                 tracking_samples_without_required_evidence=unmatched,
@@ -501,13 +581,16 @@ def audit(run,plot=None,*,case='B0'):
                 contacts={k:contacts[k] for k in sorted(expected_contacts|contacts.keys())},
                 missing_contact_topics=sorted(expected_contacts-topics),terminal_event=terminal,
                 physical_truth=motion,estimate_vs_truth_at_startup_alignment=estimate_alignment(track,poses,anchor),
-                controller_stop_intervals=stop_intervals(pilot,handoff,stop),actuation_audit=checked_actuation)
+                controller_stop_intervals=stop_intervals(pilot,handoff,stop),actuation_audit=checked_actuation,
+                **diagnostics)
 
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('run',type=Path)
-    parser.add_argument('--case',choices=('B0','T5'),default='B0',help='expected case in the sealed configuration')
+    parser.add_argument('--case',choices=('B0','B1','T5'),default='B0',help='expected case in the sealed configuration')
+    parser.add_argument('--b1-fiducial-aid',action='store_true',help='score the separately labelled B1 surveyed landmark comparison')
+    parser.add_argument('--b1-weak-current-demo',action='store_true',help='score the labelled weak-flow demo, not canonical B1')
     parser.add_argument('--out',type=Path,help='write a new JSON report instead of stdout')
     parser.add_argument('--plot',type=Path,help='write physical top view as a new PNG')
     args=parser.parse_args()
@@ -515,7 +598,13 @@ def main():
         parser.error('refusing to overwrite existing evidence')
     if args.out and args.plot and args.out.resolve()==args.plot.resolve():
         parser.error('JSON and plot output must differ')
-    report=audit(args.run,args.plot,case=args.case)
+    if args.b1_fiducial_aid and args.case!='B1':
+        parser.error('surveyed fiducial feedback is a separate B1 comparison')
+    if args.b1_weak_current_demo and not args.b1_fiducial_aid:
+        parser.error('the weak-flow demo uses the separately labelled surveyed estimate')
+    os.environ['STAGE3_B1_FIDUCIAL_AID']='1' if args.b1_fiducial_aid else '0'
+    report=audit(args.run,args.plot,case=args.case,feedback='fusion' if args.b1_fiducial_aid else 'svin2',
+                 weak_current_demo=args.b1_weak_current_demo)
     content=json.dumps(report,indent=2,allow_nan=False)+'\n'
     if args.out:
         with args.out.open('x') as f:

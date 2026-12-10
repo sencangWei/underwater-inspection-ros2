@@ -4,11 +4,35 @@ import json
 from pathlib import Path
 import sqlite3
 import sys
+from collections import defaultdict
+from types import SimpleNamespace
 
 import pytest
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 import audit_flat_known_fixture as probe
+
+
+def test_b1_current_requires_exact_pre_release_clock_order_and_bag_vectors():
+    v = list(probe.EXPECTED_NED_MPS)
+    events = [dict(event='b1_current_enabled',source_ns=10),
+              dict(event='b1_current_requested',source_ns=20,velocity_ned_mps=v),
+              dict(event='b1_current_applied',source_ns=21,request_source_ns=20,velocity_ned_mps=v),
+              dict(event='support_release_requested',source_ns=22)]
+    wire = SimpleNamespace(x=v[0],y=v[1],z=v[2])
+    recorded = defaultdict(list,{probe.REQUEST_TOPIC:[(99,wire)],probe.APPLIED_TOPIC:[(100,wire)]})
+    result = probe.fixed_current_evidence(events,recorded)
+    assert result['passed'] and result['applied_before_support_release']
+    events[-1]['source_ns'] = 21
+    assert not probe.fixed_current_evidence(events,recorded)['passed']
+    events[-1]['source_ns'] = 22
+    recorded[probe.APPLIED_TOPIC].append((103,SimpleNamespace(x=0,y=-.3,z=0)))
+    assert not probe.fixed_current_evidence(events,recorded)['passed']
+
+
+def test_b1_station_no_goal_cannot_pass():
+    result = probe.station_evidence([{'event':'live_bay_station_sample'}],None,{},{},{},[],{})
+    assert result==dict(passed=False,samples=1,qualified_samples=0,hold_trace_samples=0)
 
 
 def test_t5_seal_requires_explicit_matching_case(tmp_path):
@@ -173,7 +197,7 @@ def test_floating_geometry_and_cdr_links_distinguish_no_truth_path_control(tmp_p
         db.executemany('INSERT INTO topics VALUES (?,?)',((i,t) for t,i in ids.items()))
         db.executemany('INSERT INTO messages VALUES (?,?,?,?)',
                        ((j,ids[topic],j,serialize_message(msg)) for j,(topic,msg) in enumerate(items,1)))
-    monkeypatch.setattr(probe,'audit_actuation',lambda _: {})
+    monkeypatch.setattr(probe,'audit_actuation',lambda _, **__: {})
     report=probe.audit(tmp_path)
     assert report['passed'], report
     assert report['native_coloroctree_stamps_with_same_stamp_720p_pair']==2

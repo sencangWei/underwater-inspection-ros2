@@ -298,7 +298,8 @@ class Pilot(Node):
 
 def main():
     cli=argparse.ArgumentParser(description=__doc__)
-    cli.add_argument('--feedback-source',required=True,choices=('truth','svin2'))
+    modes = ('fusion',) if os.environ.get('STAGE3_B1_FIDUCIAL_AID') == '1' else ('truth','svin2')
+    cli.add_argument('--feedback-source',required=True,choices=modes)
     cli.add_argument('--config',required=True,type=Path)
     cli.add_argument('--trace',required=True,type=Path)
     cli.add_argument('--resume-bench-task',action='store_true',help='pause this test reference, resume from two new valid states; no automatic migration of lockpoints')

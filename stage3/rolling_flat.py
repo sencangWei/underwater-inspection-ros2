@@ -54,7 +54,9 @@ class RollingFlat:
     def map_xy(self, p):
         return np.asarray(self.world((*p[:2],self.depth)))[:2]
 
-    def motion_result(self, pos, attitude, velocity, direction, distance):
+    def motion_result(self, pos, attitude, velocity, direction, distance, *, command_speed_mps=MAX_SPEED_MPS):
+        if not 0. <= command_speed_mps <= MAX_SPEED_MPS:
+            raise ValueError('command speed outside swept motion envelope')
         yaw=attitude[2]
         start=np.asarray(pos[:2])
         v=world_xy(yaw,velocity[:2])
@@ -63,7 +65,7 @@ class RollingFlat:
         map_start=self.map_xy(start)
         offset=self.map_xy(start+np.array([cos(yaw),sin(yaw)]))-map_start
         map_yaw=atan2(offset[1],offset[0])
-        toward=direction*(distance+stopping_m(MAX_SPEED_MPS)) if distance>0. else np.zeros(2)
+        toward=direction*(distance+stopping_m(command_speed_mps)) if distance>0. else np.zeros(2)
         # Also check the extreme where existing motion drifts off the path
         # before new thrust takes effect, then the new direction brakes.
         # The path list includes the direct braking corridor as well.
