@@ -15,3 +15,14 @@ evidence/**/*.db3.zst
 evidence/**/*.mcap.zst
 evidence/**/*.bag.zst
 evidence/**/*.packing
+
+# B0 workstation transfer and new trial logs
+evidence/local-b0/
+evidence/phase3/b0-native-velocity-fix-20261212/B0_svin2_cross_pipe_survey_04_failed/config_snapshot/native-build.json
+evidence/phase3/dual-piers-20261212/trials/entry30/direct.json
+evidence/phase3/dual-piers-20261212/trials/visual53/candidate.json
+evidence/phase3/dual-piers-20261212/trials/seed24/build_seed.py
+evidence/phase3/dual-piers-20261212/trials/site59/research51/nav-fixed/highlight.json
+evidence/phase3/dual-piers-20261212/trials/site59/research51/nav-fixed/build_speckle.py
+evidence/phase3/dual-piers-20261212/trials/site59/research51/nav-fixed/build_tail.py
+evidence/phase3/dual-piers-20261212/trials/site59/research51/nav-fixed/fls152-validation/recheck/

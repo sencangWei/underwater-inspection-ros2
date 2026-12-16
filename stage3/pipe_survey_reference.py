@@ -177,6 +177,7 @@ def main():
     entry_coverage = os.environ.get('STAGE3_CROSS_PIPE_ENTRY_COVERAGE') == '1'
     tracking_map_ms = int(os.environ.get('STAGE3_CROSS_PIPE_TRACKING_MAP_MS') or '0')
     tracking_s = int(os.environ.get('STAGE3_CROSS_PIPE_TRACKING_SECONDS') or '0')
+    realtime_tracking = os.environ.get('STAGE3_CROSS_PIPE_REALTIME_TRACK') == '1'
     if observed_start and not functional_bay:
         raise SystemExit('observed-start approach requires the functional bay')
     if approach_brake and not observed_start:
@@ -199,6 +200,23 @@ def main():
     pilot.within_corridor = lambda anchor, pose: within_corridor(
         anchor, pose, upstream=revisit or oblique or stations or floor_look or functional_bay, oblique=oblique)
     pilot.TASK_SECONDS = TIMING_SECONDS if timing else float(knots[-1,0])
+    if realtime_tracking:
+        if not (tracking_map_ms and tracking_s):
+            raise SystemExit('original-rate trials require the guarded tracking handoff')
+        from math import ceil
+        from types import ModuleType
+        from live_opti_acoustic_survey_reference import survey_pilot_source
+
+        original = pilot.qualified_pilot.PHASE2 / 'pilot.py'
+        adapter = ModuleType('pilot')
+        adapter.__file__ = str(original)
+        # This survey outlasts the 45 s short bench profile. Only the
+        # task-wide deadline follows the new itinerary. The individual loss,
+        # state age, recovery handshake and actuation guards stay in the pilot.
+        task_deadline = ceil(pilot.TASK_SECONDS + 20.)
+        exec(compile(survey_pilot_source(original.read_text(), task_deadline), str(original), 'exec'),
+             adapter.__dict__)
+        sys.modules['pilot'] = adapter
     if approach_brake:
         from bay_approach_brake import attach_approach_brake
 
@@ -208,7 +226,11 @@ def main():
                 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'stage4'))
                 from online_bay_tracking import attach_controller
 
-                attach_controller(node,tracking_map_ms*1_000_000,timeout_s=tracking_s)
+                attach_controller(node,tracking_map_ms*1_000_000,timeout_s=tracking_s,
+                                  depth_pi=os.environ.get('STAGE3_B0_DEPTH_PI')=='1',
+                                  velocity_xy=os.environ.get('STAGE3_B0_VELOCITY_XY')=='1',
+                                  relative_depth=os.environ.get('STAGE3_B0_RELATIVE_DEPTH')=='1',
+                                  hold_trim=os.environ.get('STAGE3_B0_HOLD_TRIM')=='1')
         return pilot.main(setup_position=configure)
     return pilot.main()
 

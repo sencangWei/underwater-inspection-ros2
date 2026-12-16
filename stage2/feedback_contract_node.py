@@ -69,7 +69,8 @@ class FeedbackNode(Node):
                                          require_source_status=not args.source_status_optional,
                                          allow_status_covariance=args.allow_status_covariance,
                                          horizontal_marginals=args.horizontal_marginals,
-                                         density=args.density,gravity=args.gravity)
+                                         density=args.density,gravity=args.gravity,
+                                         svin2_motion_guard=os.environ.get('STAGE2_SVIN2_MOTION_GUARD','0'))
         self.trace = trace
         self.selection = args.feedback_source
         self.dispatch_on_pair = args.dispatch_on_pair
@@ -100,6 +101,7 @@ class FeedbackNode(Node):
                     require_source_status=not args.source_status_optional,allow_status_covariance=args.allow_status_covariance,
                     horizontal_marginals=args.horizontal_marginals,
                     odom_output=FEEDBACK_ODOM,status_output=FEEDBACK_STATUS,depth_output=DEPTH_PRESSURE,
+                    **({'svin2_motion_guard_mode':self.contract.svin2_motion_guard} if self.contract.motion else {}),
                     pressure_forward_output=SVIN2_PRESSURE if self.to_svin2 else None,
                     **({'dispatch_on_pair':True} if self.dispatch_on_pair else {}))
 

@@ -207,3 +207,26 @@ def test_tracking_skips_only_redundant_start_cell_center_with_certified_edge():
     assert probe.drop_start_voxel_center(route,cert)==route
     cert.edge_free=lambda *_: True
     assert probe.drop_start_voxel_center([a,b,c],cert)==[a,b,c]
+
+
+def test_pose_dispatch_requires_exact_admission_and_runs_once_per_epoch_pair():
+    calls=[]
+    status=dict(clock_map_id='a',source_ns=7,feedback_source='svin2',truth_comparison=False,
+                time_status='valid',full_state_valid=True,odometry_published=True)
+    observer=SimpleNamespace(dispatch_pose=True,completed_task=None,latest_status=status,
+                             routed_poses={6:None},dispatched_pose=None,track=lambda: calls.append(1))
+    dispatch=probe.Observer.dispatch_ready_pose
+    dispatch(observer)
+    observer.completed_task=(1,2)
+    dispatch(observer)
+    observer.routed_poses[7]=object()
+    status['full_state_valid']=False
+    dispatch(observer)
+    assert not calls
+    status['full_state_valid']=True
+    dispatch(observer)
+    dispatch(observer)
+    assert len(calls)==1
+    status['clock_map_id']='b'
+    dispatch(observer)
+    assert len(calls)==2

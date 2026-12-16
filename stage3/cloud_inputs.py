@@ -3,6 +3,8 @@
 import argparse
 from collections import Counter, OrderedDict
 import json
+from time import monotonic_ns
+from xml.etree import ElementTree as ET
 from pathlib import Path
 
 import rclpy
@@ -12,11 +14,12 @@ from nav_msgs.msg import Odometry
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
 from scipy.spatial.transform import Rotation
-from sensor_msgs.msg import CameraInfo, Image, LaserScan, PointCloud2
+from rosgraph_msgs.msg import Clock
+from sensor_msgs.msg import CameraInfo, FluidPressure, Image, LaserScan, PointCloud2
 from std_msgs.msg import String
 from tf2_ros import StaticTransformBroadcaster, TransformBroadcaster
 
-from local_mapping_odom import BODY, FLIP, admitted_stamp, convert_odom, source_ns
+from local_mapping_odom import BODY, FLIP, MappingPressure, admitted_stamp, convert_odom, source_ns
 from sonar_cloud import BEAM_FRAME, beam_to_cloud, sonar_mount
 from stereo_rig import read_stereo_rig, rectified_projection
 
@@ -36,10 +39,23 @@ def transform(parent, child, translation, rotation):
 
 
 class Inputs(Node):
-    def __init__(self, scene, with_odom):
+    def __init__(self, scene, with_odom, *, odom_only=False, pressure_depth=False):
         super().__init__('stage3_cloud_inputs')
-        self.mounts, self.baseline = read_stereo_rig(scene)
         self.counts = Counter()
+        self.mapping_pressure = MappingPressure() if pressure_depth else None
+        if pressure_depth:
+            pressure_mount = ET.parse(scene).find('.//sensor[@name="pressure"][@type="pressure"]')
+            if (pressure_mount is None or pressure_mount.find("link[@name='base_link']") is None
+                    or pressure_mount.find('origin') is None
+                    or tuple(map(float, pressure_mount.find('origin').get('xyz', '').split())) != (0., 0., 0.)):
+                raise ValueError('the experimental gauge depth requires a body-centered pressure sensor')
+            self.create_subscription(Clock, '/clock', self.pressure_clock, qos_profile_sensor_data)
+            self.create_subscription(FluidPressure, '/stage2/feedback/depth', self.pressure, qos_profile_sensor_data)
+        if odom_only:
+            self.setup_odom(publish_tf=False)
+            self.get_logger().info('Original-stamp admitted odometry only; no stereo or PointCloud2 output')
+            return
+        self.mounts, self.baseline = read_stereo_rig(scene)
         self.static = StaticTransformBroadcaster(self)
         self.stereo_out = {}
         source = []
@@ -59,14 +75,23 @@ class Inputs(Node):
         self.sonar_out = self.create_publisher(PointCloud2, '/stage3/sonar/points', 16)
         self.create_subscription(LaserScan, MSIS, self.beam, qos_profile_sensor_data)
         if with_odom:
-            self.dynamic = TransformBroadcaster(self)
-            self.odom_out = self.create_publisher(Odometry, '/stage3/provisional/odometry', 16)
-            self.odometry, self.admissions = OrderedDict(), OrderedDict()
-            self.last_odom, self.epoch = 0, None
-            self.epoch_changed = False
-            self.create_subscription(Odometry, '/stage2/feedback/odometry', self.odom, qos_profile_sensor_data)
-            self.create_subscription(String, '/stage2/feedback/status', self.status, qos_profile_sensor_data)
+            self.setup_odom(publish_tf=True)
         self.get_logger().info(f'Original-stamp inputs, scene baseline={self.baseline:.9f} m, provisional_odom={with_odom}')
+
+    def pressure_clock(self, msg):
+        self.mapping_pressure.observe_clock(source_ns(msg.clock), monotonic_ns())
+
+    def pressure(self, msg):
+        self.mapping_pressure.observe(msg, monotonic_ns())
+
+    def setup_odom(self, *, publish_tf):
+        self.dynamic = TransformBroadcaster(self) if publish_tf else None
+        self.odom_out = self.create_publisher(Odometry, '/stage3/provisional/odometry', 16)
+        self.odometry, self.admissions = OrderedDict(), OrderedDict()
+        self.last_odom, self.epoch = 0, None
+        self.epoch_changed = False
+        self.create_subscription(Odometry, '/stage2/feedback/odometry', self.odom, qos_profile_sensor_data)
+        self.create_subscription(String, '/stage2/feedback/status', self.status, qos_profile_sensor_data)
 
     def stereo(self, left, left_info, right, right_info):
         pairs = (('left', left, left_info), ('right', right, right_info))
@@ -126,15 +151,23 @@ class Inputs(Node):
             return
         self.admissions.pop(key)
         try:
-            msg = convert_odom(self.odometry.pop(key))
+            original = self.odometry.pop(key)
+            depth = None
+            if self.mapping_pressure is not None:
+                depth = self.mapping_pressure.at(key, monotonic_ns())
+                if depth is None:
+                    self.counts['pressure_missing_or_expired'] += 1
+                    return
+            msg = convert_odom(original, gauge_depth=depth)
         except ValueError:
             self.counts['odom_rejected'] += 1
             return
-        p, q = msg.pose.pose.position, msg.pose.pose.orientation
-        tf = transform(msg.header.frame_id, msg.child_frame_id, (p.x, p.y, p.z), Rotation.from_quat((q.x, q.y, q.z, q.w)))
-        tf.header.stamp = msg.header.stamp
         self.odom_out.publish(msg)
-        self.dynamic.sendTransform(tf)
+        if self.dynamic is not None:
+            p, q = msg.pose.pose.position, msg.pose.pose.orientation
+            tf = transform(msg.header.frame_id, msg.child_frame_id, (p.x, p.y, p.z), Rotation.from_quat((q.x, q.y, q.z, q.w)))
+            tf.header.stamp = msg.header.stamp
+            self.dynamic.sendTransform(tf)
         self.last_odom = key
         self.counts['odom_admitted'] += 1
 
@@ -142,10 +175,16 @@ class Inputs(Node):
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--scene', type=Path, required=True)
-    ap.add_argument('--provisional-odom', action='store_true')
+    outputs = ap.add_mutually_exclusive_group()
+    outputs.add_argument('--provisional-odom', action='store_true')
+    outputs.add_argument('--odom-only', action='store_true', help='record admitted poses without constructing any point cloud')
+    ap.add_argument('--pressure-depth', action='store_true',
+                    help='use independent Stonefish B0 gauge depth for admitted mapping poses')
     args, ros_args = ap.parse_known_args()
+    if args.pressure_depth and not (args.odom_only or args.provisional_odom):
+        ap.error('--pressure-depth requires a mapping odometry output')
     rclpy.init(args=ros_args)
-    node = Inputs(args.scene, args.provisional_odom)
+    node = Inputs(args.scene, args.provisional_odom, odom_only=args.odom_only, pressure_depth=args.pressure_depth)
     try:
         rclpy.spin(node)
     except (KeyboardInterrupt, rclpy.executors.ExternalShutdownException):

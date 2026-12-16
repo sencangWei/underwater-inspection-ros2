@@ -48,3 +48,8 @@ def rectified_projection(info, side, baseline):
     if not (np.isclose(p[3], 0, atol=1e-8) or np.isclose(p[3], tx, atol=1e-8)):
         raise ValueError('camera projection conflicts with recorded mount')
     return p[:3] + (tx,) + p[4:]
+
+
+def cloud_interval_ns(run):
+    """Shared by the asynchronous stereo writer and the ordered live reader."""
+    return 500_000_000 if (run/'config_snapshot/b0_stereo_2hz').is_file() else 1_000_000_000

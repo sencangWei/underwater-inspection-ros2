@@ -46,6 +46,10 @@
     <material name="Steel" density="7850.0" restitution="0.1" />
   </materials>
   <looks>
+    <look name="pier_aged" rgb="1 1 1" roughness="0.91" metalness="0"
+          texture="${scene_dir}/concrete_moss_diff_2k.jpg" normal_map="${scene_dir}/concrete_moss_nor_gl_2k.jpg" />
+    <look name="pier_concrete" rgb="1 1 1" roughness="0.85" metalness="0"
+          texture="${scene_dir}/concrete_diff_2k.jpg" normal_map="${scene_dir}/concrete_nor_gl_2k.jpg" />
     <look name="inspection_yellow" rgb="1.0 0.86 0.01" roughness="0.6" />
     <look name="inspection_red" rgb="0.9 0.03 0.02" roughness="0.4" />
     <look name="crate_brown" rgb="0.55 0.30 0.12" roughness="0.85" />
@@ -67,13 +71,13 @@
   <static name="pillar_main" type="cylinder">
     <dimensions radius="0.75" height="5.2" />
     <material name="Concrete" />
-    <look name="gray" />
+    <look name="pier_aged" />
     <world_transform xyz="-1.3 0.0 3.3" rpy="0 0 0" />
   </static>
   <static name="pillar_side" type="cylinder">
     <dimensions radius="0.55" height="5.2" />
     <material name="Concrete" />
-    <look name="gray" />
+    <look name="pier_concrete" />
     <world_transform xyz="1.0 2.5 3.3" rpy="0 0 0" />
   </static>
   <static name="storage_crate" type="box">

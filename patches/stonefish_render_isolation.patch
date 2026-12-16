@@ -1,0 +1,20 @@
+diff --git a/Library/src/core/GraphicalSimulationApp.cpp b/Library/src/core/GraphicalSimulationApp.cpp
+index 6f17d25..987a5ab 100644
+--- a/Library/src/core/GraphicalSimulationApp.cpp
++++ b/Library/src/core/GraphicalSimulationApp.cpp
+@@ -1132,10 +1132,12 @@ int GraphicalSimulationApp::RunSimulation(void* data)
+     while(stdata->app->isRunning())
+     {
+         sim->AdvanceSimulation();
+-        if(stdata->app->getGLPipeline()->isDrawingQueueEmpty())
++        // The render thread can hold this mutex across a GPU readback.
++        // Skip the visual snapshot on contention, not the next physics step.
++        if(SDL_TryLockMutex(stdata->drawingQueueMutex) == 0)
+         {
+-            SDL_LockMutex(stdata->drawingQueueMutex);
+-            sim->UpdateDrawingQueue();
++            if(stdata->app->getGLPipeline()->isDrawingQueueEmpty())
++                sim->UpdateDrawingQueue();
+             SDL_UnlockMutex(stdata->drawingQueueMutex);
+         }
+     }

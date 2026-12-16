@@ -6,7 +6,7 @@ No internal estimator state, truth, pressure, or uncertainty is silently made
 available in place of a failed input.
 """
 
-from collections import OrderedDict
+from collections import OrderedDict, deque
 from dataclasses import dataclass
 from math import atan2, isfinite
 
@@ -123,6 +123,62 @@ def _checked_vector(values, size):
     return a
 
 
+class _Svin2MotionGuard:
+    """B0 10 Hz candidate thresholds. Native positions and speeds are both world-frame.
+
+    Detect inconsistent steps before the controller follows them. Stable increments
+    alone cannot certify global accuracy or restore an already shifted map.
+    """
+    STEP_M = .02
+    WINDOW_M = .04
+    WINDOW_NS = 500_000_000
+    VELOCITY_SIGMA_M_S = .0075
+    CLEAN_PAIRS = 3
+
+    def __init__(self):
+        self.last = None
+        self.residuals = deque(maxlen=HISTORY_LIMIT)
+        self.remaining = 0
+        self.result = {}
+
+    def check(self, source, twist):
+        tick = source.stamp_ns
+        if self.last and tick == self.last.stamp_ns:
+            return self.result
+        if self.last and tick < self.last.stamp_ns:
+            raise ValueError('motion_stamp_regressed')
+        sigma = float(np.sqrt(np.linalg.eigvalsh(twist[:2,:2])[-1]))
+        step = window = 0.
+        if self.last and tick-self.last.stamp_ns <= ODOM_MAX_AGE_NS:
+            dt = (tick-self.last.stamp_ns)*1e-9
+            delta = np.subtract(source.position[:2],self.last.position[:2])
+            velocity = np.add(source.linear_velocity[:2],self.last.linear_velocity[:2])*.5
+            residual = delta - velocity*dt
+            self.residuals.append((tick,residual))
+            while tick-self.residuals[0][0] >= self.WINDOW_NS:
+                self.residuals.popleft()
+            step = float(np.linalg.norm(residual))
+            window = float(np.linalg.norm(sum(r for _,r in self.residuals)))
+        else:
+            self.residuals.clear()
+            if self.remaining:
+                self.remaining = self.CLEAN_PAIRS
+        self.last = source
+        reason = ('xy_step' if step>self.STEP_M else 'xy_window' if window>self.WINDOW_M
+                  else 'xy_velocity_uncertain' if sigma>self.VELOCITY_SIGMA_M_S else None)
+        if reason:
+            self.remaining = self.CLEAN_PAIRS
+            state = 'rejected'
+        else:
+            self.remaining = max(0,self.remaining-1)
+            state = 'recovering' if self.remaining else 'nominal'
+            reason = 'awaiting_clean_pairs' if self.remaining else 'consistent'
+        self.result = dict(svin2_motion_guard=state,svin2_motion_reason=reason,
+                           svin2_motion_step_m=step,svin2_motion_window_m=window,
+                           svin2_motion_velocity_sigma_m_s=sigma)
+        return self.result
+
+
 class FeedbackContract:
     """Select exactly one source per process, with source/wall watchdogs.
 
@@ -132,7 +188,7 @@ class FeedbackContract:
 
     def __init__(self, mode, *, truth_comparison=False, require_source_status=True,
                  allow_status_covariance=False, horizontal_marginals=False,
-                 density=1031., gravity=9.81, session_id=None):
+                 density=1031., gravity=9.81, session_id=None, svin2_motion_guard='0'):
         if mode not in MODES or (mode=='truth' and not truth_comparison):
             raise ValueError('truth is only available in an explicit comparison')
         if (not all(isfinite(x) and x>0 for x in (density,gravity)) or
@@ -140,6 +196,11 @@ class FeedbackContract:
             raise ValueError('invalid pressure conversion')
         if horizontal_marginals and mode!='svin2':
             raise ValueError('horizontal marginals are only for explicit native SVIn2')
+        if svin2_motion_guard not in ('0','1','monitor'):
+            raise ValueError('invalid SVIn2 motion guard mode')
+        if svin2_motion_guard!='0' and (mode!='svin2' or not require_source_status):
+            raise ValueError('SVIn2 motion guard requires exact-stamp native feedback')
+        self.svin2_motion_guard = svin2_motion_guard
         self.mode = mode
         self.require_source_status = require_source_status and mode!='truth'
         self.allow_status_covariance = allow_status_covariance
@@ -152,6 +213,7 @@ class FeedbackContract:
         self._clear()
 
     def _clear(self):
+        self.motion = _Svin2MotionGuard() if self.svin2_motion_guard!='0' else None
         self.odometry = OrderedDict()
         self.pressure = OrderedDict()
         self.quality = OrderedDict()
@@ -291,6 +353,7 @@ class FeedbackContract:
                        tuple(angular),tuple(pose_covariance),tuple(twist_covariance))
 
     def evaluate(self, wall_ns):
+        motion_status = {}
         pressure,pressure_meta,depth_reason = self._pressure(wall_ns)
         eligible = [t for t in self.odometry if t<=self.clock.clock_ns]
         if self.require_source_status and eligible:
@@ -334,7 +397,15 @@ class FeedbackContract:
                         origin = quality['covariance_source']
                     else:
                         matrices,origin = self._full_covariance(source,quality)
-                odometry = self._normalized(source,wall_ns,matrices,horizontal_only)
+                has_anchor = self.anchor is not None
+                candidate = self._normalized(source,wall_ns,matrices,horizontal_only)
+                if self.motion is not None:
+                    motion_status = self.motion.check(source,matrices[1])
+                    if self.svin2_motion_guard=='1' and motion_status['svin2_motion_guard']!='nominal':
+                        if not has_anchor:
+                            self.anchor = self.anchor_pressure_ns = None
+                        raise ValueError('svin2_motion_'+motion_status['svin2_motion_reason'])
+                odometry = candidate
                 reason = 'selected_source_admitted'
             except (ValueError,TypeError) as error:
                 reason = str(error)
@@ -352,6 +423,7 @@ class FeedbackContract:
                       svin2_pressure_forwarding=pressure is not None and self.forward_pressure,
                       covariance_source=origin, truth_comparison=self.mode=='truth',
                       pressure_datum_ns=self.anchor_pressure_ns)
+        status.update(motion_status)
         return Snapshot(status,odometry)
 
     def _full_covariance(self, source, quality):

@@ -1,5 +1,10 @@
 # 水下机器人自主巡检 · ROS 2 / Stonefish
 
+> **当前水下 SLAM 工作站交接**　[第 175 轮安装、容器启动和验收](docs/handoff-175.md)。
+> Ubuntu 24.04 x86_64 可保留主机系统。请使用 feat/stage3-live-b0 分支和配套私有运行包。
+
+## 早期基础演示
+
 基于 [HERO Lab Stonefish](https://github.com/HERO-Lab-POSTECH/stonefish_sim) 的个人水下自主巡检项目。BlueROV2 在真实水动力仿真中绕开立柱和箱体，通过实际相机图像发现巡检面板，视觉伺服接近、稳定观察，最后返回起点。
 
 该版本是可复现的工程基线：已知场地 A* 规划、HSV 几何标记识别、PID 位姿控制、实际推进器分配和水流扰动。导航状态来自仿真真值里程计；没有宣称实现水下 SLAM、未知障碍探索、学习策略、机械臂操作或实机迁移。
@@ -33,6 +38,8 @@ sudo apt install build-essential cmake libsdl2-dev libfreetype6-dev libopengl-de
 ```
 
 本仓库锁定上游核心 `eb258a83e25888a091105b8c4d77b962732f880a`（1.3.0）和集成 `8915a77ae6d0c220ee3464993d920b578433271f`。构建脚本应用 `patches/stonefish_runtime.patch`，修复上游退出时 Node 被重复删除的错误；保留上游 GPL 许可证和来源。
+
+构建还会应用 `stonefish_thruster_thread.patch` 和 `stonefish_render_isolation.patch`。仿真推进指令由独立 ROS 回调组接收，只保留最新一组，物理线程读取完整快照。连续 1 秒未收到有效指令，推进设定回零。渲染持有绘制锁时，物理线程跳过画面快照而不等锁。图形窗口和其他 ROS 回调维持原线程。这不改变实机飞控的线程或保护逻辑。
 
 ## 任务与证据
 

@@ -85,6 +85,9 @@ def stale_episodes(snapshots, start, stop):
 
 def audit(run):
     lo, hi, terminal, events = task_window(run)
+    lines = (run/'run.log').read_text(errors='replace').splitlines()
+    traced, publish_us = camera_trace(lines)
+    traced = {t: w for t, w in traced.items() if lo <= t <= hi}
     (bag,) = (run / 'raw').glob('*.db3')
     with sqlite3.connect(bag.as_uri() + '?mode=ro', uri=True) as db:
         wall_duration, clock = clock_window(db, lo, hi)
@@ -105,7 +108,7 @@ def audit(run):
                 source[t] = wall
                 last_tick = t
         origin_src, origin_wall = next(iter(source.items()))
-        stamps = sorted(pair.keys() | native.keys() | feedback.keys())
+        stamps = sorted(pair.keys() | native.keys() | feedback.keys() | traced.keys())
         receipt = np.interp([t - origin_src for t in stamps], [t - origin_src for t in source],
                             [w - origin_wall for w in source.values()], left=np.nan, right=np.nan)
         mapped = {t: origin_wall + round(w) for t, w in zip(stamps, receipt) if np.isfinite(w)}
@@ -116,13 +119,12 @@ def audit(run):
     ages = [(r['source_clock_ns']-r['source_ns'])/1e6 for r in snapshots
             if r.get('full_state_valid') and isinstance(r.get('source_clock_ns'),int)
             and isinstance(r.get('source_ns'),int) and lo<=r['source_clock_ns']<=hi]
-    lines = (run/'run.log').read_text(errors='replace').splitlines()
-    traced, publish_us = camera_trace(lines)
-    traced = {t: w for t, w in traced.items() if t in pair}
     pauses = fault_windows(events, lo, hi)
     return dict(
         run=run.name, terminal=terminal, clock=clock,
         stereo_pairs=len(pair), stereo_pair_source_hz=len(pair)/((hi-lo)/1e9),
+        traced_stereo_pairs=len(traced),
+        traced_native_same_stamp=len(traced.keys() & native.keys()),
         stereo_pair_source_gap_ms=stat_ms(np.diff(sorted(pair))/1e6),
         feedback_source_gap_ms=stat_ms(np.diff(sorted(feedback))/1e6),
         matched_native_and_valid_quality=len(pair.keys() & native.keys() & quality.keys()),
@@ -134,6 +136,7 @@ def audit(run):
         clock_to_pair=delays(pair, mapped), clock_to_stereo_publish_log=delays(traced, mapped),
         clock_to_native=delays(native, mapped), clock_to_feedback=delays(feedback, mapped),
         pair_to_native=delays(native, pair), pair_to_feedback=delays(feedback, pair),
+        stereo_publish_to_native=delays(native,traced),
         native_to_feedback=delays(feedback,native), admitted_pose_source_age_ms=stat_ms(ages),
         stereo_publish_callback_ms=stat_ms([publish_us[t] / 1000 for t in traced]),
         covariance_callback_ms=stat_ms(list(quality.values())), recorder_wall_duration_s=wall_duration,

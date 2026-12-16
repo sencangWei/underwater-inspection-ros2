@@ -144,7 +144,7 @@ def certificate_hash(rotation, translation):
     return hashlib.sha256(np.r_[rotation.as_matrix().ravel(),translation].astype('>f8').tobytes()).hexdigest()
 
 
-def follow_target(current, path, edge_free):
+def follow_target(current, path, edge_free, *, preview_turn=False):
     """Revalidate the remaining route and cap progress toward its next waypoint."""
     if len(path)<2 or not all(math.isfinite(v) for p in path for v in p):
         return None
@@ -164,6 +164,16 @@ def follow_target(current, path, edge_free):
             continue
         if not edge_free(current,point) or not all(edge_free(a,b) for a,b in zip(path[i:],path[i+1:])):
             return None
+        # A voxel center is not a station. Preview at most the adjacent leg,
+        # within the original lookahead, and certify the shortcut and rejoin.
+        if preview_turn and gap < LOOK_AHEAD_M and i+1 < len(path):
+            end = path[i+1]
+            length = math.dist(point,end)
+            if length > 1e-9:
+                step = min(1., (LOOK_AHEAD_M-gap)/length)
+                candidate = tuple(a+step*(b-a) for a,b in zip(point,end))
+                if edge_free(current,candidate) and edge_free(candidate,end):
+                    return candidate
         fraction = min(1.,LOOK_AHEAD_M/gap) if gap else 1.
         target = tuple(a+fraction*(b-a) for a,b in zip(current,point))
         return target if edge_free(current,target) else None
@@ -172,29 +182,37 @@ def follow_target(current, path, edge_free):
 
 def permitted_target(lease, now, pose, native, tf_digest, max_map_age):
     """No exact source state or newest map/TF identity means no motion."""
+    return target_decision(lease,now,pose,native,tf_digest,max_map_age)[0]
+
+
+def target_decision(lease, now, pose, native, tf_digest, max_map_age):
+    """Return guidance and the first failed binding, keeping the original gates."""
     if not isinstance(lease,dict) or pose is None or native is None or tf_digest is None:
-        return None
+        return None,'missing_input'
     issued=lease.get('issued_ns')
-    if (type(issued) is not int or not 0<=now-issued<=LEASE_AGE_NS
-            or lease.get('pose_source_ns')!=pose.source_ns
-            or lease.get('pose_ned_m')!=list(pose.position_ned_m)
-            or lease.get('map_source_ns')!=native[0] or lease.get('native_payload_sha256')!=native[1]
-            or lease.get('native_resolution_m')!=native[2]
-            or lease.get('tf_sha256')!=tf_digest):
-        return None
+    if type(issued) is not int or not 0<=now-issued<=LEASE_AGE_NS:
+        return None,'lease_time'
+    if (lease.get('map_source_ns')!=native[0] or lease.get('native_payload_sha256')!=native[1]
+            or lease.get('native_resolution_m')!=native[2]):
+        return None,'native_map'
+    if lease.get('tf_sha256')!=tf_digest:
+        return None,'transform'
+    if lease.get('pose_source_ns')!=pose.source_ns or lease.get('pose_ned_m')!=list(pose.position_ned_m):
+        return None,'pose_pair'
     key=MapKey(native[0],'stage3_map',lease.get('clock_map_id'),native[1]+':'+tf_digest)
-    if live_input_rejection(now,key,pose,max_map_age) is not None:
-        return None
+    reason=live_input_rejection(now,key,pose,max_map_age)
+    if reason is not None:
+        return None,reason
     values=[]
     for name in ('target_ned_m','goal_ned_m'):
         v=lease.get(name)
         if (not isinstance(v,list) or len(v)!=3
                 or any(type(x) not in (float,int) or not math.isfinite(x) for x in v)):
-            return None
+            return None,'malformed_target'
         values.append(tuple(v))
     if math.dist(pose.position_ned_m,values[0])>LOOK_AHEAD_M+1e-8:
-        return None
-    return tuple(values)
+        return None,'lookahead'
+    return tuple(values),None
 
 
 def known_route_advice(lease, now, pose, native, tf_digest, max_map_age):
@@ -237,8 +255,19 @@ def interrupted_horizontal_force(swept, known_fixture, braking):
     return velocity_wrench(braking[0],braking[1],(0.,0.),brake=True)
 
 
+def bay_velocity_wrench(yaw, velocity_xy, displacement_ne):
+    """Low-speed B0 3D trial, using only the currently admitted local target."""
+    from rolling_motion import world_xy
+    delta = world_xy(-yaw, displacement_ne)
+    # Taper with horizontal distance, including near vertical segments.
+    desired = delta * min(.9, .10 / max(np.linalg.norm(delta), 1e-12))
+    force = 110. * (desired - np.asarray(velocity_xy))
+    return force * min(1., 7. / max(np.linalg.norm(force), 1e-12))
+
+
 def attach_controller(pilot, max_map_age, timeout_s=30., *, fixed_depth=False, swept=False,
-                      known_fixture=False, constant_current=False,current_trim_body_n=None):
+                      known_fixture=False, constant_current=False,current_trim_body_n=None, depth_pi=False,
+                      hold_trim=False, velocity_xy=False, relative_depth=False):
     """Reuse the survey node as the sole simulated wrench writer after survey."""
     from octomap_msgs.msg import Octomap
     from rclpy.qos import qos_profile_sensor_data
@@ -247,6 +276,14 @@ def attach_controller(pilot, max_map_age, timeout_s=30., *, fixed_depth=False, s
     from tf2_msgs.msg import TFMessage
     from rolling_motion import MODE, admissible_motion, velocity_wrench, world_xy
 
+    if velocity_xy and (fixed_depth or constant_current):
+        raise ValueError('bay velocity control requires B0 3D tracking')
+    if relative_depth and not hold_trim:
+        raise ValueError('relative B0 guidance requires hold-only trim')
+    if hold_trim and not depth_pi:
+        raise ValueError('hold-only trim requires B0 depth PI')
+    if depth_pi and (fixed_depth or constant_current):
+        raise ValueError('continuous depth PI is restricted to B0 3D tracking')
     if swept and not fixed_depth:
         raise ValueError('swept guidance is restricted to the fixed-depth B0 lane')
     if known_fixture and not swept:
@@ -306,10 +343,20 @@ def attach_controller(pilot, max_map_age, timeout_s=30., *, fixed_depth=False, s
     pilot.create_subscription(Octomap,MAP_TOPIC,read_map,qos_profile_sensor_data)
     pilot.create_subscription(TFMessage,TF_TOPIC,read_tf,100)
 
-    def depth_wrench(target,depth):
+    def depth_wrench(target,depth,dt=0.,*,holding=False):
         error=target-depth[1]
-        return float(np.clip(pilot.z_ff+pilot.z_p*error-pilot.z_d*pilot.pressure_velocity,
-                             -pilot.z_max,pilot.z_max))
+        base=pilot.z_ff+pilot.z_p*error-pilot.z_d*pilot.pressure_velocity
+        if depth_pi:
+            # Keep the bounded survey buoyancy trim through short guidance gaps.
+            # Navigation targets move with the vehicle. Only a fixed hold
+            # after vertical motion settles can identify a trim error.
+            integrate = not hold_trim or (holding and abs(pilot.pressure_velocity)<.02)
+            trial=float(np.clip(pilot.z_integral+(error*dt if integrate else 0.),-.6,.6))
+            output=base+pilot.z_i*trial
+            if abs(output)<=pilot.z_max or output*error<0:
+                pilot.z_integral=trial
+            base+=pilot.z_i*pilot.z_integral
+        return float(np.clip(base,-pilot.z_max,pilot.z_max))
 
     def known_checker(depth_target):
         nonlocal fixture_check,checked_route,checked_pose
@@ -383,18 +430,20 @@ def attach_controller(pilot, max_map_age, timeout_s=30., *, fixed_depth=False, s
 
         pilot.position=AnchorController()
 
-    def stop(reason,depth,braking=None):
+    def stop(reason,depth,braking=None,*,binding=None):
         nonlocal settled_since,last_reason,stop_depth
         if stop_depth is None:
             stop_depth=flat_depth if fixed_depth else depth[1]
         # A STOP never follows a path depth target. Holding the measured depth
         # at handoff (or at interruption) prevents uncommanded buoyant ascent.
         xy = interrupted_horizontal_force(swept,known_fixture,braking)
-        pilot.send(*xy,depth_wrench(stop_depth,depth),0.)
+        pilot.send(*xy,depth_wrench(stop_depth,depth,dt,holding=True),0.)
         if reason!=last_reason:
-            pilot.report('live_bay_tracking_stop',reason=reason,depth_hold_m=stop_depth)
+            pilot.report('live_bay_tracking_stop',reason=reason,depth_hold_m=stop_depth,
+                         **({'binding':binding} if binding else {}))
             pilot.position.reset()
-            pilot.z_integral=0.
+            if not depth_pi:
+                pilot.z_integral=0.
         settled_since=None
         last_reason=reason
 
@@ -470,8 +519,10 @@ def attach_controller(pilot, max_map_age, timeout_s=30., *, fixed_depth=False, s
                      loss_count=pilot.loss_count,recovery_count=pilot.recovery_count,paused_ns=pilot.paused_ns)
         pilot.exit_code=0
 
+    dt=0.
+
     def step():
-        nonlocal prior_tick,last_log,settled_since,last_reason,stop_depth,flat_depth
+        nonlocal dt,prior_tick,last_log,settled_since,last_reason,stop_depth,flat_depth
         nonlocal fixture_check,checked_route,checked_pose,last_motion,station,station_last_source,routed_once
         nonlocal hold_foundation,route_hold
         now=pilot.tick
@@ -500,6 +551,7 @@ def attach_controller(pilot, max_map_age, timeout_s=30., *, fixed_depth=False, s
         if newest is None:
             return stop('pose_status_unavailable',depth)
         state=LivePose(stamp,('local_ned','bluerov2/base_link'),tuple(pose[:3]),newest)
+        binding=None
         braking=(pose[5],velocity[:2])
         epoch=newest.get('clock_map_id')
         if current is not None:
@@ -619,7 +671,7 @@ def attach_controller(pilot, max_map_age, timeout_s=30., *, fixed_depth=False, s
                 hold_foundation=((*pose[:2],goal[2]),stamp,epoch)
             allowed=target,goal
         else:
-            allowed=permitted_target(lease,now,state,native,tf_digest,max_map_age)
+            allowed,binding=target_decision(lease,now,state,native,tf_digest,max_map_age)
         if swept and not known_fixture and (not admissible_motion(pose[3:6],velocity) or allowed is None
                       or lease.get('motion_model')!=MODE
                       or lease.get('map_provenance')!=expected_map_provenance
@@ -627,7 +679,7 @@ def attach_controller(pilot, max_map_age, timeout_s=30., *, fixed_depth=False, s
                       or lease.get('pose_twist_frd')!=list(velocity)):
             return stop('swept_lease_missing_or_motion_outside_envelope',depth,braking)
         if allowed is None:
-            return stop('no_current_certified_target',depth)
+            return stop('no_current_certified_target',depth,binding=binding)
         if abs(depth[1]-pose[2])>.10:
             return stop('independent_depth_inconsistent',depth,braking)
         target,goal=allowed
@@ -641,7 +693,8 @@ def attach_controller(pilot, max_map_age, timeout_s=30., *, fixed_depth=False, s
             return finish(goal_error,goal,now-settled_since)
         if last_reason is not None or not last_log:
             pilot.position.reset()
-            pilot.z_integral=0.
+            if not depth_pi:
+                pilot.z_integral=0.
             pilot.report('live_bay_tracking_started',map_source_ns=lease['map_source_ns'])
         last_reason=None
         stop_depth=None
@@ -652,11 +705,18 @@ def attach_controller(pilot, max_map_age, timeout_s=30., *, fixed_depth=False, s
             xy=current_wrench(pose,vne,.55*(np.asarray(target[:2])-pose[:2]),dt,stamp)
         elif swept:
             xy=velocity_wrench(pose[5],velocity[:2],np.asarray(target[:2])-pose[:2])
+        elif velocity_xy:
+            xy=bay_velocity_wrench(pose[5],velocity[:2],np.asarray(target[:2])-pose[:2])
         else:
             tau,_=pilot.position.compute_control(target4,planar_pose,planar_velocity,dt)
             # Limit this experimental lane independently of the larger survey wrench caps.
             xy=tuple(np.clip(tau[:2],-7.,7.))
-        pilot.send(*xy,depth_wrench(flat_depth if fixed_depth else target[2],depth),
+        depth_target = flat_depth if fixed_depth else target[2]
+        if relative_depth:
+            # The certified step is expressed in odometry. Apply that difference
+            # in the pressure datum only while the independent check passes.
+            depth_target = depth[1] + (target[2] - pose[2])
+        pilot.send(*xy,depth_wrench(depth_target,depth,dt),
                    current_yaw(pose,velocity) if current is not None else 0.)
         if now-last_log>=200_000_000:
             pilot.report('live_bay_tracking_sample',target_ned_m=target,goal_ned_m=goal,

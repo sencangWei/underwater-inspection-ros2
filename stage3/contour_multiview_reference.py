@@ -1,6 +1,7 @@
 """B0 crate east-to-north survey with separate shallow and deeper viewpoints."""
 
 from math import cos, pi, sin
+import json
 import os
 import sys
 import time
@@ -52,7 +53,18 @@ def main(*, setup_position=None):
     sys.path.insert(0, str(qualified_pilot.PHASE2))
     import pilot
 
+    trace_receipt = os.environ.get('STAGE3_TRACE_PILOT_RECEIPT') == '1'
+
     class ClockAuditPilot(pilot.Pilot):
+        if trace_receipt:
+            def on_odom(self, msg):
+                received = time.time_ns()
+                super().on_odom(msg)
+                # File only. No extra ROS events or changes to admission.
+                self.trace.write(json.dumps(dict(event='odom_receipt', source_ns=self.tick,
+                                                 stamp_ns=pilot.stamp(msg.header.stamp),
+                                                 receipt_wall_ns=received)) + '\n')
+
         def on_clock(self, msg):
             tick = pilot.stamp(msg.clock)
             if self.tick and tick < self.tick:

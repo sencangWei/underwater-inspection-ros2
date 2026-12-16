@@ -142,7 +142,7 @@ def stereo_depth(left, right, fb, matcher, *, orientation_min=0.):
     return np.where(keep,z,0.), int(np.count_nonzero(zkeep)), int(np.count_nonzero(keep))
 
 
-def read_views(db, poses, scene, counts, *, dense=False, orientation_min=0.):
+def read_views(db, poses, scene, counts, *, dense=False, orientation_min=0., depth_estimator=stereo_depth):
     mounts, baseline = read_stereo_rig(scene)
     keys = select_keys(poses,dense=dense)
     counts['admitted_odometry'] = len(poses)
@@ -176,7 +176,7 @@ def read_views(db, poses, scene, counts, *, dense=False, orientation_min=0.):
         fb = k[0] * baseline
         if not frames or k!=frames[-1].k:
             matcher=stereo_matcher(fb)
-        depth, raw, checked=stereo_depth(left,right,fb,matcher,orientation_min=orientation_min)
+        depth, raw, checked=depth_estimator(left,right,fb,matcher,orientation_min=orientation_min)
         counts['sgbm_points_in_range'] += raw
         counts['lr_texture_points'] += checked
         p,q,epoch=poses[tick]

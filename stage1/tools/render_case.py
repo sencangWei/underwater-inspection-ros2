@@ -99,7 +99,9 @@ def render_case(config, output):
         expanded = Template(source.read_text()).substitute(values)
         ET.fromstring(expanded)
         (output / filename).write_text(expanded)
-    for asset in ("seabed_u16.png", "prop_cw.obj", "prop_ccw.obj"):
+    for asset in ("seabed_u16.png", "prop_cw.obj", "prop_ccw.obj",
+                  "concrete_moss_diff_2k.jpg", "concrete_moss_nor_gl_2k.jpg",
+                  "concrete_diff_2k.jpg", "concrete_nor_gl_2k.jpg"):
         shutil.copyfile(scenes / asset, output / asset)
     (output / "condition.yaml").write_text(yaml.safe_dump(config, allow_unicode=True, sort_keys=False))
     return output / "world.scn"

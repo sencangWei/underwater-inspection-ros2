@@ -1,0 +1,239 @@
+diff --git a/stonefish_ros2/include/stonefish_ros2/ROS2SimulationManager.h b/stonefish_ros2/include/stonefish_ros2/ROS2SimulationManager.h
+index c30cd95..bddd550 100644
+--- a/stonefish_ros2/include/stonefish_ros2/ROS2SimulationManager.h
++++ b/stonefish_ros2/include/stonefish_ros2/ROS2SimulationManager.h
+@@ -26,6 +26,11 @@
+ #ifndef __Stonefish_ROS2SimulationManager__
+ #define __Stonefish_ROS2SimulationManager__
+ 
++#include <atomic>
++#include <chrono>
++#include <mutex>
++#include <thread>
++
+ #include "rclcpp/rclcpp.hpp"
+ #include "image_transport/image_transport.hpp"
+ #include "std_srvs/srv/trigger.hpp"
+@@ -67,7 +72,13 @@ namespace sf
+ 	{
+ 		Robot* robot_;
+ 		bool publishBaseLinkTransform_;
+-		std::vector<Scalar> thrusterSetpoints_;
++        // The receipt thread only touches the mailbox under its mutex.
++        // The applied buffer and its receipt time are owned by the physics thread.
++        std::mutex thrusterCommandMutex_;
++        std::vector<Scalar> pendingThrusterSetpoints_;
++        std::chrono::steady_clock::time_point pendingThrusterReceipt_{};
++        std::vector<Scalar> thrusterSetpoints_;
++        std::chrono::steady_clock::time_point activeThrusterReceipt_{};
+ 		std::vector<Scalar> propellerSetpoints_;
+ 		std::vector<Scalar> rudderSetpoints_;
+ 		std::map<std::string, std::pair<ServoControlMode, Scalar>> servoSetpoints_;
+@@ -76,6 +87,7 @@ namespace sf
+ 			: robot_(robot), publishBaseLinkTransform_(false)
+ 		{
+ 			thrusterSetpoints_ = std::vector<Scalar>(nThrusters, Scalar(0));
++            pendingThrusterSetpoints_.resize(nThrusters, Scalar(0));
+ 			propellerSetpoints_ = std::vector<Scalar>(nPropellers, Scalar(0));
+ 			rudderSetpoints_ = std::vector<Scalar>(nRudders, Scalar(0));
+ 		};
+@@ -98,6 +110,7 @@ namespace sf
+ 		virtual void MSISScanReady(MSIS* msis);
+ 
+         void AddROS2Robot(const std::shared_ptr<ROS2Robot>& robot);
++        rclcpp::CallbackGroup::SharedPtr getThrusterCommandGroup() const;
+         void SimulationClockSleep(uint64_t us);
+         uint64_t getSimulationClock() const;
+         std::map<std::string, rclcpp::ServiceBase::SharedPtr>& getServices();
+@@ -142,6 +155,13 @@ namespace sf
+         void JointGroupCallback(const std_msgs::msg::Float64MultiArray::SharedPtr msg,  std::shared_ptr<ROS2Robot> robot, 
+                                                             ServoControlMode mode, const std::vector<std::string>& jointNames);
+         
++    private:
++        void StartThrusterCommandReceiver();
++        void StopThrusterCommandReceiver();
++        rclcpp::CallbackGroup::SharedPtr thrusterCommandGroup_;
++        std::atomic<bool> thrusterReceiverRunning_{false};
++        std::thread thrusterReceiver_;
++
+     protected:
+         std::string scenarioPath_;
+         std::vector<std::shared_ptr<ROS2Robot>> rosRobots_;
+diff --git a/stonefish_ros2/src/stonefish_ros2/ROS2ScenarioParser.cpp b/stonefish_ros2/src/stonefish_ros2/ROS2ScenarioParser.cpp
+index 94a18b0..648d153 100644
+--- a/stonefish_ros2/src/stonefish_ros2/ROS2ScenarioParser.cpp
++++ b/stonefish_ros2/src/stonefish_ros2/ROS2ScenarioParser.cpp
+@@ -304,7 +304,10 @@ bool ROS2ScenarioParser::ParseRobot(XMLElement* element)
+         {
+             std::function<void(const std_msgs::msg::Float64MultiArray::SharedPtr msg)> callbackFunc =
+                         std::bind(&ROS2SimulationManager::ThrustersCallback, sim, _1, rosRobot);
+-            subs[robot->getName() + "/thrusters"] = nh_->create_subscription<std_msgs::msg::Float64MultiArray>(std::string(topicThrust), 10, callbackFunc);
++            rclcpp::SubscriptionOptions options;
++            options.callback_group = sim->getThrusterCommandGroup();
++            subs[robot->getName() + "/thrusters"] = nh_->create_subscription<std_msgs::msg::Float64MultiArray>(
++                std::string(topicThrust), rclcpp::QoS(1), callbackFunc, options);
+         }
+ 
+         if(nPropellers > 0 && item->QueryStringAttribute("propellers", &topicProp) == XML_SUCCESS)
+diff --git a/stonefish_ros2/src/stonefish_ros2/ROS2SimulationManager.cpp b/stonefish_ros2/src/stonefish_ros2/ROS2SimulationManager.cpp
+index f7f2f43..3ee6cb5 100644
+--- a/stonefish_ros2/src/stonefish_ros2/ROS2SimulationManager.cpp
++++ b/stonefish_ros2/src/stonefish_ros2/ROS2SimulationManager.cpp
+@@ -30,6 +30,10 @@
+ #include "sensor_msgs/msg/joint_state.hpp"
+ #include "std_msgs/msg/bool.hpp"
+ 
++#include <algorithm>
++#include <cmath>
++#include <exception>
++
+ #include <Stonefish/entities/animation/ManualTrajectory.h>
+ #include <Stonefish/entities/forcefields/Ocean.h>
+ #include <Stonefish/entities/forcefields/Atmosphere.h>
+@@ -73,10 +77,50 @@ ROS2SimulationManager::ROS2SimulationManager(Scalar stepsPerSecond, std::string
+     it_ = std::make_shared<image_transport::ImageTransport>(nh_);
+     interface_ = std::make_shared<ROS2Interface>(nh_);
+     tf_ = std::make_unique<tf2_ros::TransformBroadcaster>(nh_);
++    // Exclude this group from the executor that owns the rendering timer.
++    thrusterCommandGroup_ = nh_->create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive, false);
+ }
+ 
+ ROS2SimulationManager::~ROS2SimulationManager()
+ {
++    StopThrusterCommandReceiver();
++}
++
++rclcpp::CallbackGroup::SharedPtr ROS2SimulationManager::getThrusterCommandGroup() const
++{
++    return thrusterCommandGroup_;
++}
++
++void ROS2SimulationManager::StartThrusterCommandReceiver()
++{
++    thrusterReceiverRunning_ = true;
++    thrusterReceiver_ = std::thread([this] {
++        auto nodeBase = nh_->get_node_base_interface();
++        auto context = nodeBase->get_context();
++        try
++        {
++            rclcpp::ExecutorOptions options;
++            options.context = context;
++            rclcpp::executors::SingleThreadedExecutor executor(options);
++            executor.add_callback_group(thrusterCommandGroup_, nodeBase);
++            // The bounded wait avoids a cancel-before-spin race during shutdown.
++            while(thrusterReceiverRunning_ && rclcpp::ok(context))
++                executor.spin_once(std::chrono::milliseconds(20));
++            executor.remove_callback_group(thrusterCommandGroup_, false);
++        }
++        catch(const std::exception& error)
++        {
++            if(rclcpp::ok(context))
++                RCLCPP_ERROR(nh_->get_logger(), "Thruster command receiver stopped: %s", error.what());
++        }
++    });
++}
++
++void ROS2SimulationManager::StopThrusterCommandReceiver()
++{
++    thrusterReceiverRunning_ = false;
++    if(thrusterReceiver_.joinable())
++        thrusterReceiver_.join();
+ }
+ 
+ uint64_t ROS2SimulationManager::getSimulationClock() const
+@@ -162,10 +206,12 @@ void ROS2SimulationManager::BuildScenario()
+     srvs_["set_ocean_current"] = nh_->create_service<stonefish_msgs::srv::SetOceanCurrent>("/stonefish_ros2/stonefish_simulator/set_ocean_current", std::bind(&ROS2SimulationManager::SetOceanCurrentService, this, _1, _2));
+     srvs_["set_wave_height"] = nh_->create_service<stonefish_msgs::srv::SetWaveHeight>("/stonefish_ros2/stonefish_simulator/set_wave_height", std::bind(&ROS2SimulationManager::SetWaveHeightService, this, _1, _2));
+     srvs_["set_wind_velocity"] = nh_->create_service<stonefish_msgs::srv::SetWindVelocity>("/stonefish_ros2/stonefish_simulator/set_wind_velocity", std::bind(&ROS2SimulationManager::SetWindVelocityService, this, _1, _2));
++    StartThrusterCommandReceiver();
+ }
+ 
+ void ROS2SimulationManager::DestroyScenario()
+ {
++    StopThrusterCommandReceiver();
+     for(auto it = imgPubs_.begin(); it != imgPubs_.end(); ++it)
+         it->second.shutdown();
+ 
+@@ -409,6 +455,24 @@ void ROS2SimulationManager::SimulationStepCompleted(Scalar timeStep)
+         unsigned int propID = 0;
+         unsigned int rudderID = 0;
+ 
++        auto& robot = *rosRobots_[i];
++        if(!robot.thrusterSetpoints_.empty())
++        {
++            // Never stall a physics tick for a subscriber writing the next snapshot.
++            {
++                std::unique_lock<std::mutex> lock(robot.thrusterCommandMutex_, std::try_to_lock);
++                if(lock.owns_lock() && robot.pendingThrusterReceipt_ != robot.activeThrusterReceipt_)
++                {
++                    std::copy(robot.pendingThrusterSetpoints_.begin(), robot.pendingThrusterSetpoints_.end(),
++                              robot.thrusterSetpoints_.begin());
++                    robot.activeThrusterReceipt_ = robot.pendingThrusterReceipt_;
++                }
++            }
++            // Match the allocator's 1 s timeout even if the allocator itself stops sending.
++            if(std::chrono::steady_clock::now() - robot.activeThrusterReceipt_ >= std::chrono::seconds(1))
++                std::fill(robot.thrusterSetpoints_.begin(), robot.thrusterSetpoints_.end(), Scalar(0));
++        }
++
+         while((actuator = rosRobots_[i]->robot_->getActuator(aID++)) != nullptr)
+         {
+             switch(actuator->getType())
+@@ -932,11 +996,21 @@ void ROS2SimulationManager::ThrustersCallback(const std_msgs::msg::Float64MultiA
+ {
+     if(msg->data.size() != robot->thrusterSetpoints_.size())
+     {
+-        RCLCPP_ERROR_STREAM(nh_->get_logger(), "Wrong number of thruster setpoints for robot: " << robot->robot_->getName());
++        RCLCPP_ERROR(nh_->get_logger(), "Wrong number of thruster setpoints: got %zu, expected %zu",
++                     msg->data.size(), robot->thrusterSetpoints_.size());
++        return;
++    }
++    if(!std::all_of(msg->data.begin(), msg->data.end(), [](double value) {
++        return std::isfinite(static_cast<Scalar>(value));
++    }))
++    {
++        RCLCPP_WARN(nh_->get_logger(), "Ignoring non-finite thruster command");
+         return;
+     }
+-    for(size_t i=0; i<robot->thrusterSetpoints_.size(); ++i)
+-        robot->thrusterSetpoints_[i] = msg->data[i];
++    const auto receipt = std::chrono::steady_clock::now();
++    std::lock_guard<std::mutex> lock(robot->thrusterCommandMutex_);
++    std::copy(msg->data.begin(), msg->data.end(), robot->pendingThrusterSetpoints_.begin());
++    robot->pendingThrusterReceipt_ = receipt;
+ }
+ 
+ void ROS2SimulationManager::PropellersCallback(const std_msgs::msg::Float64MultiArray::SharedPtr msg, std::shared_ptr<ROS2Robot> robot)
+diff --git a/stonefish_ros2/src/stonefish_simulator.cpp b/stonefish_ros2/src/stonefish_simulator.cpp
+index 2acf97d..96fcf8c 100644
+--- a/stonefish_ros2/src/stonefish_simulator.cpp
++++ b/stonefish_ros2/src/stonefish_simulator.cpp
+@@ -125,10 +125,9 @@ int main(int argc, char **argv)
+ 	
+     // Start simulation
+     std::shared_ptr<StonefishNode> node(new StonefishNode(scenarioPath, dataPath, s, h, rate));
+-    // INVARIANT: SingleThreadedExecutor — all subscription callbacks run sequentially.
+-    // ROS2SimulationManager's shared-state maps (servoSetpoints_, subs_/pubs_/srvs_) rely on
+-    // this invariant for lock-free access. Do NOT switch to MultiThreadedExecutor without
+-    // adding synchronization (e.g. mutex) around every shared-state access.
++    // Keep rendering and the default ROS callbacks on this single-threaded executor.
++    // Only the manually registered PWM group is separate, via a synchronized mailbox.
++    // The other ROS callbacks still rely on serialized access to their shared state.
+     rclcpp::spin(node);
+     return 0;
+ }
+diff --git a/stonefish_ros2/src/stonefish_simulator_nogpu.cpp b/stonefish_ros2/src/stonefish_simulator_nogpu.cpp
+index 0e80c19..4c90152 100644
+--- a/stonefish_ros2/src/stonefish_simulator_nogpu.cpp
++++ b/stonefish_ros2/src/stonefish_simulator_nogpu.cpp
+@@ -72,8 +72,8 @@ int main(int argc, char **argv)
+ 
+     // Start simulation
+     std::shared_ptr<StonefishConsoleNode> node(new StonefishConsoleNode(scenarioPath, dataPath, rate));
+-    // INVARIANT: SingleThreadedExecutor — callbacks are sequential; shared state is lock-free safe.
+-    // See stonefish_simulator.cpp for the full invariant note.
++    // Leave default callbacks serialized. The manager spins only the dedicated PWM group
++    // on its own executor, as in the graphical simulator.
+     rclcpp::spin(node);
+     node->Shutdown();
+     return 0;

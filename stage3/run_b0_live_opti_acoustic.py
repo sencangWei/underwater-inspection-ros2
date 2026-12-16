@@ -1,0 +1,351 @@
+"""Opt-in Stonefish run: live stereo, FLS, SVIn2 and source-labelled cloud map."""
+
+import argparse
+from hashlib import sha256
+import importlib.util
+import json
+from math import pi
+import os
+from pathlib import Path
+import shutil
+import sys
+from xml.etree import ElementTree as ET
+
+import yaml
+
+from fls_profile import FLS_TOPIC, remove_inherited_sensors, prepare, native_command, recording, finish, validate_topics
+from contour_survey_reference import CONTACTS, ROOT
+from live_opti_acoustic_survey_reference import RECOVERY_DEADLINE_S
+from run_b0_contour_survey import PROFILE, SOURCE
+from run_b0_live_rtabmap import DERIVED, PRIVATE_TF, RUNTIME, map_config_for, mapping_jobs, runtime_environment
+from run_b0_multiview_survey import verified_paced_simulator
+
+
+HERE = Path(__file__).resolve().parent
+FLS_LANE = ROOT/'.local/stage2-sample-clock-fls'
+OPTICAL_MAP = '/stage3/map/cloud_map'
+LIVE_MAP = '/stage3/opti_acoustic/cloud_map'
+STATUS = '/stage3/opti_acoustic/status'
+RECORD = (FLS_TOPIC, OPTICAL_MAP, LIVE_MAP, '/stage3/opti_acoustic/acoustic_map', STATUS)
+X_HOLD_REPLAY_SETTINGS = dict(STAGE2_VIO_FIXED_SEED='1', STAGE2_B0_FIXED_ITERATION_BUDGET='1',
+                              STAGE2_VIO_SOLVER_TRACE='1', STAGE2_VIO_STATE_TRACE='1',
+                              STAGE2_SONAR_FACTOR_TRACE='1', STAGE2_VISUAL_ASSOCIATION_TRACE='1',
+                              STAGE2_B0_ASSOC_SINGLE_MATCHER='1', STAGE2_B0_BRISK_IMAGE_ORIENTATION='1')
+
+
+def install_sonar(path, *, rate_hz=6):
+    tree = ET.parse(path)
+    robot = tree.find('./robot')
+    if robot is None or robot.find("./sensor[@name='optical_acoustic_fls']") is not None:
+        raise ValueError('expected an unmodified B0 robot sensor configuration')
+    remove_inherited_sensors(robot)
+    sonar = ET.SubElement(robot, 'sensor', name='optical_acoustic_fls', type='fls', rate=str(rate_hz))
+    ET.SubElement(sonar, 'specs', beams='128', bins='256', horizontal_fov='90', vertical_fov='.8')
+    ET.SubElement(sonar, 'settings', range_min='.3', range_max='6', gain='1.1')
+    ET.SubElement(sonar, 'noise', multiplicative='.01', additive='.005')
+    # This diagnostic uses the unchanged box-facing pilot, so the narrow
+    # elevation fan faces forward. It is not the final starboard mounting.
+    ET.SubElement(sonar, 'origin', xyz='.24 0 .04', rpy=f'0 {-pi/3} {-pi}')
+    ET.SubElement(sonar, 'link', name='base_link')
+    ET.SubElement(sonar, 'ros_publisher', topic=FLS_TOPIC.removesuffix('/image'))
+    tree.write(path, encoding='utf-8', xml_declaration=True)
+
+
+def native_candidate(path, nominal):
+    data = json.loads(path.read_text())
+    candidate = Path(data['candidate']).resolve()
+    if (not data['passed'] or data['only_replaced_archive_members']!=['Map.cpp.o']
+            or sha256(nominal.read_bytes()).hexdigest()!=data['baseline_preserved_sha256']
+            or sha256(candidate.read_bytes()).hexdigest()!=data['candidate_sha256']):
+        raise ValueError('isolated SVIn2 provenance did not match')
+    return candidate
+
+
+def x_hold_replay_candidate(path, full_qr):
+    data = json.loads(path.read_text())
+    candidate = Path(data['candidate']).resolve()
+    if (data['passed'] is not True or data['only_replaced_archive_members'] != ['Frontend.cpp.o']
+            or data['full_qr_parent_sha256'] != sha256(full_qr.read_bytes()).hexdigest()
+            or not data.get('one_matcher_parent_sha256')
+            or data['environment'].get('STAGE2_B0_ABSOLUTE_FINGERPRINT') != '1'
+            or sha256(candidate.read_bytes()).hexdigest() != data['candidate_sha256']):
+        raise ValueError('X-hold replay build provenance did not match its full-QR parent')
+    return candidate
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument('output', type=Path)
+    ap.add_argument('--domain', type=int, required=True)
+    ap.add_argument('--pace-build', type=Path)
+    ap.add_argument('--full-qr-build', type=Path)
+    ap.add_argument('--x-hold-replay-build', type=Path, help='validated deterministic VIO build, only on the raw B0 X-hold route')
+    ap.add_argument('--focus-wall-pace', type=float, help='isolated raw capture simulated seconds per wall second')
+    routes = ap.add_mutually_exclusive_group()
+    routes.add_argument('--box-loop', action='store_true',help='opt-in full two-depth B0 box sweep')
+    routes.add_argument('--box-corner-revisit', action='store_true',help='opt-in three-depth cross-corner B0 revisits')
+    routes.add_argument('--box-focus-revisit', action='store_true',help='raw-only middle/lower corner revisits')
+    routes.add_argument('--box-two-face-revisit', action='store_true',help='raw-only two-depth stop-and-scan views')
+    routes.add_argument('--box-entry-trace', action='store_true',help='raw-only B0 prefix with native estimator diagnostics')
+    routes.add_argument('--box-entry-dither', action='store_true',help='B0 entry prefix with a bounded yaw-only scan')
+    routes.add_argument('--box-entry-overlap', action='store_true',help='B0 same-face early overlap diagnostic prefix')
+    routes.add_argument('--box-entry-overlap-x', action='store_true',help='B0 early revisit oriented to the perpendicular wall')
+    routes.add_argument('--box-entry-overlap-x-lock', action='store_true',help='perpendicular-wall entry with matched observed patch aim')
+    routes.add_argument('--box-entry-corner-anchor', action='store_true',help='early two-face scan from a pre-aimed B0 bench start')
+    routes.add_argument('--box-entry-corner-transfer', action='store_true',help='pre-aimed B0 route with acoustic co-visibility during transfer')
+    routes.add_argument('--box-entry-corner-transfer-x-hold', action='store_true',
+                        help='raw-only B0 coverage check holding the X view at station B after 25s')
+    routes.add_argument('--box-entry-corner-transfer-y-lock', action='store_true',help='transfer route with B aimed at the observed Y-wall patch')
+    routes.add_argument('--box-entry-corner-transfer-y-mid', action='store_true',help='transfer route with B aimed midway between the two measured Y footprints')
+    routes.add_argument('--box-entry-corner-transfer-y-repeat', action='store_true',
+                        help='raw-only transfer route with independently repeated Y traversals')
+    routes.add_argument('--box-entry-corner-transfer-y-settled', action='store_true',
+                        help='raw-only transfer route with admitted heading before each Y sweep slot')
+    routes.add_argument('--box-entry-corner-transfer-y-first-ready', action='store_true',
+                        help='raw-only transfer route starting each sweep at the first fresh qualified heading chain')
+    routes.add_argument('--box-entry-corner-transfer-y-slow', action='store_true',
+                        help='raw-only first-ready transfer route, three 3s Y traversals and a 7s query wait cap')
+    options = ap.parse_args()
+    entry_overlap_x_lock = options.box_entry_overlap_x_lock
+    entry_overlap_x = options.box_entry_overlap_x or entry_overlap_x_lock
+    entry_overlap = options.box_entry_overlap or entry_overlap_x
+    entry_dither = options.box_entry_dither
+    first_ready_y = options.box_entry_corner_transfer_y_first_ready or options.box_entry_corner_transfer_y_slow
+    settled_y = options.box_entry_corner_transfer_y_settled or first_ready_y
+    corner_transfer_enabled = (options.box_entry_corner_transfer or options.box_entry_corner_transfer_x_hold
+                               or options.box_entry_corner_transfer_y_lock
+                               or options.box_entry_corner_transfer_y_mid or options.box_entry_corner_transfer_y_repeat
+                               or settled_y)
+    corner_anchor_enabled = options.box_entry_corner_anchor or corner_transfer_enabled
+    entry_trace = options.box_entry_trace or entry_dither or entry_overlap or corner_anchor_enabled
+    raw_only = options.box_focus_revisit or options.box_two_face_revisit or entry_trace
+    if entry_trace and (options.full_qr_build is None or options.pace_build is None):
+        ap.error('B0 entry tracing requires the original full-QR and paced simulator builds')
+    if options.x_hold_replay_build is not None and not options.box_entry_corner_transfer_x_hold:
+        ap.error('--x-hold-replay-build is restricted to the isolated X-hold route')
+    if options.focus_wall_pace is not None and (not raw_only or options.pace_build is None
+                                                or not .5 <= options.focus_wall_pace < 1.):
+        ap.error('--focus-wall-pace requires a raw-only route, --pace-build and a value in [0.5, 1)')
+    wall_pace = options.focus_wall_pace if options.focus_wall_pace is not None else .60
+    if not 1<=options.domain<=232 or options.domain==73:
+        ap.error('use an unused isolated domain')
+    if Path(os.environ.get('STAGE1_BRIDGE_BUILD_ROOT','')).resolve()!=FLS_LANE:
+        ap.error('source the isolated Stonefish FLS sample-clock build')
+    output = options.output.resolve()
+    if not output.parent.is_dir():
+        ap.error('output parent must exist')
+    loader = importlib.util.spec_from_file_location('live_opti_acoustic_stage2_runner', SOURCE)
+    runner = importlib.util.module_from_spec(loader)
+    loader.loader.exec_module(runner)
+    runner.CLOCK = FLS_LANE
+    if not raw_only and not (RUNTIME/'opt/ros/humble/lib/rtabmap_slam/rtabmap').is_file():
+        ap.error('the versioned RTAB-Map runtime is unavailable')
+    paced = verified_paced_simulator(options.pace_build,FLS_LANE/'bridge-install/lib/stonefish_ros2/stonefish_simulator') if options.pace_build else None
+    full_qr = native_candidate(options.full_qr_build,runner.NATIVE) if options.full_qr_build else None
+    native = x_hold_replay_candidate(options.x_hold_replay_build, full_qr) if options.x_hold_replay_build else full_qr
+    spawn = runner.spawn
+    side_env = {'STAGE3_MULTIVIEW_SURVEY':'1','STAGE3_CONTOUR_SURVEY':'1'}
+    optical_env = {} if raw_only else runtime_environment(RUNTIME)
+    loop = None
+    corner = None
+    focus = None
+    two_face = None
+    voxel_m = .06
+    if options.box_loop:
+        import live_opti_acoustic_box_loop as loop
+    elif options.box_corner_revisit:
+        import live_opti_acoustic_corner_revisit as corner
+    elif options.box_focus_revisit:
+        import live_opti_acoustic_focus_revisit as focus
+    elif options.box_two_face_revisit or entry_trace:
+        import live_opti_acoustic_two_face_revisit as two_face
+    route = loop or corner or focus or two_face
+    if route:
+        voxel_m = .025
+
+    def jobs(result,snapshot):
+        if raw_only:
+            return {'stage3_inputs':[sys.executable,str(HERE/'cloud_inputs.py'),
+                                    '--scene',str(snapshot/'robot.scn'),'--odom-only']}
+        return {**mapping_jobs(result,snapshot),
+                'opti_acoustic':[sys.executable,str(HERE/'live_opti_acoustic_cloud.py'),
+                                 '--scene',str(snapshot/'robot.scn'),'--acoustic-voxel-m',str(voxel_m),
+                                 '--ros-args','-p','use_sim_time:=true',*PRIVATE_TF]}
+
+    def snapshot(directory):
+        install_sonar(directory/'robot.scn')
+        prepare(directory,[*runner.TOPICS,*extra_topics])
+        if not raw_only:
+            config = map_config_for('linear-half-2hz-latest')
+            config['/**']['ros__parameters'].update({'Grid/CellSize':'0.06', 'Grid/RangeMax':'4.0', 'Grid/RayTracing':'false'})
+            (directory/'rtabmap.yaml').write_text(yaml.safe_dump(config))
+            (output/'stage3_observer').mkdir()
+        (directory/'live_jobs.json').write_text(json.dumps(jobs(output,directory),indent=2)+'\n')
+        route_name = ('B0 two-face survey entry prefix with native traces' if entry_trace else 'middle/lower stops at two distinct faces' if two_face else 'middle/lower short two-view revisits' if focus else 'three-depth box corner revisits' if corner else 'two-depth closed box loops'
+                      if loop else 'existing box-facing multiview')
+        mode = dict(route=route_name,
+                    isolated_recovery_deadline_s=route.RECOVERY_DEADLINE_S if route else RECOVERY_DEADLINE_S,
+                    individual_loss_timeout_s=2, acoustic_voxel_m=voxel_m, truth_odom_for_postrun_scoring=bool(route),
+                    simulated_fls_mount='forward downward vertical fan diagnostic')
+        if loop:
+            mode.update(upper_lap_s=[loop.UPPER_START_S,loop.UPPER_END_S],lower_lap_s=[loop.LOWER_START_S,loop.LOWER_END_S],
+                        task_seconds=loop.TASK_SECONDS)
+        if corner:
+            mode.update(revisit_passes_s=corner.PASSES,task_seconds=corner.TASK_SECONDS)
+            shutil.copy2(HERE/'live_opti_acoustic_corner_revisit.py',directory/'live_opti_acoustic_corner_revisit.py')
+        if raw_only:
+            mode.pop('acoustic_voxel_m')
+            mode.update(raw_only=True, wall_pace_requested=wall_pace if paced else None,
+                        revisit_passes_s=route.PASSES,task_seconds=route.TASK_SECONDS,
+                        sweep_angles_deg=[route.NEAR_DEG,route.FAR_DEG])
+            if focus:
+                mode['focus_corner_windows_s']=focus.CORNER_WINDOWS_S
+            for name in (route.__name__+'.py','cloud_inputs.py','local_mapping_odom.py'):
+                shutil.copy2(HERE/name,directory/name)
+        if entry_trace:
+            mode.update(entry_trace=True,task_seconds=two_face.PASSES['middle_forward'][0],source_route_task_seconds=two_face.TASK_SECONDS,
+                        revisit_passes_s={}, capture_scope='same B0 route until first wall dwell; native diagnostics only')
+            if entry_dither:
+                import live_opti_acoustic_entry_dither as dither
+                mode.update(entry_dither=dict(yaw_amplitude_deg=dither.DITHER_AMPLITUDE_DEG,yaw_period_s=dither.DITHER_PERIOD_S,
+                                              support_active_s=[dither.DITHER_START_S,dither.DITHER_END_S]),
+                            capture_scope='same B0 XYZ reference until first wall dwell; yaw-only diagnostic sweep')
+                shutil.copy2(HERE/'live_opti_acoustic_entry_dither.py',directory/'live_opti_acoustic_entry_dither.py')
+            if corner_anchor_enabled:
+                if corner_transfer_enabled:
+                    import live_opti_acoustic_entry_corner_transfer as corner_anchor
+                else:
+                    import live_opti_acoustic_entry_corner_anchor as corner_anchor
+                corner_anchor.install_seed_heading(directory/'world.scn')
+                mode.update(entry_corner_anchor=True, early_overlap_passes_s=corner_anchor.PASSES,
+                            bench_seed_heading_rad=corner_anchor.SEED_YAW,
+                            capture_scope='pre-aimed B0 bench start, two independent wall directions')
+                for name in ('live_opti_acoustic_entry_corner_anchor.py','live_opti_acoustic_entry_overlap.py'):
+                    shutil.copy2(HERE/name,directory/name)
+                if corner_transfer_enabled:
+                    mode.update(entry_corner_transfer=True, transfer_active_s=corner_anchor.PASSES['x_transfer'],
+                                capture_scope='pre-aimed B0 bench start, X observed throughout transfer')
+                    if options.box_entry_corner_transfer_x_hold:
+                        mode.update(x_hold_scan_edges_s=corner_anchor.X_HOLD_SCAN_S,
+                                    early_overlap_passes_s={k: v for k,v in corner_anchor.PASSES.items() if k!='y_query'},
+                                    task_seconds=corner_anchor.TASK_SECONDS,
+                                    capture_scope='original B0 prefix through 25 s; stationary X co-visibility screen, no return leg')
+                    if options.box_entry_corner_transfer_y_lock:
+                        mode['y_query_patch_override']=corner_anchor.LOCKED_Y_PATCH
+                    elif options.box_entry_corner_transfer_y_mid or options.box_entry_corner_transfer_y_repeat or settled_y:
+                        mode['y_query_patch_override']=corner_anchor.MID_Y_PATCH
+                    if options.box_entry_corner_transfer_y_repeat or settled_y:
+                        mode['y_repeat_sweeps'] = dict(count=corner_anchor.Y_SWEEPS,
+                                                       amplitude_deg=corner_anchor.Y_SWEEP_DEG,
+                                                       waveform='alternating_cosine')
+                        mode['capture_scope'] += '; both Y slots use three independent traversals'
+                    if settled_y:
+                        mode.update(y_settle=corner_anchor.SETTLE_SPEC,task_seconds=corner_anchor.SETTLED_TASK_SECONDS,
+                                    early_overlap_passes_s=corner_anchor.SETTLED_PASSES,
+                                    transfer_active_s=corner_anchor.SETTLED_PASSES['x_transfer'])
+                        mode['capture_scope'] += '; each Y slot requires admitted heading before scanning'
+                    if first_ready_y:
+                        mode['y_first_ready']=(corner_anchor.SLOW_Y_SPEC if options.box_entry_corner_transfer_y_slow
+                                               else corner_anchor.FIRST_READY_SPEC)
+                        mode['y_first_ready_resume_source_fence']=True
+                        mode['capture_scope'] += '; actual sweep starts follow first received evidence'
+                    if options.box_entry_corner_transfer_y_slow:
+                        mode.update(y_settle=corner_anchor.SLOW_SETTLE_SPEC, task_seconds=corner_anchor.SLOW_Y_TASK_SECONDS,
+                                    early_overlap_passes_s=corner_anchor.SLOW_Y_PASSES,
+                                    transfer_active_s=corner_anchor.SLOW_Y_PASSES['x_transfer'])
+                        mode['capture_scope'] += '; slow Y 9s acquisitions and a 7s query settle cap'
+                    shutil.copy2(HERE/'live_opti_acoustic_entry_corner_transfer.py',directory/'live_opti_acoustic_entry_corner_transfer.py')
+            if entry_overlap:
+                import live_opti_acoustic_entry_overlap as overlap
+                mode.update(entry_overlap=True, early_overlap_passes_s=overlap.PASSES,
+                            capture_scope='same known wall intentionally observed twice before 31s; B0 diagnostic route')
+                shutil.copy2(HERE/'live_opti_acoustic_entry_overlap.py',directory/'live_opti_acoustic_entry_overlap.py')
+                if entry_overlap_x:
+                    mode['entry_overlap_x']=True
+                    shutil.copy2(HERE/'live_opti_acoustic_entry_overlap_x.py',directory/'live_opti_acoustic_entry_overlap_x.py')
+                    if entry_overlap_x_lock:
+                        import live_opti_acoustic_entry_overlap_x_locked as overlap_locked
+                        mode['entry_overlap_x_lock']=dict(tangential_target_by_view=overlap_locked.TARGET_BY_VIEW)
+                        shutil.copy2(HERE/'live_opti_acoustic_entry_overlap_x_locked.py',directory/'live_opti_acoustic_entry_overlap_x_locked.py')
+        elif two_face:
+            mode.update(face_by_pass=two_face.FACE_BY_PASS, yaw_dither_deg=two_face.YAW_DITHER_DEG,
+                        capture_scope='stationary survey positions and prescribed local sonar sweep; no simulated visual blackout')
+        if route:
+            shutil.copy2(HERE/'live_opti_acoustic_box_loop.py',directory/'live_opti_acoustic_box_loop.py')
+        (directory/'live_route.json').write_text(json.dumps(mode,indent=2)+'\n')
+        for name in ('run_b0_live_opti_acoustic.py','live_opti_acoustic_cloud.py','live_opti_acoustic_survey_reference.py',
+                     'contour_multiview_reference.py','contour_survey_reference.py'):
+            shutil.copy2(HERE/name, directory/name)
+        if options.pace_build:
+            shutil.copy2(options.pace_build,directory/'paced-simulator-build.json')
+        if options.full_qr_build:
+            shutil.copy2(options.full_qr_build,directory/'native-build.json')
+        if options.x_hold_replay_build:
+            shutil.copy2(options.x_hold_replay_build,directory/'x-hold-replay-build.json')
+            (directory/'x-hold-replay-settings.json').write_text(json.dumps(X_HOLD_REPLAY_SETTINGS,indent=2)+'\n')
+
+    def launch(log,processes,label,argv,env=None):
+        env=dict(env or {})
+        if label=='svin2':
+            argv=native_command(argv,output/'config_snapshot')
+        if label=='bag':
+            validate_topics(argv[argv.index('-o')+2:])
+            env={**optical_env,**env}
+        if label=='pilot':
+            env.update(side_env)
+            env['STAGE3_LIVE_BOX_LOOP']='1' if loop else '0'
+            env['STAGE3_LIVE_BOX_CORNER_REVISIT']='1' if corner else '0'
+            env['STAGE3_LIVE_BOX_FOCUS_REVISIT']='1' if focus else '0'
+            env['STAGE3_LIVE_BOX_TWO_FACE_REVISIT']='1' if two_face else '0'
+            env['STAGE3_LIVE_ENTRY_TRACE']='1' if entry_trace else '0'
+            env['STAGE3_LIVE_ENTRY_DITHER']='1' if entry_dither else '0'
+            env['STAGE3_LIVE_ENTRY_CORNER_ANCHOR']='1' if corner_anchor_enabled else '0'
+            env['STAGE3_LIVE_ENTRY_CORNER_TRANSFER']='1' if corner_transfer_enabled else '0'
+            env['STAGE3_LIVE_ENTRY_CORNER_TRANSFER_X_HOLD']='1' if options.box_entry_corner_transfer_x_hold else '0'
+            env['STAGE3_LIVE_ENTRY_CORNER_TRANSFER_Y_LOCK']='1' if options.box_entry_corner_transfer_y_lock else '0'
+            env['STAGE3_LIVE_ENTRY_CORNER_TRANSFER_Y_MID']='1' if options.box_entry_corner_transfer_y_mid else '0'
+            env['STAGE3_LIVE_ENTRY_CORNER_TRANSFER_Y_REPEAT']='1' if options.box_entry_corner_transfer_y_repeat else '0'
+            env['STAGE3_LIVE_ENTRY_CORNER_TRANSFER_Y_SETTLED']='1' if options.box_entry_corner_transfer_y_settled else '0'
+            env['STAGE3_LIVE_ENTRY_CORNER_TRANSFER_Y_FIRST_READY']='1' if options.box_entry_corner_transfer_y_first_ready else '0'
+            env['STAGE3_LIVE_ENTRY_CORNER_TRANSFER_Y_SLOW']='1' if options.box_entry_corner_transfer_y_slow else '0'
+            env['STAGE3_LIVE_ENTRY_OVERLAP']='1' if entry_overlap else '0'
+            env['STAGE3_LIVE_ENTRY_OVERLAP_X']='1' if entry_overlap_x else '0'
+            env['STAGE3_LIVE_ENTRY_OVERLAP_X_LOCK']='1' if entry_overlap_x_lock else '0'
+            env['STAGE3_LIVE_FROZEN_PILOT']=str(output/'config_snapshot/pilot.py')
+        if label=='svin2' and entry_trace:
+            env.update(STAGE2_VIO_STATE_TRACE='1',STAGE2_VISUAL_ASSOCIATION_TRACE='1')
+            if options.x_hold_replay_build:
+                env.update(X_HOLD_REPLAY_SETTINGS)
+        if label=='router':
+            argv=[*argv,'--dispatch-on-pair']
+        if label=='stonefish':
+            for name,command in jobs(output,output/'config_snapshot').items():
+                spawn(log,processes,name,command,optical_env)
+            if paced:
+                argv=[str(paced),*argv[1:]]
+                env['STAGE4_SIM_WALL_PACE']=f'{wall_pace:.3f}'
+            capture_mode = 'raw observation graph' if raw_only else 'mapping graph'
+            print(f'Live Stonefish and {capture_mode} started in {output}',flush=True)
+        return spawn(log,processes,label,argv,env)
+
+    runner.spawn=launch
+    if not route:
+        runner.TOPICS=[t for t in runner.TOPICS if t!='/bluerov2/odometry']
+    args=['B0','svin2','1','--domain',str(options.domain),*PROFILE]
+    timeout=(470 if paced else 350) if route else (170 if paced else 110)
+    if raw_only and paced:
+        timeout=max(timeout, int(470*.60/wall_pace))
+    if entry_trace:
+        timeout=int(120/wall_pace)
+    record = (FLS_TOPIC,'/stage3/provisional/odometry') if raw_only else (*DERIVED,*RECORD)
+    runner.TOPICS=recording(runner.TOPICS)
+    extra_topics=tuple(t for t in record if t!=FLS_TOPIC)+tuple('/inspection/contact/'+x for x in CONTACTS)
+    result = runner.main(args,output_dir=output,pilot_script=HERE/'live_opti_acoustic_survey_reference.py',
+                       extra_topics=extra_topics,
+                       snapshot_extra=snapshot,wall_timeout_s=timeout,full_qr_native=native)
+    finish(output)
+    return result
+
+
+if __name__=='__main__':
+    raise SystemExit(main())

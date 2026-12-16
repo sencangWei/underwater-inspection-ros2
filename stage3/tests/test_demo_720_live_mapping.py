@@ -10,12 +10,34 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from run_b0_multiview_survey import (BAY_SECONDS, HERE, OFFSCREEN_MARKER, PHASE2, apply_demo_stereo,
+                                     apply_stereo_contrast,
                                      bay_live_query_jobs, bay_map_config, demo_command, has_runtime_marker,
                                      main, tracking_record_topics, verified_offscreen_core)
 from pipe_functional_bay import (BAY_ENTRY_COVERAGE_KNOTS, BAY_ENTRY_COVERAGE_SECONDS,
                                  BAY_KNOTS, BAY_OBSERVED_START_KNOTS, BAY_OBSERVED_START_SECONDS)
 import pipe_survey_reference as pipe_reference
 from pipe_survey_reference import reference, within_corridor
+
+
+def test_native_contrast_uses_reader_keys_and_rejects_duplicate_configuration(tmp_path):
+    application = tmp_path / 'svin2-application.yaml'
+    original = '%YAML:1.0\ndetection_options:\n  maxNoKeypoints: 400\nisCLAHE: false\nresizeFactor: 0.75\n'
+    application.write_text(original)
+    apply_stereo_contrast(application)
+    updated = application.read_text()
+    assert updated == ('%YAML:1.0\ndetection_options:\n  maxNoKeypoints: 160\n'
+                       'histogramMethod: CLAHE\nclaheClipLimit: 2.0\nresizeFactor: 0.75\n')
+    with pytest.raises(ValueError):
+        apply_stereo_contrast(application)
+    assert application.read_text() == updated
+
+
+def test_native_contrast_requires_live_360p_tracking(monkeypatch, capsys):
+    monkeypatch.setattr(sys, 'argv', ['run', '--pipe-stereo-contrast'])
+    with pytest.raises(SystemExit) as error:
+        main()
+    assert error.value.code == 2
+    assert '--pipe-stereo-contrast requires' in capsys.readouterr().err
 
 
 def test_light_tracking_recording_only_removes_two_raw_image_payloads():
@@ -186,6 +208,16 @@ def test_optional_approach_adds_only_in_corridor_stations_and_shares_window(tmp_
     assert all(argv[argv.index('--task-seconds')+1] == str(BAY_OBSERVED_START_SECONDS) for argv in jobs.values())
 
 
+def test_original_rate_tracking_uses_only_admitted_start_planner(tmp_path):
+    jobs = bay_live_query_jobs(tmp_path, actual_start_max_age_ms=1500,
+                               task_seconds=BAY_OBSERVED_START_SECONDS, tracking=True,
+                               replan_on_native_map=True, actual_start_only=True)
+    assert set(jobs) == {'pipe_3d_actual_start'}
+    argv = jobs['pipe_3d_actual_start']
+    assert '--tracking-guidance' in argv and '--replan-on-native-map' in argv
+    assert '--observe-demo-tail' not in argv
+
+
 def test_entry_coverage_keeps_original_entrance_and_stays_upstream(tmp_path):
     knots = BAY_ENTRY_COVERAGE_KNOTS
     np.testing.assert_array_equal(knots[:len(BAY_KNOTS)], BAY_KNOTS)
@@ -246,3 +278,80 @@ def test_affinity_covers_mapping_jobs_and_exact_pair_only_reaches_router():
         assert demo_command(label, argv, {4,3}, {8,7}, True) == ['taskset','--cpu-list','7,8',*argv]
     assert demo_command('router', argv, None, None, False) == argv
     assert argv == ['/executable', 'option']
+
+
+def test_bay_anchor_keeps_other_mapping_options_unchanged():
+    baseline = bay_map_config(False, latest_observation=True)['/**']['ros__parameters']
+    candidate = bay_map_config(False, latest_observation=True, anchor_latest=True)['/**']['ros__parameters']
+    assert 'RGBD/OptimizeFromGraphEnd' not in baseline
+    assert candidate == {**baseline, 'RGBD/OptimizeFromGraphEnd': 'true'}
+
+
+def test_pillar_inputs_isolate_estimator_without_mutating_live_command():
+    from run_b0_multiview_survey import pillar_estimator_command
+    cmd=['svin2','-p','depth_pressure_topic:=/stage2/feedback/svin2_pressure']
+    assert pillar_estimator_command(cmd,'fusion') == cmd
+    assert pillar_estimator_command(cmd,'vio-pressure') == cmd+['-p','sonar_beam_topic:=/stage2_vio/private_unused_range']
+    assert 'depth_pressure_topic:=/stage2_vio/private_unused_pressure' in pillar_estimator_command(cmd,'vio')
+    with pytest.raises(ValueError):
+        pillar_estimator_command([], 'vio')
+
+
+def test_half_rate_requires_pace_capable_poll_proof(tmp_path):
+    from run_b0_multiview_survey import verified_stereo_poll_bridge
+    binary = tmp_path / 'stonefish_simulator'
+    binary.write_bytes(b'probe')
+    digest = sha256(binary.read_bytes()).hexdigest()
+    data = dict(binary=str(binary), baseline_sha256=digest, binary_sha256=digest,
+                runtime_env='STAGE4_STEREO_POLL_HZ')
+    proof = tmp_path / 'proof.json'
+    proof.write_text(json.dumps(data))
+    assert verified_stereo_poll_bridge(proof, binary) == binary
+    with pytest.raises(ValueError, match='provenance'):
+        verified_stereo_poll_bridge(proof, binary, half_rate=True)
+    proof.write_text(json.dumps(dict(data, pace_env='STAGE4_SIM_WALL_PACE')))
+    assert verified_stereo_poll_bridge(proof, binary, half_rate=True) == binary
+
+
+def test_raw_pillar_images_only_for_rings(monkeypatch, capsys):
+    monkeypatch.setattr(sys,'argv',['run','--pillar-record-stereo'])
+    with pytest.raises(SystemExit) as error:
+        main()
+    assert error.value.code == 2
+    assert '--pillar-record-stereo requires' in capsys.readouterr().err
+
+
+def test_pillar_sensor_bag_excludes_truth_and_commands(tmp_path):
+    from run_b0_multiview_survey import pillar_sensor_command
+    from run_b0_native_timing_replay import TOPICS
+    cmd = pillar_sensor_command(tmp_path/'record')
+    assert tuple(v for v in cmd if v.startswith('/') and v != str(tmp_path/'record')) == TOPICS
+    assert cmd[cmd.index('--compression-mode')+1] == 'message'
+    assert cmd[cmd.index('--compression-format')+1] == 'zstd'
+
+
+@pytest.mark.parametrize('flags,reason', [
+    ([], 'requires pillar rings'),
+    (['--rear-pillar','--pillar-rings','--pillar-record-stereo'], 'requires pillar rings'),
+    (['--rear-pillar','--pillar-rings'], 'requires a fresh path'),
+])
+def test_sensor_bag_rejects_ambiguous_recording(monkeypatch, tmp_path, capsys, flags, reason):
+    monkeypatch.setattr(sys, 'argv', ['run', *flags, '--pillar-sensor-bag', str(tmp_path)])
+    with pytest.raises(SystemExit) as error:
+        main()
+    assert error.value.code == 2
+    assert '--pillar-sensor-bag ' + reason in capsys.readouterr().err
+
+
+@pytest.mark.parametrize('extra,reason', [
+    ([], 'requires an isolated B0 full QR build'),
+    (['--pipe-full-qr-build','unused'], 'requires isolated B0 half-rate fusion rings'),
+    (['--pipe-full-qr-build','unused','--pillar-iteration-probe'], 'requires an isolated B0 full QR build'),
+])
+@pytest.mark.parametrize('flag',['--pillar-image-steps','--pillar-gravity-steps'])
+def test_pillar_orientation_probe_is_isolated(monkeypatch, capsys, extra, reason, flag):
+    monkeypatch.setattr(sys, 'argv', ['run',flag,'4',*extra])
+    with pytest.raises(SystemExit) as error:
+        main()
+    assert error.value.code == 2
+    assert reason in capsys.readouterr().err

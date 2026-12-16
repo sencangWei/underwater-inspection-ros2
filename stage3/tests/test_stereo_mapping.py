@@ -63,3 +63,77 @@ def test_flu_conversion_basis_stamp_and_covariance():
     msg.header.frame_id = 'world_ned'
     with pytest.raises(ValueError):
         convert_odom(msg)
+
+
+def test_mapping_pressure_rejects_future_stale_and_regressive_epoch_and_keeps_xy():
+    from local_mapping_odom import MappingPressure
+    from sensor_msgs.msg import FluidPressure
+    from nav_msgs.msg import Odometry
+    pressure = FluidPressure()
+    pressure.header.frame_id = 'bluerov2/pressure'
+    pressure.header.stamp.sec = 3
+    pressure.fluid_pressure = 2.5 * 1031. * 9.81
+    gate = MappingPressure()
+    t = 3_000_000_000
+    gate.observe(pressure, t)
+    assert gate.at(t, t) is None
+    gate.observe_clock(t, t)
+    assert gate.at(t - 1, t) is None
+    assert gate.at(t, t - 1) is None
+    sample = gate.at(t, t)
+    assert sample[2] == pytest.approx(2.5)
+    pose = Odometry()
+    pose.header.frame_id, pose.child_frame_id = 'local_ned', 'bluerov2/base_link'
+    pose.header.stamp.sec = 3
+    pose.pose.pose.orientation.w = 1.
+    pose.pose.pose.position.x, pose.pose.pose.position.z = 2., 3.
+    original = convert_odom(pose)
+    corrected = convert_odom(pose, gauge_depth=sample)
+    assert original.pose.pose.position.z == -3.
+    assert corrected.pose.pose.position.z == pytest.approx(-2.5)
+    assert original.header == corrected.header
+    assert original.pose.pose.orientation == corrected.pose.pose.orientation
+    assert corrected.pose.pose.position.x == original.pose.pose.position.x == 2.
+    assert gate.at(t + 250_000_001, t) is None
+    assert gate.at(t, t + 600_000_001) is None
+    gate.observe_clock(t - 100, t + 100)
+    assert gate.at(t, t + 100) is None
+
+
+def test_pressure_mapping_publishes_single_admitted_pose_and_identical_tf():
+    from cloud_inputs import Inputs
+    from local_mapping_odom import MappingPressure
+    from sensor_msgs.msg import FluidPressure
+    from nav_msgs.msg import Odometry
+    from time import monotonic_ns
+    from collections import Counter
+
+    pose = Odometry()
+    pose.header.frame_id, pose.child_frame_id = 'local_ned', 'bluerov2/base_link'
+    pose.header.stamp.sec = 3
+    pose.pose.pose.orientation.w = 1.
+    key = 3_000_000_000
+    odometry, tf = [], []
+    gate = MappingPressure()
+    node = SimpleNamespace(epoch_changed=False, last_odom=0, admissions={}, odometry={key:pose},
+                           mapping_pressure=gate, counts=Counter(),
+                           odom_out=SimpleNamespace(publish=odometry.append),
+                           dynamic=SimpleNamespace(sendTransform=tf.append))
+    Inputs.publish_odom(node, key)
+    assert not odometry and not tf
+    node.admissions[key] = True
+    Inputs.publish_odom(node, key)
+    assert not odometry and not tf
+    pressure = FluidPressure()
+    pressure.header.frame_id = 'bluerov2/pressure'
+    pressure.header.stamp.sec = 3
+    pressure.fluid_pressure = 10114.11
+    now = monotonic_ns()
+    gate.observe_clock(key, now)
+    gate.observe(pressure, now)
+    node.admissions[key], node.odometry[key] = True, pose
+    Inputs.publish_odom(node, key)
+    assert len(tf) == len(odometry) == 1
+    assert tf[0].header.stamp == odometry[0].header.stamp == pose.header.stamp
+    assert tf[0].transform.translation.z == odometry[0].pose.pose.position.z == pytest.approx(-1.)
+    assert tf[0].transform.rotation == odometry[0].pose.pose.orientation

@@ -1,4 +1,4 @@
-"""Read a stopped paced-bay recording and audit guidance, wrench and thrust."""
+"""Read a stopped live-bay recording and audit guidance, wrench and thrust."""
 
 import argparse
 from bisect import bisect_right
@@ -132,7 +132,8 @@ def audit(run, *, feedback='svin2'):
                        min_m=min(measured),max_m=max(measured),latched_m=depth_latch,
                        max_abs_from_latch_m=max(abs(d-depth_latch) for d in measured) if depth_latch is not None else None)
                   if measured else None)
-    return dict(run=run.name,scope='paced simulation; proximity by source stamp is not a causality or timing calibration',
+    return dict(run=run.name,
+                scope='live simulation; source-stamp proximity alone does not establish receipt timing',
                 light_recording=light,raw_stereo_recorded=[t for t in RAW_IMAGES if t in topics],
                 handoff_task_s=(handoff-start)/NS,post_survey_s=(end-handoff)/NS,
                 terminal_event=pilot[-1],route_goal_observed=bool(goals),runner_completed=summary['completed'],

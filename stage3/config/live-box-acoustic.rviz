@@ -1,0 +1,85 @@
+Panels:
+  - Class: rviz_common/Displays
+    Name: Displays
+    Property Tree Widget:
+      Expanded:
+        - /Global Options1
+        - /Live FLS points1
+      Splitter Ratio: 0.51
+  - Class: rviz_common/Views
+    Name: Views
+Visualization Manager:
+  Class: ""
+  Displays:
+    - Class: rviz_default_plugins/PointCloud2
+      Name: Live FLS points
+      Enabled: true
+      Color Transformer: RGB8
+      Position Transformer: XYZ
+      Decay Time: 0
+      Alpha: 1
+      Size (Pixels): 2
+      Size (m): 0.022
+      Style: Flat Squares
+      Topic:
+        Depth: 3
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Best Effort
+        Value: /stage3/opti_acoustic/acoustic_map
+      Value: true
+    - Class: rviz_default_plugins/PointCloud2
+      Name: Live optical and acoustic map
+      Enabled: false
+      Color Transformer: RGB8
+      Position Transformer: XYZ
+      Decay Time: 0
+      Alpha: 1
+      Size (Pixels): 2
+      Size (m): 0.022
+      Style: Flat Squares
+      Topic:
+        Depth: 3
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Best Effort
+        Value: /stage3/opti_acoustic/cloud_map
+      Value: false
+  Enabled: true
+  Global Options:
+    Background Color: 18; 26; 39
+    Fixed Frame: stage3_odom
+    Frame Rate: 25
+  Tools:
+    - Class: rviz_default_plugins/Interact
+    - Class: rviz_default_plugins/MoveCamera
+    - Class: rviz_default_plugins/Select
+    - Class: rviz_default_plugins/FocusCamera
+  Value: true
+  Views:
+    Current:
+      Class: rviz_default_plugins/Orbit
+      Distance: 6.5
+      Focal Point:
+        X: 2.15
+        Y: 2.60
+        Z: -3.35
+      Near Clip Distance: 0.01
+      Pitch: 0.29
+      Target Frame: <Fixed Frame>
+      Yaw: 3.83
+    Saved:
+      - Class: rviz_default_plugins/Orbit
+        Distance: 6.5
+        Focal Point:
+          X: 2.15
+          Y: 2.60
+          Z: -3.35
+        Near Clip Distance: 0.01
+        Name: Opposite sides
+        Pitch: 0.29
+        Target Frame: <Fixed Frame>
+        Yaw: 0.6884
+Window Geometry:
+  Width: 1180
+  Height: 800

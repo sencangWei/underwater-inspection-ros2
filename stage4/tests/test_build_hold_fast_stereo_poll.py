@@ -43,3 +43,15 @@ def test_render_rate_is_opt_in_and_changes_only_the_full_render_callback():
 def test_refuses_to_apply_on_build_boundary_drift(source):
     with pytest.raises(ValueError, match='locked simulator boundary changed'):
         patch_source(source)
+
+
+def test_paced_poll_is_opt_in_and_set_before_startup():
+    source = FROZEN_SPAN + '        app_->Startup();\n'
+    assert 'SetRealtimeFactor' not in patch_source(source)
+    result = patch_source(source, paced=True)
+    assert result.count('SetRealtimeFactor(pace)') == 1
+    assert result.index('SetRealtimeFactor') < result.index('app_->Startup()')
+    assert 'STAGE4_SIM_WALL_PACE=%.3f' in result
+    assert 'camera->PollAsyncReadback();' in result
+    with pytest.raises(ValueError, match='constructor boundary'):
+        patch_source(FROZEN_SPAN, paced=True)

@@ -155,3 +155,25 @@ def test_pair_dispatch_accepts_only_opt_in_known_b1_fiducial_topics(monkeypatch)
         node.parse_args()
     monkeypatch.setenv('STAGE3_B1_FIDUCIAL_AID','1')
     assert node.parse_args().dispatch_on_pair
+
+
+def test_motion_gate_rejection_reaches_controller_and_pressure_stays_live():
+    route = RouterHarness()
+    route.contract = ready(svin2_motion_guard='1',allow_status_covariance=True)
+    route.contract.observe_pressure(press(),WALL)
+    for i in range(2):
+        tick = BASE+i*100*MS
+        route.contract.observe_clock(tick,WALL)
+        sample = native(tick,position=(.05*i,0.,0.),linear_velocity=(0.,0.,0.),
+                        pose_covariance=(0.,)*36,twist_covariance=(0.,)*36)
+        cov = [1.e-6 if k%7==0 else 0. for k in range(36)]
+        quality = status(tick,pose_covariance=cov,twist_covariance=cov,covariance_source='native')
+        route.on_odom(node.ros_odom(sample))
+        route.on_status(node.String(data=json.dumps(quality)))
+    assert len(route.odom)==1
+    state = json.loads(route.status[-1].data)
+    assert state['source_ns']==BASE+100*MS
+    assert state['svin2_motion_guard']=='rejected'
+    assert not state['odometry_published'] and not state['horizontal_valid']
+    route.publish_snapshot()
+    assert len(route.depth)==1 and len(route.odom)==1

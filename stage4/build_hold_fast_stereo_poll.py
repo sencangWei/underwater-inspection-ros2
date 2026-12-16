@@ -6,7 +6,7 @@ from pathlib import Path
 import shlex
 import subprocess
 
-from build_hold_paced_sim import BASE, BUILD, SOURCE, TARGET, digest
+from build_hold_paced_sim import PATCH, PACE_MARKER, BASE, BUILD, SOURCE, TARGET, digest
 
 
 POLL_VARIABLE = 'STAGE4_STEREO_POLL_HZ'
@@ -62,7 +62,12 @@ TIMER_SETUP = '''        if (const char* raw = std::getenv("STAGE4_STEREO_POLL_H
 '''
 
 
-def patch_source(source):
+def patch_source(source, *, paced=False):
+    if paced:
+        marker = '        app_->Startup();'
+        if source.count(marker) != 1 or PACE_MARKER in source:
+            raise ValueError('locked simulator constructor boundary changed')
+        source = source.replace(marker, PATCH + marker)
     original_timer = (
         '        tickTimer_ = this->create_wall_timer(16667us, '
         'std::bind(&sf::ROS2GraphicalSimulationApp::Tick, app_.get()));\n'
@@ -85,10 +90,11 @@ def patch_source(source):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--out', required=True, type=Path, help='new isolated build directory')
+    parser.add_argument('--paced', action='store_true', help='enable simulation pace diagnostics')
     args = parser.parse_args()
     out = args.out.resolve()
     try:
-        source = patch_source(SOURCE.read_text())
+        source = patch_source(SOURCE.read_text(), paced=args.paced)
     except ValueError as error:
         parser.error(str(error))
     output_source = out / 'stonefish_simulator.cpp'
@@ -121,6 +127,9 @@ def main():
                 scope=('optional extra polls and render callback cadence; fixed physics pace and sensor request rates'),
                 runtime_env=POLL_VARIABLE, suggested_poll_hz=240,
                 render_rate_env=RENDER_RATE_VARIABLE, default_render_period_us=16667)
+    if args.paced:
+        data.update(pace_env='STAGE4_SIM_WALL_PACE',
+                    scope='optional stereo polling, render cadence and simulation wall pace')
     (out / 'build_provenance.json').write_text(json.dumps(data, indent=2) + '\n')
     return 0
 

@@ -9,7 +9,7 @@ if [[ -f "$INSPECTION_ROOT/install/setup.bash" ]]; then
 fi
 export CMAKE_PREFIX_PATH="$INSPECTION_ROOT/.local/stonefish:${CMAKE_PREFIX_PATH:-}"
 export LD_LIBRARY_PATH="$INSPECTION_ROOT/.local/stonefish/lib:${LD_LIBRARY_PATH:-}"
-export __NV_PRIME_RENDER_OFFLOAD=1
-export __GLX_VENDOR_LIBRARY_NAME=nvidia
+# export __NV_PRIME_RENDER_OFFLOAD=1
+# export __GLX_VENDOR_LIBRARY_NAME=nvidia
 # Keep this simulation separate from other ROS applications on the host.
 export ROS_DOMAIN_ID=73

@@ -114,3 +114,94 @@ class FixedDepthSpace:
         return bool(0<=ix<self.safe.shape[0] and 0<=iy<self.safe.shape[1] and self.safe[ix,iy])
 
     edge_free = CertifiedSpace.edge_free
+
+
+class EndpointSpace:
+    """Join measured endpoints to the original certified grid with swept clearance."""
+
+    def __init__(self, volume, clearance, *, lazy=False):
+        if not math.isfinite(clearance) or clearance <= 0:
+            raise ValueError('expected a positive vehicle radius plus margin')
+        self.volume = volume
+        self.radius = clearance
+        self._grid = None if lazy else CertifiedSpace(volume, clearance)
+
+    @property
+    def grid(self):
+        if self._grid is None:
+            self._grid = CertifiedSpace(self.volume, self.radius)
+        return self._grid
+
+    @property
+    def safe(self):
+        return self.grid.safe
+
+    def _box_clear(self, a, b):
+        # The segment lies in [low, high]. Measure this box against *closed*
+        # blocked voxels. This lower bound also covers unsampled points.
+        v = self.volume
+        low, high = np.minimum(a, b), np.maximum(a, b)
+        margin = self.radius + 1e-9
+        if (np.any(low - margin <= v.origin)
+                or np.any(high + margin >= v.origin + v.step*np.array(v.voxels.shape))):
+            return False
+        first = np.asarray(v.index(low - margin))
+        last = np.asarray(v.index(high + margin))
+        block = v.voxels[tuple(slice(i, j+1) for i, j in zip(first, last))]
+        lower = v.origin + (np.argwhere(block != FREE) + first)*v.step
+        gap = np.maximum(np.maximum(lower-high, low-(lower+v.step)), 0.)
+        return not np.any(np.sum(gap*gap, axis=1) <= margin*margin)
+
+    def contains(self, point):
+        return self.grid.contains(point) or self._box_clear(point, point)
+
+    def edge_free(self, a, b):
+        # Reused routes often need only a handful of local boxes. The same
+        # swept test covers both endpoints. Fall back to EDT on ambiguity.
+        if self._grid is None:
+            if not self._box_clear(a, a) or not self._box_clear(b, b):
+                return self.grid.edge_free(a, b)
+            return self._swept_clear(a, b) or self.grid.edge_free(a, b)
+        if self.grid.edge_free(a, b):
+            return True
+        if not self.contains(a) or not self.contains(b):
+            return False
+        return self._swept_clear(a, b)
+
+    def _swept_clear(self, a, b):
+        # Subdivision tightens the bound without replacing it by point sampling.
+        count = max(1, math.ceil(math.dist(a, b)/self.volume.step))
+        points = np.linspace(a, b, count+1)
+        return all(self._box_clear(p, q) for p, q in zip(points, points[1:]))
+
+    def _join(self, point):
+        if self.grid.contains(point):
+            return tuple(point)
+        v = self.volume
+        index = np.array(v.index(point))
+        lo = np.maximum(0, index-3)
+        nearby = self.safe[tuple(slice(i, j+4) for i, j in zip(lo, index))]
+        centers = v.origin + (np.argwhere(nearby)+lo+.5)*v.step
+        for i in np.argsort(np.linalg.norm(centers-point, axis=1)):
+            if self.edge_free(point, centers[i]):
+                return tuple(centers[i])
+        return None
+
+    def plan(self, start, goal, *, fixed_depth=False):
+        if fixed_depth:
+            return self.grid.plan(start, goal, fixed_depth=True)
+        if not self.contains(start) or not self.contains(goal):
+            return []
+        if self.edge_free(start, goal):
+            return [tuple(start), tuple(goal)]
+        first, last = self._join(start), self._join(goal)
+        if first is None or last is None:
+            return []
+        route = self.grid.plan(first, last)
+        if not route:
+            return []
+        if math.dist(first, start):
+            route.insert(0, tuple(start))
+        if math.dist(last, goal):
+            route.append(tuple(goal))
+        return route

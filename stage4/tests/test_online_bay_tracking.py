@@ -126,8 +126,10 @@ def test_known_route_advice_is_separate_and_does_not_require_the_same_pose_as_th
     assert known_route_advice(msg,NOW,state,NATIVE,'new_tf',MAX_MAP) is None
 
 
-@pytest.mark.parametrize('swept',[False,True])
-def test_controller_holds_measured_depth_on_revocation_and_zeros_on_depth_failure(swept):
+@pytest.mark.parametrize('swept,depth_pi,hold_trim,relative',[
+    (False,False,False,False),(True,False,False,False),(False,True,False,False),
+    (False,True,True,False),(False,True,True,True)])
+def test_controller_holds_measured_depth_on_revocation_and_zeros_on_depth_failure(swept,depth_pi,hold_trim,relative):
     octomap=pytest.importorskip('octomap_msgs.msg')
     tf2=pytest.importorskip('tf2_msgs.msg')
     geometry=pytest.importorskip('geometry_msgs.msg')
@@ -146,7 +148,11 @@ def test_controller_holds_measured_depth_on_revocation_and_zeros_on_depth_failur
         send=lambda *args: commands.append(args if args else (0.,0.,0.,0.)),
         report=lambda name,**kwargs: events.append((name,kwargs)),
         abort=lambda reason: (commands.append((0.,0.,0.,0.)),events.append(('abort',{'reason':reason}))))
-    attach_controller(pilot,MAX_MAP,fixed_depth=swept,swept=swept)
+    if depth_pi:
+        pilot.z_integral=.2
+        pilot.z_i=10.
+    attach_controller(pilot,MAX_MAP,fixed_depth=swept,swept=swept,depth_pi=depth_pi,
+                      hold_trim=hold_trim,relative_depth=relative)
     assert set(subscriptions)=={LEASE_TOPIC,MAP_TOPIC,TF_TOPIC}
     transform=geometry.TransformStamped()
     transform.header.stamp.sec=NATIVE[0]//1_000_000_000
@@ -172,17 +178,31 @@ def test_controller_holds_measured_depth_on_revocation_and_zeros_on_depth_failur
         msg=make_lease(native_payload_sha256=digest)
     subscriptions[LEASE_TOPIC](standard.String(data=json.dumps(msg)))
     pilot.after_survey()
-    assert commands[-1]==pytest.approx((2.5,0.,1.,0.) if swept else (7.,-7.,1.5,0.))
+    trim = 2. if hold_trim else 2.002 if depth_pi else 0.
+    assert commands[-1]==pytest.approx((2.5,0.,1.,0.) if swept else (7.,-7.,1.5+trim,0.))
+    if hold_trim:
+        pilot.pressure=(STAMP,3.06,time.monotonic())
+        pilot.tick+=10_000_000
+        pilot.after_survey()
+        assert commands[-1][2]==pytest.approx(3.5 if relative else .5)
+        pilot.pressure=(STAMP,3.11,time.monotonic())
+        pilot.tick+=10_000_000
+        pilot.after_survey()
+        assert events[-1][1]['reason']=='independent_depth_inconsistent'
+        assert commands[-1][:2]==(0.,0.)
+        pilot.pressure=(STAMP,3.,time.monotonic())
+        pilot.tick+=10_000_000
+        pilot.after_survey()
     native.data=array('b',[2,3,4])
     subscriptions[MAP_TOPIC](native)
     pilot.tick+=10_000_000
     pilot.after_survey()
-    assert commands[-1]==pytest.approx((-.8 if swept else 0.,0.,1.,0.))
+    assert commands[-1]==pytest.approx((-.8 if swept else 0.,0.,1.+trim,0.))
     assert events[-1][1]['depth_hold_m']==3.
     pilot.pressure=(pilot.tick,2.98,time.monotonic())
     pilot.tick+=10_000_000
     pilot.after_survey()
-    assert commands[-1]==pytest.approx((-.8 if swept else 0.,0.,2.,0.))
+    assert commands[-1]==pytest.approx((-.8 if swept else 0.,0.,2.+trim+(.002 if depth_pi else 0.),0.))
     subscriptions[LEASE_TOPIC](standard.String(data=json.dumps(make_lease(native_payload_sha256=native_identity(native)[1]))))
     pilot.pressure=(NOW-300_000_001,3.,time.monotonic())
     pilot.tick+=10_000_000
@@ -343,3 +363,36 @@ def test_b1_trim_is_not_applied_before_valid_clearance_and_pose(monkeypatch):
     pilot.admitted=lambda:None
     pilot.after_survey()
     assert commands[-1][:2]==(0.,0.)
+
+
+def test_adjacent_preview_requires_clear_shortcut_and_rejoin():
+    current=(0.,0.,0.)
+    turn=(0.,0.,.06)
+    goal=(1.,0.,.06)
+    path=(current,turn,goal)
+    assert follow_target(current,path,lambda a,b:True)==turn
+    result=follow_target(current,path,lambda a,b:True,preview_turn=True)
+    assert result==pytest.approx((.1,0.,.06))
+    for forbidden in ((current,result),(result,goal)):
+        assert follow_target(current,path,lambda a,b:(a,b)!=forbidden,preview_turn=True)==turn
+
+
+@pytest.mark.parametrize('change,reason', [
+    ({'issued_ns':NOW-LEASE_AGE_NS-1},'lease_time'),
+    ({'map_source_ns':NATIVE[0]-1},'native_map'),
+    ({'tf_sha256':'old'},'transform'),
+    ({'pose_source_ns':STAMP-1},'pose_pair'),
+    ({'target_ned_m':[True,2.,3.]},'malformed_target'),
+    ({'target_ned_m':[1.17,2.,3.]},'lookahead'),
+])
+def test_target_decision_reports_binding_without_allowing_motion(change,reason):
+    from online_bay_tracking import target_decision
+    assert target_decision(make_lease(**change),NOW,make_source(),NATIVE,TF,MAX_MAP)==(None,reason)
+
+
+def test_bay_velocity_wrench_frame_limit_damping_and_vertical_leg():
+    from online_bay_tracking import bay_velocity_wrench
+    assert bay_velocity_wrench(np.pi/2,[0,0],[.16,0])==pytest.approx([0.,-7.])
+    assert bay_velocity_wrench(0,[0,0],[0,0])==pytest.approx([0.,0.])
+    assert bay_velocity_wrench(0,[.03,0],[.01,0])[0]<0
+    assert np.linalg.norm(bay_velocity_wrench(0,[0,0],[.1,.1]))==pytest.approx(7.)

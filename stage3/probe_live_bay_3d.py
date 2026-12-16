@@ -2,6 +2,7 @@
 import argparse
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
+from functools import lru_cache
 import hashlib
 import json
 import math
@@ -26,6 +27,7 @@ from export_b0_octomap_3d import check_native_file, map_stamp
 from local_mapping_odom import admitted_stamp, source_ns
 from project_guarded_native_b0 import RUNTIME, compile_decoder
 from run_native_3d_plan import CLEARANCE_M, CertifiedSpace, FLIP, load_leaves, query
+from volume_planner import EndpointSpace
 from import_octomap_leaves import load_native_binary_leaves
 from online_plan_handoff import (LivePose, MapKey, admit_route, live_input_rejection,
                                  request_from_live_pose, selected_demo_feedback)
@@ -95,12 +97,12 @@ def decode_volume(decoder, message, *, binary=False):
         return read_leaves(files[2],message.resolution,message.header.frame_id)
 
 
-def decode_and_query(decoder, message, alignment, task, request=None):
+def decode_and_query(decoder, message, alignment, task, request=None, endpoint_clearance=False):
     stamp,receipt,start,finish = task
     r,t,bracket = alignment
     data = message.data.tobytes()
     volume=decode_volume(decoder,message)
-    cert=CertifiedSpace(volume,CLEARANCE_M)
+    cert=(EndpointSpace if endpoint_clearance else CertifiedSpace)(volume,CLEARANCE_M)
     endpoints = ENDPOINTS if request is None else (request.start_ned_m,ENDPOINTS[1])
     a,b=(FLIP*(r.apply(FLIP*np.asarray(p))+t) for p in endpoints)
     three=query(volume,a,b,cert=cert)
@@ -142,16 +144,25 @@ def drop_start_voxel_center(path, cert):
     return path
 
 
-def certify_tracking_map(decoder,message,alignment,task,request,path):
+def certify_tracking_map(decoder,message,alignment,task,request,path,endpoint_clearance=False):
     r,t,_=alignment
     started=perf_counter()
     volume=decode_volume(decoder,message,binary=True)
     decoded=perf_counter()
-    cert=CertifiedSpace(volume,CLEARANCE_M)
+    cert=(EndpointSpace(volume, CLEARANCE_M, lazy=bool(path)) if endpoint_clearance
+          else CertifiedSpace(volume, CLEARANCE_M))
     prepared=perf_counter()
     world=lambda p: FLIP*(r.apply(FLIP*np.asarray(p))+t)
     local=lambda p: tuple(FLIP*r.inv().apply(FLIP*np.asarray(p)-t))
-    edge=lambda a,b: cert.edge_free(world(a),world(b))
+    # Each worker owns one decoded map and one fixed transform. Never carry
+    # clearance results to a different snapshot or round the endpoint keys.
+    @lru_cache(maxsize=128)
+    def checked_edge(a, b):
+        return cert.edge_free(world(a),world(b))
+
+    def edge(a,b):
+        return checked_edge(tuple(a),tuple(b))
+
     if not path or follow_target(request.start_ned_m,path,edge) is None:
         planning=query(volume,world(request.start_ned_m),world(ENDPOINTS[1]),cert=cert)
         path=tuple(local(p) for p in drop_start_voxel_center(planning['path_ned_m'],cert))
@@ -306,6 +317,11 @@ class Observer(Node):
         self.tail_ns=DEMO_TAIL_NS if args.observe_demo_tail else TAIL_NS
         self.actual_start=args.start_from_admitted_pose
         self.tracking=getattr(args,'tracking_guidance',False)
+        self.endpoint_clearance=args.endpoint_clearance
+        self.dispatch_pose=args.dispatch_pose
+        self.preview_turn=args.preview_turn
+        self.completed_task=None
+        self.dispatched_pose=None
         self.replan_on_native_map=args.replan_on_native_map
         self.rolling_flat=args.flat_swept_clearance
         self.known_fixture=args.flat_known_fixture
@@ -349,6 +365,9 @@ class Observer(Node):
         if self.tracking:
             self.guidance=self.create_publisher(String,LEASE_TOPIC,1)
             self.track_pool=ThreadPoolExecutor(max_workers=1)
+            if self.dispatch_pose:
+                # The worker signals completion. State and leases stay on the executor thread.
+                self.track_ready=self.create_guard_condition(self.track)
             self.create_timer(.025,self.track)
         self.create_subscription(Octomap,MAP,self.on_map,qos_profile_sensor_data)
         self.create_subscription(TFMessage,PRIVATE_TF,self.on_tf,100)
@@ -372,6 +391,8 @@ class Observer(Node):
                     or newest[0]>=self.latest_native[0]):
                 self.latest_native=newest
                 self.latest_tracking_message=message if newest is not None else None
+                if newest is not None and self.dispatch_pose and self.completed_task is not None:
+                    self.track()
 
     def track_event(self,now,event,stamp=None,**details):
         key=(event,stamp,details.get('reason'))
@@ -380,10 +401,25 @@ class Observer(Node):
         self.track_last_event=key
         self.persist(dict(kind='tracking_'+event,source_ns=now,source_stamp_ns=stamp,**details))
 
+    def dispatch_ready_pose(self):
+        # Either subscription may arrive first. Reuse track() so map, TF,
+        # pose validity, goal and every edge are checked on each dispatch.
+        if not self.dispatch_pose or self.completed_task is None:
+            return
+        status=self.latest_status or {}
+        stamp=admitted_stamp(status)
+        key=(status.get('clock_map_id'),stamp)
+        if stamp is None or stamp not in self.routed_poses or key==self.dispatched_pose:
+            return
+        self.dispatched_pose=key
+        self.track()
+
     def track(self):
-        start,finish=latest_task(self.pilot)
+        start,finish=getattr(self,'completed_task',None) or latest_task(self.pilot)
         if finish is None:
             return
+        if getattr(self,'dispatch_pose',False):
+            self.completed_task=(start,finish)
         now=self.get_clock().now().nanoseconds
         status=self.latest_status or {}
         epoch=status.get('clock_map_id')
@@ -470,7 +506,8 @@ class Observer(Node):
             else:
                 target=None
         else:
-            target=follow_target(pos,path,edge) if self.track_job_identity==current and path else None
+            target=(follow_target(pos,path,edge,preview_turn=getattr(self,'preview_turn',False))
+                    if self.track_job_identity==current and path else None)
         # The first post-survey pose can be just outside a certified voxel.
         # On the same exact snapshot retry a failed route only after observed
         # motion and a minimum source-time interval, never on every timer.
@@ -493,7 +530,9 @@ class Observer(Node):
             else:
                 task=(stamp,now,start,finish,status,self.max_map_age_ns)
                 self.track_running=self.track_pool.submit(certify_tracking_map,self.decoder,msg,alignment,task,
-                                                           request,seed_path)
+                                                           request,seed_path,getattr(self, "endpoint_clearance", False))
+                if getattr(self,'dispatch_pose',False):
+                    self.track_running.add_done_callback(lambda job: self.track_ready.trigger())
             return
         if target is None:
             reason='job_running' if self.track_running else motion_source or 'no_certified_target'
@@ -549,6 +588,7 @@ class Observer(Node):
                 self.map_epochs[s]=row.get('clock_map_id')
                 if len(self.map_epochs)>480:
                     self.map_epochs.pop(next(iter(self.map_epochs)))
+                self.dispatch_ready_pose()
 
     def on_pose(self, msg):
         if (msg.header.frame_id,msg.child_frame_id)==('stage3_odom','stage3_base_link'):
@@ -570,6 +610,7 @@ class Observer(Node):
             oldest=next(iter(self.routed_poses))
             self.routed_poses.pop(oldest)
             self.routed_motion.pop(oldest,None)
+        self.dispatch_ready_pose()
 
     def request(self, now, stamp, msg, alignment):
         status=self.latest_status or {}
@@ -631,7 +672,7 @@ class Observer(Node):
             if self.actual_start and request is None:
                 break
             self.last_job=stamp
-            self.running=self.pool.submit(decode_and_query,self.decoder,msg,alignment,(stamp,now,start,finish),request)
+            self.running=self.pool.submit(decode_and_query,self.decoder,msg,alignment,(stamp,now,start,finish),request,self.endpoint_clearance)
             break
 
     def close(self):
@@ -657,6 +698,10 @@ def main():
     parser.add_argument('--tracking-guidance',action='store_true',help='issue guarded leases after fallback survey')
     parser.add_argument('--replan-on-native-map',action='store_true',
                         help='search from the current estimated pose on each new certified snapshot')
+    parser.add_argument('--preview-turn',action='store_true',help='preview an independently cleared adjacent leg')
+    parser.add_argument('--dispatch-pose',action='store_true',help='recheck guidance as soon as a fresh pose pair arrives')
+    parser.add_argument('--endpoint-clearance',action='store_true',
+                        help='check 3D endpoint connectors against the actual blocked voxel boxes')
     parser.add_argument('--flat-nav2',action='store_true',help='track the certified fixed-depth SmacPlanner2D path')
     parser.add_argument('--flat-swept-clearance',action='store_true',
                         help='allow bounded observed steps while building the fixed-depth map')
@@ -672,6 +717,10 @@ def main():
         parser.error('tracking requires actual start and at most 1500 ms map age')
     if args.replan_on_native_map and not args.tracking_guidance:
         parser.error('native-map replanning requires tracking')
+    if (args.dispatch_pose or args.preview_turn) and not args.endpoint_clearance:
+        parser.error('immediate pose dispatch requires 3D endpoint clearance')
+    if args.endpoint_clearance and (args.flat_nav2 or not args.tracking_guidance):
+        parser.error('endpoint clearance requires 3D tracking')
     if args.flat_nav2 and not args.tracking_guidance:
         parser.error('fixed-depth Nav2 requires tracking')
     if args.flat_swept_clearance and not args.flat_nav2:

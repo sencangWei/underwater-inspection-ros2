@@ -34,3 +34,9 @@
 运行入口可将 `display` 切到单独的 5 Hz CPU 俯视预览。它不改变场景 XML 的 MSIS 声学配置或原始话题，显示插值和原生 GPU 图可能略有差别，定位和后处理仍用原始回波。
 
 **缩小范围并不等同于完整复现真机。** 未实测的帧率、噪声、曝光、压力零点、声呐扫描周期、T4 可辨识距离，不写成验收通过。
+
+## 双桥墩表面
+
+新建场景同时包含两种桥墩。主柱使用 Rob Tuytel 的 [Concrete Moss](https://polyhaven.com/a/concrete_moss)，用风化纹理模拟老化附着层。侧柱使用同一作者的 [Concrete](https://polyhaven.com/a/concrete)。四个原始 2K JPG 文件为 Poly Haven 的 [CC0 资产](https://polyhaven.com/license)，分别提供漫反射和 OpenGL 法线。由渲染器复制到每个运行快照，Stonefish 圆柱侧面沿周向和高度各展开一次。
+
+表面外观是近似模拟，纹理尺度随柱面展开。未改变柱径、碰撞体或声学反射参数。法线细节不产生独立几何，不能用于验证声呐识别附着物。定点双目复核见[双柱实录](../../evidence/phase3/dual-piers-20261212/README.md)。

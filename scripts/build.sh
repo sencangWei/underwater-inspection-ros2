@@ -4,11 +4,17 @@ INSPECTION_ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$INSPECTION_ROOT"
 source scripts/env.sh
 git submodule update --init --depth 1
-if git -C third_party/stonefish_sim apply --check "$INSPECTION_ROOT/patches/stonefish_runtime.patch" 2>/dev/null; then
-  git -C third_party/stonefish_sim apply "$INSPECTION_ROOT/patches/stonefish_runtime.patch"
-else
-  git -C third_party/stonefish_sim apply --reverse --check "$INSPECTION_ROOT/patches/stonefish_runtime.patch"
-fi
+apply_submodule_patch() {
+  local submodule="$1" patch="$INSPECTION_ROOT/patches/$2"
+  if git -C "$submodule" apply --check "$patch" 2>/dev/null; then
+    git -C "$submodule" apply "$patch"
+  else
+    git -C "$submodule" apply --reverse --check "$patch"
+  fi
+}
+apply_submodule_patch third_party/stonefish_sim stonefish_runtime.patch
+apply_submodule_patch third_party/stonefish_sim stonefish_thruster_thread.patch
+apply_submodule_patch third_party/stonefish stonefish_render_isolation.patch
 mkdir -p .local evidence
 if [[ ! -f .local/glm/glm/glm.hpp ]]; then
   git clone --depth 1 --branch 0.9.9.8 https://github.com/g-truc/glm.git .local/glm

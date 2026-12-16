@@ -1,8 +1,9 @@
 """Offline measured MSIS outline in the admitted Stage 3 local map gauge.
 
 Only the central ray is placed. Its Z coordinate reflects mounting and pose,
-not the elevation of the reflecting surface. No returns are extruded or
-connected into surfaces, and no free-space claim is made.
+not the elevation of the reflecting surface. An optional output records
+possible-hit bounds for veto-only path checks. No surfaces or free space
+are reconstructed.
 """
 
 import argparse
@@ -145,16 +146,25 @@ def repeat_support(xyz, ticks, sweeps):
     ], dtype=np.int64)
 
 
-def reconstruct(source):
+def reconstruct(source, *, obstacle_bounds=False):
     from nav_msgs.msg import Odometry
     from rclpy.serialization import deserialize_message
     from sensor_msgs.msg import LaserScan
     from std_msgs.msg import String
 
     (bag,) = (source/'raw').glob('*.db3')
-    mount_xyz, mount_axes = sonar_mount(source/'config_snapshot'/'robot.scn')
+    rig = source/'config_snapshot'/'robot.scn'
+    mount_xyz, mount_axes = sonar_mount(rig)
+    if obstacle_bounds:
+        if __package__:
+            from .sonar_obstacle_evidence import BeamEnvelope
+        else:
+            from sonar_obstacle_evidence import BeamEnvelope
+        envelope = BeamEnvelope.from_scene(rig)
+        body_flu_axes = FLIP.apply(mount_axes.T)
     counts = Counter()
     positions, ticks, sweep_ids, gaps = [], [], [], []
+    horizontal_margins, possible_z = [], []
     with sqlite3.connect(f'{bag.as_uri()}?mode=ro', uri=True) as db:
         def messages(topic, msg_type):
             rows = db.execute('SELECT data FROM messages WHERE topic_id=(SELECT id FROM topics WHERE name=?) '
@@ -196,7 +206,14 @@ def reconstruct(source):
             counts[gate] += 1
             if pose is None:
                 continue
-            positions.append(place_center(np.asarray(ray), pose, mount_xyz, mount_axes))
+            ray = np.asarray(ray)
+            center = place_center(ray, pose, mount_xyz, mount_axes)
+            positions.append(center)
+            if obstacle_bounds:
+                beam_axes = pose[1].apply(body_flu_axes).T
+                h, z = envelope.offsets(ray, beam_axes)
+                horizontal_margins.append(h)
+                possible_z.append((center[2]-z, center[2]+z))
             ticks.append(tick)
             sweep_ids.append(sweep)
             gaps.append(pose[2])
@@ -217,6 +234,16 @@ def reconstruct(source):
                                       radius_m=SUPPORT_RADIUS_M, min_other_sweep_time_from_hit_ns=SUPPORT_TIME_NS,
                                       at_least_two_sweeps=int(np.count_nonzero(support >= 2))),
                    geometry='central-ray detections only; no elevation, extrusion, surface fill or clearance')
+    if obstacle_bounds:
+        arrays.update(horizontal_margin_m=np.asarray(horizontal_margins,dtype=float),
+                      possible_z_m=np.asarray(possible_z,dtype=float).reshape(-1,2))
+        summary['scene_fields_used'].extend(('MSIS horizontal and vertical beam widths','MSIS range grid'))
+        summary['obstacle_bounds'] = dict(
+            scope='nominal angular envelope and range-bin uncertainty; not measured height or occupied volume',
+            horizontal_width_deg=math.degrees(2*envelope.half_horizontal_rad),
+            vertical_width_deg=math.degrees(2*envelope.half_vertical_rad),
+            nominal_half_range_bin_m=envelope.half_bin_m,
+            excludes_pose_and_calibration_uncertainty=True)
     return arrays, summary
 
 
@@ -224,8 +251,10 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('source_run', type=Path, nargs='?', default=DEFAULT_RUN)
     ap.add_argument('output', type=Path)
+    ap.add_argument('--obstacle-bounds', action='store_true',
+                    help='add nominal possible-hit bounds without estimating any reflection height')
     args = ap.parse_args()
-    arrays, summary = reconstruct(args.source_run.resolve())
+    arrays, summary = reconstruct(args.source_run.resolve(), obstacle_bounds=args.obstacle_bounds)
     args.output.mkdir(parents=True, exist_ok=False)
     np.savez_compressed(args.output/'sonar_outline.npz', **arrays)
     payload = json.dumps(summary, ensure_ascii=False, indent=2) + '\n'

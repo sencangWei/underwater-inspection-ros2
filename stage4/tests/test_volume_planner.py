@@ -98,3 +98,59 @@ def test_native_binary_handoff_matches_csv_and_rejects_truncation(tmp_path):
     binary.write_bytes(rows.tobytes())
     with pytest.raises(ValueError,match='invalid'):
         load_native_binary_leaves(binary,.1,'stage3_map')
+
+
+@pytest.mark.parametrize('blocked', [UNKNOWN, OCCUPIED])
+def test_endpoint_clearance_uses_actual_closed_voxel_boxes(blocked):
+    from volume_planner import EndpointSpace
+    cells = np.full((35, 30, 30), FREE)
+    cells[5, :, :] = blocked
+    cert = EndpointSpace(Volume(cells, (0, 0, 0), .1, 'local_ned'), .55)
+    start = (1.16, 1.5, 1.5)
+    goal = (2.3, 1.5, 1.5)
+    assert not cert.grid.contains(start)
+    assert cert.contains(start)
+    assert cert.plan(start, goal)
+    assert not cert.contains((1.15, 1.5, 1.5))
+    assert not cert.contains((2.95, 1.5, 1.5))
+    assert not cert.edge_free((1.14, 1.5, 1.5), goal)
+
+
+def test_endpoint_connector_never_skips_interior_blocker():
+    from volume_planner import EndpointSpace
+    cells = np.full((35, 30, 30), FREE)
+    cells[17, :, :] = UNKNOWN
+    cert = EndpointSpace(Volume(cells, (0, 0, 0), .1, 'local_ned'), .55)
+    a, b = (.86, 1., 1.), (2.65, 2., 2.)
+    assert cert.contains(a) and cert.contains(b)
+    assert not cert.edge_free(a, b)
+    assert not cert.plan(a, b)
+
+
+def test_lazy_endpoint_rechecks_swept_volume_before_building_grid():
+    from volume_planner import EndpointSpace
+    cells = np.full((36, 27, 25), FREE)
+    a, b = (.85, 1.25, 1.25), (2.65, 1.25, 1.25)
+    for state in (FREE, UNKNOWN, OCCUPIED):
+        cells[17, 17, 12] = state
+        volume = Volume(cells, (0, 0, 0), .1, 'local_ned')
+        lazy = EndpointSpace(volume, .55, lazy=True)
+        eager = EndpointSpace(volume, .55)
+        assert lazy.edge_free(a, b) == eager.edge_free(a, b) == (state == FREE)
+        if state == FREE:
+            assert lazy._grid is None
+        assert np.array_equal(lazy.safe, eager.safe)
+        assert not lazy.edge_free(a, (.1, 1.25, 1.25))
+
+
+def test_lazy_recheck_matches_eager_for_oblique_segments():
+    from volume_planner import EndpointSpace
+    rng = np.random.default_rng(31)
+    cells = np.full((32, 32, 32), FREE)
+    cells[14, 9:22, 15:19] = UNKNOWN
+    cells[24, 14:26, 8:20] = OCCUPIED
+    volume = Volume(cells, (-1., -1., -1.), .1, 'local_ned')
+    eager = EndpointSpace(volume, .28)
+    for a, b in rng.uniform(-.8, 2., size=(64, 2, 3)):
+        lazy = EndpointSpace(volume, .28, lazy=True)
+        assert lazy.edge_free(a, b) == eager.edge_free(a, b)

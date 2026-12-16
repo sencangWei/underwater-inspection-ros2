@@ -17,6 +17,17 @@ def free_depth(z, fb):
     return np.maximum(0., z - .12 - .5 * z*z / fb)
 
 
+def navigation_depth(z, fb):
+    """Additional disparity allowance for LR-checked rays without patch support.
+
+    The 0.85 px consistency threshold is a trial allowance, not a calibrated
+    disparity-error bound. Never use these prefixes alone for collision clearance.
+    """
+    if not np.isfinite(fb) or fb<=0:
+        raise ValueError('invalid focal length times baseline')
+    return np.maximum(0.,z-.12-.85*z*z/fb)
+
+
 def reserve_voxel_end(optical_depth, directions, step=STEP_M):
     """Reserve a half voxel diagonal in metric distance at the free ray end."""
     ray_scale = np.linalg.norm(directions,axis=1)

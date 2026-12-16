@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.16)
+project(rov_dwb_shadow)
+find_package(ament_cmake REQUIRED)
+find_package(dwb_core REQUIRED)
+find_package(nav2_costmap_2d REQUIRED)
+add_executable(dwb_probe probe.cpp)
+target_compile_features(dwb_probe PRIVATE cxx_std_17)
+ament_target_dependencies(dwb_probe dwb_core nav2_costmap_2d)

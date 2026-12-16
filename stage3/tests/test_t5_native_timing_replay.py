@@ -110,3 +110,122 @@ def test_replay_uses_exact_topics_and_native_only_visual_switch(tmp_path,monkeyp
     assert timing.STRICT_VISUAL_TEMPORAL not in p_env and timing.STRICT_VISUAL_TEMPORAL not in ambient[0]
     assert tuple(player[player.index('--topics')+1:]) == timing.TOPICS
     assert not set(timing.TOPICS)&set(timing.FORBIDDEN)
+
+
+def test_b0_prefix_is_only_available_for_six_sensor_topics(tmp_path):
+    prefix = tmp_path/'subset'
+    prefix.mkdir()
+    rows = [dict(topic_metadata=dict(name=t), message_count=1) for t in timing.TOPICS]
+    def save():
+        (prefix/'metadata.yaml').write_text(yaml.safe_dump(dict(
+            rosbag2_bagfile_information=dict(topics_with_message_count=rows))))
+    save()
+    assert timing.replay_inputs(tmp_path,'B0',False,None) == tmp_path/'raw'
+    assert timing.replay_inputs(tmp_path,'B0',False,prefix) == prefix
+    for case,failed in [('T5',False), ('B0',True)]:
+        with pytest.raises(ValueError):
+            timing.replay_inputs(tmp_path,case,failed,prefix)
+    rows[0]['message_count'] = 0
+    save()
+    with pytest.raises(ValueError):
+        timing.replay_inputs(tmp_path,'B0',False,prefix)
+    rows[0]['message_count'] = 1
+    rows.append(dict(topic_metadata=dict(name='/bluerov2/odometry'), message_count=1))
+    save()
+    with pytest.raises(ValueError):
+        timing.replay_inputs(tmp_path,'B0',False,prefix)
+
+
+def test_prefix_only_exception_requires_a_sealed_pillar_diagnostic(tmp_path):
+    source = tmp_path/'B0_svin2_rear_pillar_survey_24_failed'
+    data = dict(case='B0', feedback_source='svin2', covariance_algorithm='full_target_qr',
+                completed=False, capture_complete=True, process_exit={'bag':0})
+    timing.validate_acquisition(source,data,'B0',True,pillar_prefix=True)
+    with pytest.raises(ValueError):
+        timing.validate_acquisition(source,data,'B0',True)
+    for changes in (dict(completed=True), dict(capture_complete=False), dict(process_exit={'bag':1})):
+        with pytest.raises(ValueError):
+            timing.validate_acquisition(source,dict(data,**changes),'B0',True,pillar_prefix=True)
+
+
+@pytest.mark.parametrize('steps,accel,adaptive',
+                         [(s,a,False) for s in (4,6,8,12,20) for a in (False,True)]+[(8,False,True)])
+@pytest.mark.parametrize('complete',[False,True])
+def test_pillar_iteration_probe_changes_only_replay_copy(tmp_path, monkeypatch, steps, accel, adaptive, complete):
+    suffix = '25' if complete else '24_failed'
+    source = tmp_path/f'B0_svin2_rear_pillar_survey_{suffix}'
+    config = source/'config_snapshot'
+    config.mkdir(parents=True)
+    binary = tmp_path/'native'
+    binary.write_bytes(b'fixture')
+    digest = sha256(binary.read_bytes()).hexdigest()
+    (source/'summary.json').write_text(json.dumps(dict(case='B0', feedback_source='svin2',
+        covariance_algorithm='full_target_qr', completed=complete, capture_complete=True,
+        process_exit={'bag':0}, svin2_sha256=digest)))
+    (source/'run.log').write_text(f'START svin2 {[str(binary), "config_filename:=cfg"]!r}\n')
+    cfg = config/'svin2-application.yaml'
+    original = '  sigma_bg: 0.03\n  sigma_ba: 0.1\n  minIterations: 3\n  maxIterations: 20\n  timeLimit: 0.035\n'
+    cfg.write_text(original)
+    (config/'fastdds.xml').touch()
+    prefix = tmp_path/'prefix'
+    prefix.mkdir()
+    rows = [dict(topic_metadata=dict(name=name),message_count=1) for name in timing.TOPICS]
+    (prefix/'metadata.yaml').write_text(yaml.safe_dump(dict(
+        rosbag2_bagfile_information=dict(topics_with_message_count=rows))))
+    monkeypatch.setitem(sys.modules,'rclpy',SimpleNamespace())
+    monkeypatch.setattr(timing.subprocess,'run',lambda *a,**kw:SimpleNamespace(stdout='occupied'))
+    out = tmp_path/'output'
+    with pytest.raises(RuntimeError,match='not empty'):
+        timing.replay(source,out,binary,digest,219,['STAGE2_VIO_STATE_TRACE'],terminated_diagnostic=not complete,
+                      b0_prefix=prefix,pillar_iteration_probe=steps,pillar_accel_prior=accel,
+                      pillar_adaptive=adaptive)
+    assert cfg.read_text() == original
+    assert (out/'config_snapshot'/cfg.name).read_text() == (
+        f'  sigma_bg: 0.03\n  sigma_ba: {0.002 if accel else 0.1}\n  minIterations: {4 if adaptive else steps}\n  maxIterations: {steps}\n  timeLimit: 0.035\n')
+    assert json.loads((out/'command.json').read_text())['original_config_sha256']==sha256(cfg.read_bytes()).hexdigest()
+    command=json.loads((out/'command.json').read_text())
+    assert command.get('pillar_adaptive_min_iterations') == (4 if adaptive else None)
+    if adaptive:
+        for cap,prior in [(None,False),(4,False),(8,True)]:
+            with pytest.raises(ValueError,match='adaptive replay requires'):
+                timing.replay(source,tmp_path/'invalid',binary,digest,219,['STAGE2_VIO_STATE_TRACE'],
+                              terminated_diagnostic=not complete,b0_prefix=prefix,
+                              pillar_iteration_probe=cap,pillar_accel_prior=prior,pillar_adaptive=True)
+        assert not (tmp_path/'invalid').exists()
+        gyro = tmp_path/'gyro'
+        options = dict(terminated_diagnostic=not complete, b0_prefix=prefix, pillar_gyro_prior=True)
+        for cap, accel_prior, timed in [(None,False,False),(4,False,False),(8,True,False),(8,False,True)]:
+            with pytest.raises(ValueError, match='gyro prior requires'):
+                timing.replay(source,gyro,binary,digest,219,['STAGE2_VIO_STATE_TRACE'],**options,
+                              pillar_iteration_probe=cap,pillar_accel_prior=accel_prior,pillar_adaptive=timed)
+        assert not gyro.exists()
+        with pytest.raises(RuntimeError,match='not empty'):
+            timing.replay(source,gyro,binary,digest,219,['STAGE2_VIO_STATE_TRACE'],**options,
+                          pillar_iteration_probe=8)
+        assert cfg.read_text()==original
+        assert (gyro/'config_snapshot'/cfg.name).read_text()==original.replace(
+            'sigma_bg: 0.03','sigma_bg: 0.0002').replace('minIterations: 3','minIterations: 8').replace(
+            'maxIterations: 20','maxIterations: 8')
+        assert json.loads((gyro/'command.json').read_text())['pillar_sigma_bg']==0.0002
+
+
+@pytest.mark.parametrize('failed,prefix,rate,seconds',[
+    (False,'prefix',.5,130), (True,'prefix',.5,230),
+    (False,None,.5,65), (True,None,.5,115),
+    (False,'prefix',1.,65), (True,'prefix',2.,115),
+])
+def test_slow_prefix_playback_budget(failed,prefix,rate,seconds):
+    assert timing.playback_timeout_s(failed,prefix,rate)==seconds
+
+
+def test_supported_pillar_prefix_ends_before_release():
+    line = '[STAGE2_BENCH_FIXTURE] source_ns=2000000000 first_imu_ns=1000000000 cutoff_ns=6500000000'
+    audit = timing.audit_fixture_window(line, 5500, 1000000000, 7000000000)
+    assert audit['constrained_frames'] == 1
+    for bad in ('', line+'\n'+line, line.replace('2000000000', '6500000000')):
+        with pytest.raises(ValueError):
+            timing.audit_fixture_window(bad, 5500, 1000000000, 7000000000)
+    with pytest.raises(ValueError):
+        timing.audit_fixture_window(line, 5500, 1000000000, 6500000000)
+    with pytest.raises(ValueError):
+        timing.audit_fixture_window(line, 3000, 1000000000, 7000000000)
