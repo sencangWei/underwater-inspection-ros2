@@ -6,7 +6,25 @@
 二进制来自 i7-13650HX，编译使用过 `-march=native`，优先用支持 AVX2、FMA 的较新 x86_64 CPU。
 不支持直接把该包用于 Jetson、ARM64、实机推进器或原生 ROS Jazzy。
 
-## 新电脑首次运行
+## 移动硬盘离线迁移
+
+把 ROV-B0-175-amd64.tar 和同名 .sha256 文件复制到新电脑空目录。预先安装 Docker Engine、zstd、xauth、Python 3 和显卡驱动，确保普通用户能运行 docker info。NVIDIA 还需按下文配置容器运行时并执行 `export B0_GPU=nvidia`。归档自带源码快照和五个附件，解包后无需登录 GitHub。导入镜像会设置本地标签 rov-b0:175。
+
+```bash
+sha256sum -c ROV-B0-175-amd64.tar.sha256
+tar -xf ROV-B0-175-amd64.tar
+cd underwater-inspection-ros2
+bash scripts/handoff/restore175.sh all
+bash scripts/handoff/restore175.sh image
+bash scripts/handoff/docker175.sh --check
+bash scripts/handoff/docker175.sh score reference
+bash scripts/handoff/docker175.sh 176
+bash scripts/handoff/docker175.sh score 176
+```
+
+离线快照没有 Git 历史。要继续提交开发，可使用下方 Git 克隆方式，在新克隆中设 B0_ASSETS 指向解包目录内 .local/handoff175 的绝对路径，复用五个附件。
+
+## 从 GitHub 首次运行
 
 需要可访问 [私有运行包](https://github.com/sencangWei/underwater-inspection-runtime/releases/tag/b0-175) 的 GitHub 账户。
 在普通用户的图形终端操作。准备约 10 GB 可用空间。
@@ -29,7 +47,7 @@ bash scripts/handoff/docker175.sh 176
 bash scripts/handoff/docker175.sh score 176
 ```
 
-首次检查会构建镜像。镜像中不保存 GitHub 凭据。预编译运行包无需拉取子模块或执行
+缺少镜像时首次检查会联网构建。也可先执行 `bash scripts/handoff/restore175.sh image` 导入预构建镜像。镜像中不保存 GitHub 凭据。预编译运行包无需拉取子模块或执行
 `scripts/build.sh`。每个新仿真使用未占用的正整数轮号。不要与其他仿真并发运行。
 脚本把仓库挂载为容器内的固定路径，保留绝对路径和原始 SHA 校验，写入的结果留在主机
 `evidence/local-b0/`。不要在已开发的旧目录上覆盖恢复。
@@ -48,6 +66,7 @@ bash scripts/handoff/docker175.sh score 176
 新仿真和存档评分分开记录，机器负载和调度会改变闭环轨迹，不要求逐帧一致。
 首次运行前建议最小化高 GPU 占用的后台窗口。可用 CPU 编号包含 0 至 19 时沿用原分核策略，否则由操作系统调度。
 录制中只查看 pilot.jsonl、feedback.jsonl、run.log。退出后检查 summary.json、raw/metadata.yaml。
+若出现 /home/awei/ros2_ws/install/local_setup.bash 缺失提示，这是归档 colcon 安装记录的旧父工作区，本次容器使用 /opt/ros/humble 和项目内安装包。以 --check 和实际运行结果判断。
 若输出目录以 _failed 结尾，查看 pilot.jsonl 最后一个 run_failed 和 run.log 中第一个错误，不把中断当完成。
 
 第 175 轮为清水无流、半速、定深接近后局部右移。双目 10 Hz、IMU 200 Hz、FLS 20 Hz，
@@ -65,3 +84,7 @@ bash scripts/handoff/docker175.sh score 176
 stage3/native_fls/build.py 和所用父版本清单。dev 包是开发快照，不保证换编译器后哈希相同。
 上游 Stonefish 源码可通过 `bash scripts/handoff/submodules/prepare.sh` 初始化并应用三份补丁。
 根目录 scripts/build.sh 只支持早期基础构建，不负责重现所有历史原生探针。
+
+## 换机验证记录
+
+源电脑为 Ubuntu 22.04.5、Intel 集显。GitHub 新克隆和私库附件恢复后，容器内 177 项回归测试通过，原始录包复算得到 960 个位置样本。容器前两次新仿真在启动期限内未获得合格反馈，日志中出现水平速度不确定和时钟超时。遇到 not_ready_before_start_deadline 先核对显卡渲染器，降低后台图形负载，再用新轮号重试，保留反馈保护和原始失败日志。新电脑上的 Ubuntu 24.04 和 NVIDIA 环境仍需实际验收。

@@ -6,8 +6,8 @@ cache=$PWD/.local/handoff175
 mkdir -p "$cache"
 mode=${1:-runtime}
 case "$mode" in
-  runtime|dev|records|all) ;;
-  *) echo 'Usage: restore175.sh [runtime|dev|records|all]' >&2; exit 2 ;;
+  runtime|dev|records|all|image) ;;
+  *) echo 'Usage: restore175.sh [runtime|dev|records|all|image]' >&2; exit 2 ;;
 esac
 fetch() {
   local name=$1 blob="$cache/$1" hash
@@ -45,6 +45,11 @@ PY
   cp -an "$work"/. .
   rm -r -- "$work"
 }
+if [[ "$mode" == image ]]; then
+  fetch rov-b0-175.docker.tar.zst
+  zstd -dc "$cache/rov-b0-175.docker.tar.zst" | docker load
+  exit
+fi
 if [[ "$mode" != records ]]; then restore runtime; fi
 if [[ "$mode" == dev || "$mode" == all ]]; then restore dev; fi
 if [[ "$mode" == records || "$mode" == all ]]; then
