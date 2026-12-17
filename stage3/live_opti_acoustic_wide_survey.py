@@ -25,6 +25,7 @@ WAYPOINTS_LOCAL = [
 SPEED_MPS = float(os.environ.get('STAGE3_WIDE_SPEED', '0.14'))
 DOWN_M = float(os.environ.get('STAGE3_WIDE_DOWN', '-0.40'))
 PANEL = (10.65, 0.0)
+LOOK_TARGET = (3.85, -1.0)  # keep textured concrete cluster/pillars in view
 HOLD_S = 4.0
 
 
@@ -66,6 +67,7 @@ def reference(anchor, elapsed):
             y = a[1] + frac * (b[1] - a[1])
             break
         acc += seg
+    yaw = math.atan2(LOOK_TARGET[1] - y, LOOK_TARGET[0] - x)
     return in_anchor_frame(anchor, (x, y, DOWN_M, yaw))
 
 

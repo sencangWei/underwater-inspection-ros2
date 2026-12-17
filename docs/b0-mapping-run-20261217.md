@@ -188,3 +188,15 @@
   - 原生 3D ColorOcTree：933,137 节点，observed free leaves **760,312**、occupied leaves **25,939**，三维范围约 14.0 × 12.1 × 4.5 m；
   - 导出文件：`evidence/phase3/B0_live_opti_wide_02_failed/export/`（`final_fused_map.npz`、`stitched_octomap_grid.npz`），3D 规划体：`evidence/phase3/B0_live_opti_wide_02_native3d/native_map/planning_volume.npz`。
 - 说明：广域巡检 03 在约 39 s 因走廊中止（位姿偏离），后续需继续调路线控制/走廊或定位漂移以获得干净的完整广域巡检记录。
+
+### 广域巡检定位漂移修复与干净重跑（wide_04）
+- 原因：此前 `--wide-survey` 相机朝行进方向看空旷水域，长时间缺少纹理导致 SVIn2 估计漂移发散（wide_02 后段实际/估计偏差达十余米，地图被拉歪；wide_03 约 39 s 偏离走廊）。
+- 修复：广域路线相机/FLS 改为始终朝向有混凝土纹理的结构簇 `(3.85,-1.0)`，保持纹理特征可见再移动；走廊放宽到 2.0 m（物理避障仍由 FLS/障碍净空约束），速度 0.14 m/s。
+- 干净重跑 `B0_live_opti_wide_04`：
+  - `completed=true`，所有进程退出 0，任务 **217.6 s**（约 3.6 min），1 次 tracking_loss 恢复，无碰撞/走廊中止；
+  - 定位漂移（真值对齐）：原始 xy RMSE **7.8 cm**、最大 17.6 cm、结束 17.4 cm；z RMSE 0.7 cm；接地图校正后 xy RMSE 7.3 cm；相比 wide_02 的十余米发散已解决；
+  - 融合地图 87,426 点（光学 51,326 + 声呐 36,100），范围 x 0.68–7.76 m、y -1.43–3.81 m、z -6.01–0.28 m；
+  - 拼接 2D 栅格 144×108（0.06 m）：free **5,296**、occupied 4,425、unknown 5,831；
+  - 原生 3D ColorOcTree：415,196 节点，observed free leaves **344,195**、occupied leaves **12,804**，三维范围约 8.64×6.42×4.80 m；0.55 m 净空下 certified voxels **17,504**（对比 wide_02 3,249）；
+  - RTAB-Map：400 节点，`type1=26, type2=180`，错误回环拒绝 36 次；`map frames=377/377`；WM 最大 377，`Maps update` 最大 2.42 s，`delay` 最大 2.92 s。
+  - 导出：`evidence/phase3/B0_live_opti_wide_04/export/`、3D 规划体 `evidence/phase3/B0_live_opti_wide_04_native3d/native_map/planning_volume.npz`。
