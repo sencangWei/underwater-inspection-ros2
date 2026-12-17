@@ -97,6 +97,13 @@ if __name__=='__main__':
     setup_position=None
     if os.environ.get('STAGE3_LIVE_FLS_SAFETY')=='1':
         from live_opti_acoustic_safety import configure as setup_position
+    if os.environ.get('STAGE3_LIVE_MAP_FEEDBACK')=='1':
+        from live_opti_acoustic_map_feedback import configure as configure_map_feedback
+        base_setup = setup_position
+        def setup_position(node):
+            if base_setup is not None:
+                base_setup(node)
+            configure_map_feedback(node)
     exec(compile(survey_pilot_source(source.read_text(),deadline,settle_y=settled_reference is not None),
                  str(source),'exec'),pilot.__dict__)
     if settled_reference is not None:

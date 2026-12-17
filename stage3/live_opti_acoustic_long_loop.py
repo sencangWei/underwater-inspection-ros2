@@ -2,10 +2,24 @@
 from math import cos, pi, sin
 import os
 
+from math import cos, pi, sin
+import os
+
 from live_opti_acoustic_box_loop import (
-    ENTRY_END_S, LAP_SECONDS, LOWER_DOWN_M, RAMP_S, UPPER_DOWN_M, UPPER_START_S,
-    ease, entry_reference, orbit, within_corridor as box_within_corridor,
+    BOX_CENTER, ENTRY_END_S, LAP_SECONDS, LOWER_DOWN_M, RADIUS_M, RAMP_S,
+    UPPER_DOWN_M, UPPER_START_S, ease, entry_reference, in_anchor_frame, orbit,
+    within_corridor as box_within_corridor,
 )
+FACING = os.environ.get('STAGE3_LONG_LOOP_FACING', 'in')
+
+
+def long_orbit(anchor, angle, down):
+    if FACING == 'out':
+        theta = pi/2 + angle
+        x = BOX_CENTER[0] + RADIUS_M*cos(theta)
+        y = BOX_CENTER[1] + RADIUS_M*sin(theta)
+        return in_anchor_frame(anchor, (x, y, down, theta))
+    return orbit(anchor, angle, down)
 
 TASK_SECONDS = float(os.environ.get('STAGE3_LONG_LOOP_SECONDS', '1800'))
 RECOVERY_DEADLINE_S = int(TASK_SECONDS + 20.)
@@ -25,8 +39,8 @@ def reference(anchor, elapsed):
         return entry_reference(anchor, elapsed)
     if elapsed < UPPER_START_S:
         a = ease((elapsed - ENTRY_END_S) / (UPPER_START_S - ENTRY_END_S))
-        return (1. - a) * entry_reference(anchor, ENTRY_END_S) + a * orbit(anchor, 0., UPPER_DOWN_M)
-    return orbit(anchor, long_angle(elapsed - UPPER_START_S), UPPER_DOWN_M)
+        return (1. - a) * entry_reference(anchor, ENTRY_END_S) + a * long_orbit(anchor, 0., UPPER_DOWN_M)
+    return long_orbit(anchor, long_angle(elapsed - UPPER_START_S), UPPER_DOWN_M)
 
 
 def within_corridor(anchor, pose):

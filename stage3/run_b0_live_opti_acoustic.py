@@ -87,12 +87,14 @@ def main():
     ap.add_argument('--moving-obstacle', action='store_true', help='enable the animated moving obstacle crossing in front of B0')
     ap.add_argument('--record-truth', action='store_true', help='record /bluerov2/odometry only for offline post-run map scoring')
     ap.add_argument('--fls-safety', action='store_true', help='reactive FLS proximity guard: back off when nearest echo is too close')
+    ap.add_argument('--rtab-pose-feedback', action='store_true', help='feed RTAB-Map map->odom correction back into pilot pose')
     ap.add_argument('--crate-texture-control', action='store_true', help='box loop only: add fixed crate texture positive control')
     ap.add_argument('--loop-optimize-max-error', type=float, default=6.0, help='RTAB-Map RGBD/OptimizeMaxError (default 6.0 after textured positive-control and untextured false-loop checks)')
     routes = ap.add_mutually_exclusive_group()
     routes.add_argument('--box-loop', action='store_true',help='opt-in full two-depth B0 box sweep')
     routes.add_argument('--long-loop', action='store_true',help='opt-in 30-minute continuous B0 box orbit for long-run stability')
     ap.add_argument('--long-loop-seconds', type=float, default=None, help='override duration for --long-loop (seconds; default 1800)')
+    ap.add_argument('--long-loop-outward', action='store_true', help='long loop only: face outward away from crate to view textured structures')
     routes.add_argument('--box-corner-revisit', action='store_true',help='opt-in three-depth cross-corner B0 revisits')
     routes.add_argument('--box-focus-revisit', action='store_true',help='raw-only middle/lower corner revisits')
     routes.add_argument('--box-two-face-revisit', action='store_true',help='raw-only two-depth stop-and-scan views')
@@ -175,6 +177,8 @@ def main():
     voxel_m = .06
     if options.long_loop_seconds is not None:
         os.environ['STAGE3_LONG_LOOP_SECONDS'] = str(options.long_loop_seconds)
+    if options.long_loop_outward:
+        os.environ['STAGE3_LONG_LOOP_FACING'] = 'out'
     if options.box_loop:
         import live_opti_acoustic_box_loop as loop
     elif options.long_loop:
@@ -316,6 +320,8 @@ def main():
             shutil.copy2(HERE/'live_opti_acoustic_long_loop.py',directory/'live_opti_acoustic_long_loop.py')
         if options.fls_safety:
             shutil.copy2(HERE/'live_opti_acoustic_safety.py',directory/'live_opti_acoustic_safety.py')
+        if options.rtab_pose_feedback:
+            shutil.copy2(HERE/'live_opti_acoustic_map_feedback.py',directory/'live_opti_acoustic_map_feedback.py')
         (directory/'live_route.json').write_text(json.dumps(mode,indent=2)+'\n')
         for name in ('run_b0_live_opti_acoustic.py','live_opti_acoustic_cloud.py','live_opti_acoustic_survey_reference.py',
                      'contour_multiview_reference.py','contour_survey_reference.py'):
@@ -340,6 +346,7 @@ def main():
             env['STAGE3_LIVE_BOX_LOOP']='1' if loop else '0'
             env['STAGE3_LIVE_LONG_LOOP']='1' if long_loop else '0'
             env['STAGE3_LIVE_FLS_SAFETY']='1' if options.fls_safety else '0'
+            env['STAGE3_LIVE_MAP_FEEDBACK']='1' if options.rtab_pose_feedback else '0'
             env['STAGE3_LIVE_BOX_CORNER_REVISIT']='1' if corner else '0'
             env['STAGE3_LIVE_BOX_FOCUS_REVISIT']='1' if focus else '0'
             env['STAGE3_LIVE_BOX_TWO_FACE_REVISIT']='1' if two_face else '0'
