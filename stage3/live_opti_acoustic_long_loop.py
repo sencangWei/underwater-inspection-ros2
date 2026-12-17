@@ -2,23 +2,22 @@
 from math import cos, pi, sin
 import os
 
-from math import cos, pi, sin
-import os
-
 from live_opti_acoustic_box_loop import (
     BOX_CENTER, ENTRY_END_S, LAP_SECONDS, LOWER_DOWN_M, RADIUS_M, RAMP_S,
     UPPER_DOWN_M, UPPER_START_S, ease, entry_reference, in_anchor_frame, orbit,
     within_corridor as box_within_corridor,
 )
 FACING = os.environ.get('STAGE3_LONG_LOOP_FACING', 'in')
+_FACING_OFFSET = {'in': pi, 'diag': 3*pi/4, 'tan': pi/2, 'outdiag': pi/4, 'out': 0.}
 
 
 def long_orbit(anchor, angle, down):
-    if FACING == 'out':
+    offset = _FACING_OFFSET.get(FACING)
+    if offset is not None and offset != pi:
         theta = pi/2 + angle
         x = BOX_CENTER[0] + RADIUS_M*cos(theta)
         y = BOX_CENTER[1] + RADIUS_M*sin(theta)
-        return in_anchor_frame(anchor, (x, y, down, theta))
+        return in_anchor_frame(anchor, (x, y, down, theta - offset))
     return orbit(anchor, angle, down)
 
 TASK_SECONDS = float(os.environ.get('STAGE3_LONG_LOOP_SECONDS', '1800'))

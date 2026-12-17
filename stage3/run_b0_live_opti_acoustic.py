@@ -97,7 +97,8 @@ def main():
     routes.add_argument('--box-loop', action='store_true',help='opt-in full two-depth B0 box sweep')
     routes.add_argument('--long-loop', action='store_true',help='opt-in 30-minute continuous B0 box orbit for long-run stability')
     ap.add_argument('--long-loop-seconds', type=float, default=None, help='override duration for --long-loop (seconds; default 1800)')
-    ap.add_argument('--long-loop-outward', action='store_true', help='long loop only: face outward away from crate to view textured structures')
+    ap.add_argument('--long-loop-outward', action='store_true', help='long loop only: alias for --long-loop-facing out')
+    ap.add_argument('--long-loop-facing', choices=('in','diag','tan','outdiag','out'), default=None, help='long loop camera facing: in/diag/tan/outdiag/out')
     routes.add_argument('--box-corner-revisit', action='store_true',help='opt-in three-depth cross-corner B0 revisits')
     routes.add_argument('--box-focus-revisit', action='store_true',help='raw-only middle/lower corner revisits')
     routes.add_argument('--box-two-face-revisit', action='store_true',help='raw-only two-depth stop-and-scan views')
@@ -180,7 +181,9 @@ def main():
     voxel_m = .06
     if options.long_loop_seconds is not None:
         os.environ['STAGE3_LONG_LOOP_SECONDS'] = str(options.long_loop_seconds)
-    if options.long_loop_outward:
+    if options.long_loop_facing is not None:
+        os.environ['STAGE3_LONG_LOOP_FACING'] = options.long_loop_facing
+    elif options.long_loop_outward:
         os.environ['STAGE3_LONG_LOOP_FACING'] = 'out'
     if options.box_loop:
         import live_opti_acoustic_box_loop as loop
