@@ -1,0 +1,11 @@
+--- a/Frontend.cpp
++++ b/Frontend.cpp
+@@ -81,7 +81,7 @@
+       briskDescriptionRotationInvariance_(true),
+       briskDescriptionScaleInvariance_(false),
+       briskMatchingThreshold_(60.0),
+-      matcher_(std::unique_ptr<okvis::DenseMatcher>(new okvis::DenseMatcher(4))),
++      matcher_(std::unique_ptr<okvis::DenseMatcher>(new okvis::DenseMatcher(1))),
+       keyframeInsertionOverlapThreshold_(0.6),
+       keyframeInsertionMatchingRatioThreshold_(0.2) {
+   // create mutexes for feature detectors and descriptor extractors

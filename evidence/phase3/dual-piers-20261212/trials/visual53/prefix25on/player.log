@@ -1,0 +1,4 @@
+stdin is not a terminal device. Keyboard handling disabled.[INFO] [1797228712.068163276] [rosbag2_storage]: Opened database '/dev/shm/visual53.9z1F7Xne/prefix25/prefix25_0.db3' for READ_ONLY.
+[INFO] [1797228712.068203124] [rosbag2_player]: Set rate to 1
+[INFO] [1797228712.072756294] [rosbag2_player]: Sleep 1000000000 ns
+[INFO] [1797228713.073191055] [rosbag2_storage]: Opened database '/dev/shm/visual53.9z1F7Xne/prefix25/prefix25_0.db3' for READ_ONLY.

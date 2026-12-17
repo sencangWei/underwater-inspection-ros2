@@ -1,0 +1,22 @@
+--- a/include/opengv/sac_problems/relative_pose/FrameRotationOnlySacProblem.hpp
++++ b/include/opengv/sac_problems/relative_pose/FrameRotationOnlySacProblem.hpp
+@@ -82,7 +82,7 @@
+    * @warning Only okvis::relative_pose::FrameRelativeAdapter supported.
+    */
+   explicit FrameRotationOnlySacProblem(adapter_t& adapter)  // NOLINT
+-      : base_t(adapter), adapterDerived_(*static_cast<opengv::relative_pose::FrameRelativeAdapter*>(&_adapter)) {
++      : base_t(adapter, false), adapterDerived_(*static_cast<opengv::relative_pose::FrameRelativeAdapter*>(&_adapter)) {
+     OKVIS_ASSERT_TRUE(Exception,
+                       dynamic_cast<opengv::relative_pose::FrameRelativeAdapter*>(&_adapter),
+                       "only opengv::absolute_pose::FrameRelativeAdapter supported");
+--- a/include/opengv/sac_problems/relative_pose/FrameRelativePoseSacProblem.hpp
++++ b/include/opengv/sac_problems/relative_pose/FrameRelativePoseSacProblem.hpp
+@@ -86,7 +86,7 @@
+    * @warning Only okvis::relative_pose::FrameRelativeAdapter supported.
+    */
+   FrameRelativePoseSacProblem(adapter_t& adapter, algorithm_t algorithm)  // NOLINT
+-      : base_t(adapter, algorithm),
++      : base_t(adapter, algorithm, false),
+         adapterDerived_(*static_cast<opengv::relative_pose::FrameRelativeAdapter*>(&_adapter)) {
+     OKVIS_ASSERT_TRUE(Exception,
+                       dynamic_cast<opengv::relative_pose::FrameRelativeAdapter*>(&_adapter),

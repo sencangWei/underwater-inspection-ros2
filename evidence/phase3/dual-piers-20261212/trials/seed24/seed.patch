@@ -1,0 +1,11 @@
+--- a/include/opengv/sac_problems/absolute_pose/FrameAbsolutePoseSacProblem.hpp
++++ b/include/opengv/sac_problems/absolute_pose/FrameAbsolutePoseSacProblem.hpp
+@@ -87,7 +87,7 @@
+    * @warning Only okvis::absolute_pose::FrameNoncentralAbsoluteAdapter supported.
+    */
+   FrameAbsolutePoseSacProblem(adapter_t& adapter, algorithm_t algorithm)  // NOLINT
+-      : base_t(adapter, algorithm),
++      : base_t(adapter, algorithm, algorithm != algorithm_t::GP3P),
+         adapterDerived_(*static_cast<opengv::absolute_pose::FrameNoncentralAbsoluteAdapter*>(&_adapter)) {
+     OKVIS_ASSERT_TRUE(Exception,
+                       dynamic_cast<opengv::absolute_pose::FrameNoncentralAbsoluteAdapter*>(&_adapter),

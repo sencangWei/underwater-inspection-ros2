@@ -1,0 +1,32 @@
+{
+  "passed": true,
+  "candidate": "/home/awei/underwater-inspection-ros2/.local/seed24-gp3p-02/control/okvis_node",
+  "candidate_sha256": "c9b82c4e0d5bbf8f2f9b57fc8b713bd0663b62c01e30b51859c30b5173c2d5a0",
+  "trial17": "/home/awei/underwater-inspection-ros2/.local/t2-full-target-qr-probe-01/okvis_node",
+  "trial17_sha256": "401a87cadadf82b3320e45469aa708fcfb1c188c7ed02d89507785aacac7959d",
+  "control": "/home/awei/underwater-inspection-ros2/.local/seed24-gp3p-02/control/okvis_node",
+  "control_sha256": "c9b82c4e0d5bbf8f2f9b57fc8b713bd0663b62c01e30b51859c30b5173c2d5a0",
+  "control_comparison_excludes": [
+    ".comment",
+    ".note.gnu.build-id"
+  ],
+  "trial17_and_control_normalized_sha256": "47915352670e8c456517f1b8513350ef8ff7af62201726f4a132ffd06c09ebf4",
+  "fixed_seed": null,
+  "qr_object_sha256": "add778af94525993478efccb6e6c9f2f8940823138b50da4168abf886e50d631",
+  "qr_archive_sha256": "66172733b8f4178e00db552e9ae1bea62f1fd98a86ad40c4b46d08cfce74e2bc",
+  "environment": {
+    "STAGE2_SQRT_FULL_TARGET_QR": "1",
+    "STAGE2_SQUARE_ROOT_COVARIANCE": "1",
+    "STAGE2_SQRT_BACKWARD_RANK": "1"
+  },
+  "callsite": [
+    "  2619a1:\tbe 01 00 00 00       \tmov    $0x1,%esi",
+    "  2619a6:\t48 89 c7             \tmov    %rax,%rdi",
+    "  2619a9:\t49 89 c7             \tmov    %rax,%r15",
+    "  2619ac:\te8 bf fa 00 00       \tcall   271470 <_ZN6opengv3sac22SampleConsensusProblemIN5Eigen6MatrixIdLi3ELi4ELi0ELi3ELi4EEEEC1Eb>"
+  ],
+  "pair_changed_members": [
+    "Frontend.cpp.o"
+  ],
+  "scope": "build and static verification only"
+}

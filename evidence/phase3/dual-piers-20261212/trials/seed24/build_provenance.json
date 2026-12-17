@@ -1,0 +1,62 @@
+{
+  "passed": true,
+  "candidate": "/home/awei/underwater-inspection-ros2/.local/seed24-gp3p-02/okvis_node",
+  "candidate_sha256": "13231a6f51f343872f31ebffd2563c20ca15a8a67a271756db4f13e7a1fd66ab",
+  "baseline_sha256": "401a87cadadf82b3320e45469aa708fcfb1c188c7ed02d89507785aacac7959d",
+  "baseline_relink_sha256": "c9b82c4e0d5bbf8f2f9b57fc8b713bd0663b62c01e30b51859c30b5173c2d5a0",
+  "qr_archive_sha256": "66172733b8f4178e00db552e9ae1bea62f1fd98a86ad40c4b46d08cfce74e2bc",
+  "qr_object_sha256": "add778af94525993478efccb6e6c9f2f8940823138b50da4168abf886e50d631",
+  "original_frontend_object_sha256": "66f0329db900c8cbb65dce03f3afbdf2d9fcfa4eaab5e4e643b47ba19956476f",
+  "frontend_object_sha256": "6c07df8c97cfc4c89339991418e50fa542f1dd6997665e81a79975f576565a44",
+  "recompiled_frontend_object_sha256": "841751c956f21985a1e29478c4d3db26cf9f83b2b28877e256ca009872088450",
+  "comparison_excludes": [
+    ".comment",
+    ".note.gnu.build-id"
+  ],
+  "normalized_hashes": {
+    "original.compare": "32f7534990eb19860ab759f05586f6d7fbf254ccb432295beb194ef6e82e8bd7",
+    "recompiled.compare": "32f7534990eb19860ab759f05586f6d7fbf254ccb432295beb194ef6e82e8bd7",
+    "relink.compare": "47915352670e8c456517f1b8513350ef8ff7af62201726f4a132ffd06c09ebf4",
+    "trial17.compare": "47915352670e8c456517f1b8513350ef8ff7af62201726f4a132ffd06c09ebf4"
+  },
+  "gcc_comments": {
+    "original.o": "\nString dump of section '.comment':\n  [     1]  GCC: (Ubuntu 11.4.0-1ubuntu1~22.04.3) 11.4.0\n\n",
+    "unmodified.o": "\nString dump of section '.comment':\n  [     1]  GCC: (Ubuntu 11.4.0-1ubuntu1~22.04.4) 11.4.0\n\n",
+    "okvis_node": "\nString dump of section '.comment':\n  [     0]  GCC: (Ubuntu 11.4.0-1ubuntu1~22.04.3) 11.4.0\n\n",
+    "baseline_relink": "\nString dump of section '.comment':\n  [     0]  GCC: (Ubuntu 11.4.0-1ubuntu1~22.04.4) 11.4.0\n  [    2d]  GCC: (Ubuntu 11.4.0-1ubuntu1~22.04.3) 11.4.0\n\n"
+  },
+  "only_replaced_archive_members": [
+    "Frontend.cpp.o"
+  ],
+  "fixed_seed": 12345,
+  "unchanged_inputs": {
+    "/home/awei/underwater-inspection-ros2/evidence/phase3/dual-piers-20261212/trials/B0_svin2_rear_pillar_survey_17/config_snapshot/native-build.json": "3357dd9e97712858dda19717521a0b9ec97e7b4219dd348286de373448bd6824",
+    "/home/awei/underwater-inspection-ros2/.local/t2-full-target-qr-probe-01/okvis_node": "401a87cadadf82b3320e45469aa708fcfb1c188c7ed02d89507785aacac7959d",
+    "/home/awei/underwater-inspection-ros2/.local/t2-full-target-qr-probe-01/libokvis_ceres.a": "66172733b8f4178e00db552e9ae1bea62f1fd98a86ad40c4b46d08cfce74e2bc",
+    "/home/awei/underwater-inspection-ros2/.local/t2-full-target-qr-probe-01/Map.cpp.o": "add778af94525993478efccb6e6c9f2f8940823138b50da4168abf886e50d631",
+    "/home/awei/underwater-inspection-ros2/.local/stage2-svin2-acceptance/build/okvis/okvis_frontend/CMakeFiles/okvis_frontend.dir/flags.make": "af9586b14084b353c30a542d99c079c4746fc788fa784bedc1b7feff541aa3e4",
+    "/home/awei/underwater-inspection-ros2/.local/stage2-svin2-acceptance/build/CMakeFiles/okvis_node.dir/link.txt": "96125397155422fbac11ba2cc2ff86aa162efd1a76a3fbefc3f577068467fd41",
+    "/home/awei/underwater-inspection-ros2/.local/stage2-svin2-acceptance/src/okvis_ros/okvis/okvis_frontend/src/Frontend.cpp": "ae1247b706c0e3365e1cba09010e639b5b4cac62c91bbb23c04463a6661b11f7",
+    "/home/awei/underwater-inspection-ros2/.local/stage2-svin2-acceptance/src/okvis_ros/okvis/okvis_frontend/include/opengv/sac_problems/absolute_pose/FrameAbsolutePoseSacProblem.hpp": "a92023eee2a25217f7778e956c6860a639d7f5816f1089b91ad07857653ce299",
+    "/home/awei/underwater-inspection-ros2/.local/stage2-svin2-acceptance/build/okvis/okvis_frontend/libokvis_frontend.a": "6ff496290181629a6a7204fd2f2fa36ba5800decacafb45a2b587211b0a1fc46",
+    "/home/awei/underwater-inspection-ros2/.local/stage2-svin2-acceptance/build/include/opengv/sac/implementation/SampleConsensusProblem.hpp": "9a4028c38d7b60ad0036a4f5fbc3ca32ba31d7fb5251a3d2e2b666a1d2cea8b3",
+    "/home/awei/underwater-inspection-ros2/.local/stage2-svin2-acceptance/build/include/opengv/sac_problems/absolute_pose/AbsolutePoseSacProblem.hpp": "3e7bdc095f74178386209afa662561ec27d863e5a81b15a56bc03ebcd6c9608a",
+    "/home/awei/underwater-inspection-ros2/.local/stage2-svin2-acceptance/install/lib/okvis_ros/okvis_node": "ef877ba7b2326ae3f80c5ffbb55509f3ea8b3a4c67ed5214736715b93b41efa2",
+    "/home/awei/underwater-inspection-ros2/.local/stage2-svin2-acceptance/build/okvis_node": "ef877ba7b2326ae3f80c5ffbb55509f3ea8b3a4c67ed5214736715b93b41efa2",
+    "/home/awei/underwater-inspection-ros2/.local/stage2-svin2-acceptance/build/okvis/okvis_ceres/libokvis_ceres.a": "02e3087c345c139cbaada1d820aea765ee0e6b6e69ea7e6ece4da21459bfd631",
+    "/home/awei/underwater-inspection-ros2/.local/stage2-svin2-acceptance/build/okvis/okvis_ceres/CMakeFiles/okvis_ceres.dir/flags.make": "46289a1a9bcedc403449b2911f39a98da3bfb43b56eccb9484e3c33bd1b78c73",
+    "/home/awei/underwater-inspection-ros2/.local/stage2-svin2-acceptance/build/okvis/okvis_ceres/CMakeFiles/okvis_ceres.dir/src/Map.cpp.o": "21a09d8c6571d9394ea5cac254fbf81f95af2bdfa55994d6d738a1acf0db4b38",
+    "/home/awei/underwater-inspection-ros2/.local/stage2-svin2-acceptance/build/okvis/okvis_ceres/CMakeFiles/okvis_ceres.dir/src/Map.cpp.o.d": "e0c7e9839de5f8e9acadc9f12ee0eb933e7570662873fc07d80e60e189eabf02",
+    "/home/awei/underwater-inspection-ros2/.local/stage2-svin2-acceptance/src/okvis_ros/okvis/okvis_ceres/src/Map.cpp": "9c4104d9e7090742db6ba06b3332ee34affca36f5d81bdee9ef705ffc891131c",
+    "/home/awei/underwater-inspection-ros2/.local/stage2-svin2-acceptance/src/okvis_ros/okvis/okvis_ceres/src/stage2_square_root_covariance.hpp": "9bf9fae738e62100f0dc72d3a6654bd40c58eb791218c265abe307fe6793448b",
+    "/home/awei/underwater-inspection-ros2/.local/stage2-svin2-acceptance/src/okvis_ros/okvis/okvis_ceres/src/stage2_marginal_covariance.hpp": "21df31be16b17d2d581d4003eea60c74e1327128b038e7e95a0cc597284b9d4b"
+  },
+  "environment": {
+    "STAGE2_SQRT_FULL_TARGET_QR": "1",
+    "STAGE2_SQUARE_ROOT_COVARIANCE": "1",
+    "STAGE2_SQRT_BACKWARD_RANK": "1"
+  },
+  "patch_sha256": "8a231ad56122e5241ff7f4248e3fc955343dc0ec2ce5a28b7b0c88f5e90206a9",
+  "commands_sha256": "9eea7d74751fbd924f19f2e2a20caec4549a3ae80ea43683dc7e5ff158930fcc",
+  "scope": "GP3P seed only. No sensor replay or pose validation."
+}

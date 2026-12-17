@@ -1,0 +1,9 @@
+{
+  "candidate": "/home/awei/underwater-inspection-ros2/.local/visual53/okvis_node",
+  "candidate_sha256": "dc88868fd2647a43b3e0a4868e5a80a55b015efcdc3dc4ddee0ca7ed4d89a8c8",
+  "parent_sha256": "a19950bc8d016f963a3ae6df625928ac25a26bb63b1c180ca79b5f0059c6c88c",
+  "source_sha256": "bce0cde25e9c2b8de4a3a91f24b401b01c8a28a04e6db8de6eb02878f424d4a8",
+  "header_sha256": "8c1ba723bd0a9122c02f5533036b32c33558a1f05b77ae5d2a3241d8eea4e8bc",
+  "commands_sha256": "8d3de310b123ab5f0c222c46b979f1ce86f61def63dcd0c869bde8d16e263d96",
+  "passed": true
+}

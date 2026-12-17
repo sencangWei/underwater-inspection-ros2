@@ -1,0 +1,11 @@
+--- a/ThreadedKFVio.cpp
++++ b/ThreadedKFVio.cpp
+@@ -1173,7 +1173,7 @@
+           if (post) relativePost.push_back(std::move(post));
+         }
+       }
+-      estimator_.optimize(parameters_.optimization.max_iterations, 2, false);
++      estimator_.optimize(parameters_.optimization.max_iterations, 1, false);
+       for (const auto& post : relativePost) post();
+       //}
+       /*if (estimator_.numFrames() > 0 && !frontend_.isInitialized()){

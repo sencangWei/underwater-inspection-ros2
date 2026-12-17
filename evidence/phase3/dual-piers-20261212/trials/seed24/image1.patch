@@ -1,0 +1,32 @@
+--- a/Frontend.cpp
++++ b/Frontend.cpp
+@@ -107,10 +107,25 @@
+ 
+   frameOut->detect(cameraIndex);
+ 
+-  // ExtractionDirection == gravity direction in camera frame
+-  Eigen::Vector3d g_in_W(0, 0, -1);
+-  Eigen::Vector3d extractionDirection = T_WC.inverse().C() * g_in_W;
+-  frameOut->describe(cameraIndex, extractionDirection);
++  const auto& extractor=descriptorExtractors_[cameraIndex];
++  std::vector<cv::KeyPoint> detected;
++  detected.reserve(frameOut->numKeypoints(cameraIndex));
++  for (std::size_t i=0;i<frameOut->numKeypoints(cameraIndex);++i) {
++    cv::KeyPoint keypoint;
++    if (!frameOut->getCvKeypoint(cameraIndex,i,keypoint))
++      throw std::logic_error("could not retrieve a detected BRISK keypoint");
++    keypoint.angle=-1.0f;
++    detected.push_back(keypoint);
++  }
++  cv::Mat descriptors;
++  extractor->compute(frameOut->image(cameraIndex),detected,descriptors);
++  if (descriptors.rows!=static_cast<int>(detected.size()) ||
++      (!detected.empty() &&
++       (descriptors.type()!=CV_8UC1 || descriptors.cols!=extractor->descriptorSize() ||
++        !descriptors.isContinuous())))
++    throw std::logic_error("unexpected BRISK image-oriented descriptor layout");
++  frameOut->resetKeypoints(cameraIndex,detected);
++  frameOut->resetDescriptors(cameraIndex,descriptors);
+ 
+   // set detector/extractor to nullpointer? TODO(later) or not?
+   return true;
