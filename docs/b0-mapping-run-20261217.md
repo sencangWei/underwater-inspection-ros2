@@ -92,3 +92,44 @@
 - 411 节点，`map frames=334 nonempty=334`，`rtabmap.db` 59.7 MB。
 - 数据库连接 `type0=672, type1=2`，与默认阈值 3.0 的无纹理 14 轮（`type0=660, type1=2`）一致；**没有新增回环连接，也没有 wrong loop closure 接受**；候选仍在 inlier 阶段被拒 327 次。
 - 对比结论：当前测试路线中，6.0 只在有纹理正对照的 16 轮放行了真实回环，对普通无纹理场景没有造成误回环；默认值仍保持 3.0，未静默修改。
+
+## 长跑 / 漂移纠正 / 安全防护 / RTAB-Map 卡顿处理（第 18 轮起，2026-12-17）
+
+### 长跑 01（朝内 box-loop，30 min）— 失败
+- 仿真约 1073.5 s 触发 `scene_contact: collision_storage_crate`。
+- 真值对齐漂移：结束约 xy 1.09 m、z 0.80 m；RTAB-Map 仅 3 对被接受回环（128↔249、852↔971、1200↔1319），回环观测与里程计相对位姿差仅 3–5 cm，`map→odom` 全程只纠正约 1.7 cm。
+- 结论：朝内看光滑箱体导致回环太弱，`map→odom` 无法救长时漂移；需要安全防护 + 更可辨识观察方向。
+
+### 长跑 02（朝内 + `--fls-safety`）— 失败
+- 新增 FLS 近场安全防护：最近回波 ≤0.46 m 时沿当前艏向后退最多 0.30 m，≥0.60 m 解除。
+- 约 761.8 s（任务约 9.3 min）触发 `survey_corridor_exceeded`：位置 z 相对锚点 -0.90 m 到达走廊下限；不是碰撞。
+- 期间 1 次 tracking_loss 恢复；FLS 3 次事件但均 `active=false`（最小 0.467 m 未达触发阈值）。
+- 建图正常：`map frames=1014 nonempty=1014`，DB 204 MB。
+
+### 长跑 03（朝外 `--long-loop-outward` + `--rtab-pose-feedback` + `--fls-safety`）— 失败
+- 新增 `--long-loop-facing out`：绕箱体时相机朝外看有纹理的混凝土结构；新增 RTAB-Map `map→odom` 校正回灌 pilot 位姿。
+- 208 s 短跑验证：朝外无反馈最大 xy 漂移约 15 cm / 结束 12 cm、z 11 cm；接反馈后最大约 7.5 cm / 结束 1.8 cm、z 4.2 cm；回环 `type1=172,type2=158`，错误回环 0。
+- 长跑约 1202.6 s 触发 `survey_clock_watchdog: clock_stale_or_regressed`，`callback_age=0.507 s`；同刻 RTAB-Map `Maps update=5.69 s, delay=3.67 s`（局部地图 677 节点时地图更新突发卡顿）。FLS 防护 38 次事件，多次 active，无碰撞。
+- 结论：回环方向有效，但 RTAB-Map 地图更新突发卡顿拖垮 `/clock` 回调。
+
+### 长跑 04（加 `Rtabmap/MemoryThr=100`、`Rtabmap/TimeThr=150`、`--cpu-isolate`）— 失败
+- `MemoryThr` 将 WM 限制到 100 节点（多余节点转长期内存）；`TimeThr=150 ms`；CPU 隔离：pilot/router 0–1、svin2 2–11、stonefish/bag/轻量节点 12–13、rtabmap 14–19。
+- 208 s 验证：WM 最大 110（原 677）；`Maps update` 最大 0.48 s（原 2.65 s，长跑中 6.84 s）；`delay` 最大 0.78 s；回环仍正常。
+- 长跑约 392 s（6.5 min）触发 `survey_corridor_exceeded`：走廊检查用了地图校正后的位姿；该估计有约 0.6 m 水平误差（真实半径 1.76 m 仍在走廊内，校正后算成 1.23 m < 1.25 m）；RTAB-Map 无卡顿（Maps 最大 0.96 s、delay 0.81 s、WM 110）。
+- 结论：地图校正用来改善控制，但走廊安全判断不应直接采用仍有误差的校正位姿。
+
+### 长跑 05（走廊检查改为原始 admitted 位姿）— 失败
+- 控制仍用地图校正位姿；走廊安全检查改用原始 admitted 位姿。
+- 约 5.3 min 触发 `survey_corridor_exceeded`（原始估计半径 2.158 m，仅超 2.15 m 上限 8 mm）；期间出现 25 次 tracking_loss。
+- 原因：朝外观察在某些方向正对缺少纹理的区域，视觉跟踪反复丢失；非地图卡顿/碰撞。FLS 事件 0。
+
+### 208 s 切线视角验证（`--long-loop-facing tan`）
+- 相机沿轨道切线方向观察，同时保留箱体/背景纹理；208 s 原速测试：
+  - `completed=true`，1 次 tracking_loss；
+  - 回环 `type1=146, type2=250`，错误回环 0；
+  - 真值对齐漂移：最大 xy≈9.7 cm，结束 xy≈3.7 cm，结束 z≈3.3 cm；
+  - `map frames=366/366`，WM 最大 110，`Maps update` 最大 1.21 s，`delay` 最大 0.87 s。
+
+### 长跑 06（切线视角 + 全部修复，30 min）
+- 后台启动：`B0_live_opti_long_30min_06`（`--long-loop-facing tan --octomap-raytracing --fls-safety --rtab-pose-feedback --cpu-isolate`；默认 `MemoryThr=100, TimeThr=150`）。
+- 结果待记录。
