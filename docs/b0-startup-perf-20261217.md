@@ -31,3 +31,9 @@
 - `B0_live_opti_acoustic_07`：基线估计器（SHA `ef877ba7…`） complete，map frames `73/73`，`rtabmap.db` 11,452,416 bytes，反馈 admitted 4066，tracking_loss 1 次并恢复。
 - `B0_live_opti_acoustic_10`：干净优化版（SHA `12c385eb…`，`--native-bin` 指定） complete，map frames `73/73`，`rtabmap.db` 11,485,184 bytes，反馈 admitted 4123，tracking_loss 1 次并恢复；启动 `initialized_from_supported_stationary` 正常。
 - 两次均原速 1×、无调速，场景/进程配置相同，结果与基线一致。
+
+## 默认估计器切换
+
+实时建图入口（`run_b0_live_opti_acoustic.py`、`run_b0_live_rtabmap.py`）在存在
+`.local/okvis-optimized/install/lib/okvis_ros/okvis_node`（SHA `12c385eb…`，按验收基线源码 + 两项补丁重编）时默认使用它；
+设置环境变量 `B0_BASELINE_ESTIMATOR=1` 可临时回到原验收二进制。手动演示链仍使用原有 `b0-fls-front` 二进制。

@@ -146,6 +146,11 @@ def main():
             ap.error('native binary does not exist')
         runner.NATIVE = candidate
         print(f'native SVIn2 override: {candidate}', flush=True)
+    elif options.full_qr_build is None and os.environ.get('B0_BASELINE_ESTIMATOR') != '1':
+        optimized_native = ROOT/'.local/okvis-optimized/install/lib/okvis_ros/okvis_node'
+        if optimized_native.is_file():
+            runner.NATIVE = optimized_native
+            print(f'native SVIn2 optimized: {optimized_native}', flush=True)
     if not raw_only and not (RUNTIME/'opt/ros/humble/lib/rtabmap_slam/rtabmap').is_file():
         ap.error('the versioned RTAB-Map runtime is unavailable')
     paced = verified_paced_simulator(options.pace_build,FLS_LANE/'bridge-install/lib/stonefish_ros2/stonefish_simulator') if options.pace_build else None

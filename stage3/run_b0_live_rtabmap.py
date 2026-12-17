@@ -197,6 +197,10 @@ def main():
     runner.TOPICS.extend(DERIVED)
     if args.route in loop_routes:
         runner.TOPICS.extend('/inspection/contact/'+item for item in CONTACTS)
+    if os.environ.get('B0_BASELINE_ESTIMATOR') != '1':
+        optimized_native = ROOT/'.local/okvis-optimized/install/lib/okvis_ros/okvis_node'
+        if optimized_native.is_file():
+            runner.NATIVE = optimized_native
     sys.argv=[str(SOURCE),'B0','svin2',str(args.sequence),'--domain',str(args.domain),*PROFILE]
     try:
         return runner.main()
