@@ -124,9 +124,10 @@ class ProbabilityMap:
         self.stats = Counter()
 
     def keys(self, xyz):
+        # Demo guard: points outside the fixed B0 volume clamp to the border
+        # instead of aborting the whole run (a manual pilot can drive out).
         idx = np.floor((xyz-self.origin)/STEP_M).astype(np.int32)
-        if np.any(idx < 0) or np.any(idx >= self.shape):
-            raise ValueError('outside B0 mapping volume')
+        np.clip(idx, 0, np.asarray(self.shape)-1, out=idx)
         return idx @ self.stride
 
     def _views(self, keys, center, stamp, *, weak=False):

@@ -1,0 +1,505 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>潜巡 · 三维航点规划</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#061420;color:#edf7fc;font:15px "Microsoft YaHei",sans-serif;overflow:hidden;font-variant-numeric:tabular-nums}
+header,.row,.seg,button,footer{display:flex;align-items:center;gap:12px}
+header{padding:0 24px;height:62px;background:#101d29;border-bottom:1px solid #385065}
+header b{font-size:23px;letter-spacing:3px}
+header svg{width:43px}
+header span{margin-left:auto;color:#f2c17b}
+main{position:relative;height:calc(100dvh - 62px);background:radial-gradient(ellipse at 45% 50%,#103348,#040e19 78%)}
+canvas{display:block;width:100%;height:100%;touch-action:none;cursor:crosshair}
+.panel,footer{position:absolute;background:#0c1a26f5;border:1px solid #39515e;border-radius:14px;box-shadow:0 8px 30px #0004}
+.seg{top:20px;left:22px;padding:5px;gap:4px}
+button,input{color:inherit;background:#1a2c3b;border:1px solid #456073;border-radius:8px;font:inherit}
+button{cursor:pointer;padding:10px 15px;justify-content:center;white-space:nowrap}
+button:hover{border-color:#29e1c5}
+button.on,#plan{background:#36e0cc;color:#052323;font-weight:700;border-color:transparent}
+button:disabled{opacity:.48;cursor:default}
+.seg button:not(.on){background:transparent;border-color:transparent}
+aside{width:290px;right:22px;top:20px;padding:20px}
+h2{margin:0 0 18px;font-size:20px}
+.row{justify-content:space-between;margin:12px 0}
+small,.row label,footer{color:#adc3d1;font-size:14px}
+input{width:108px;text-align:right;padding:7px;font-size:16px}
+hr{border:0;border-top:1px solid #304558;margin:16px 0}
+#message{color:#ffc67e;font-size:14px;line-height:1.65;margin:12px 0}
+#plan{flex:1}
+#camera,#map{position:absolute;inset:0;width:100%;height:100%;padding:0;border:none;overflow:hidden}
+#camera{background:#02080e;display:block;cursor:default}
+#camera img{display:block;width:100%;height:100%;object-fit:contain}
+#camera span,#mapTitle{position:absolute;top:16px;left:18px;font-size:14px;background:#081724d9;border-radius:7px;padding:9px 13px;z-index:1}
+#camera:after{content:"";position:absolute;left:50%;top:50%;width:28px;height:28px;transform:translate(-50%,-50%);background:linear-gradient(white,white) center/100% 1px no-repeat,linear-gradient(white,white) center/1px 100% no-repeat;filter:drop-shadow(0 1px 2px black)}
+#map{background:radial-gradient(ellipse at 45% 45%,#123043,#07121d 77%)}
+main:not(.planning) #map,main.planning #camera{inset:auto auto 22px 22px;width:clamp(240px,24vw,390px);height:auto;aspect-ratio:1.52;z-index:4;border:1px solid #7997a7;border-radius:12px;box-shadow:0 6px 22px #0008;cursor:pointer}
+main.planning #camera{aspect-ratio:16/9}
+main:not(.planning) #map canvas{cursor:pointer}
+#mapTitle,main.planning #camera span{top:0;left:0;right:0;text-align:left;border-radius:0;font-size:13px;padding:8px 12px}
+#mapTitle{pointer-events:none;display:flex;justify-content:space-between}
+#mapTitle b{color:#56e9d4}
+main:not(.planning) .tools,main.planning #mapTitle,main.planning #telemetry{display:none}
+footer{bottom:22px;left:54%;transform:translateX(-50%);padding:13px 18px;white-space:nowrap}
+#info{position:absolute;left:25px;top:88px;font-size:13px;color:#bad0dc;pointer-events:none}
+.legend{display:flex;gap:14px;align-items:center;font-size:13px}
+.legend i{display:inline-block;width:11px;height:11px;border-radius:2px;margin-right:5px}
+#map:focus-visible{outline:2px solid #28dec8}
+@media(max-width:1150px){aside{width:240px;right:10px;padding:14px}.row{margin:8px 0}footer{font-size:12px;bottom:10px}main.planning #camera,main:not(.planning) #map{width:210px;left:12px}.legend{gap:9px}}
+@media(max-height:650px){aside{max-height:90%;overflow:auto}}
+@media(max-width:800px){footer{display:none}header{font-size:12px;padding:0 10px}.seg{left:8px;top:10px}.seg button{padding:8px}#info{left:10px;top:65px}.legend{font-size:11px}main.planning #camera,main:not(.planning) #map{width:180px}}
+
+:root{--cyan:#4cf0de;--edge:clamp(12px,1.5vw,26px);--glass:#06191ee0;--mini:clamp(180px,23vw,385px);--action:clamp(140px,15vw,240px)}
+header{height:60px;background:#091619;padding:0 var(--edge);gap:14px;border-bottom:1px solid #ffffff26}
+header svg{width:38px}
+#brandText{font-size:16px;color:#bbd0d4;padding-right:22px;border-right:1px solid #ffffff45}
+#controls,#actions{display:flex;gap:10px}
+#controls button,#actions button{font-weight:600;gap:9px;font-size:clamp(14px,1.16vw,20px)}
+#controls button{background:none;border:none;color:#c0d1d5;border-radius:0;height:59px;padding:0 14px}
+#controls button[aria-pressed=true],#controls button:hover{color:var(--cyan);box-shadow:inset 0 -3px var(--cyan);background:linear-gradient(transparent,#32ebda13)}
+nav svg{width:1.32em;height:1.32em;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#source{color:#ffce80;font-size:15px}
+#source:before{content:"";display:inline-block;width:8px;height:8px;background:currentColor;border-radius:50%;margin-right:9px}
+main{height:calc(100dvh - 60px)}
+#camera:disabled{opacity:1}
+#camera img{object-fit:cover}
+#camera:before{content:"";position:absolute;inset:0;background:linear-gradient(#00141bb0,transparent 23%,transparent 67%,#00171d99),linear-gradient(90deg,#0018208c,transparent 29%,transparent 75%,#00182055)}
+#camera:after{width:44px;height:44px}
+main:not(.planning) #title{text-align:left;left:var(--edge);top:19px;font-size:clamp(15px,1.35vw,22px);font-weight:bold;background:none;padding:0;text-shadow:0 1px 4px #000}
+#title small{display:block;margin-top:6px;color:#d0dfe3;font-size:13px;font-weight:400}
+main.planning #title small,main.planning .hud{display:none}
+.hud{position:absolute;pointer-events:none;text-shadow:0 1px 4px #001117;font-weight:600}
+#compass{top:18px;width:38%;left:31%;text-align:center}
+#bearings{padding:0 1%;display:flex;justify-content:space-between;font-size:clamp(13px,1.2vw,20px)}
+#ticks{margin:6px 4% 8px;height:17px;border-bottom:2px solid #ffffffb0;background:repeating-linear-gradient(90deg,#fff 0 1px,transparent 1px 4.16667%) bottom/100% 45% no-repeat,repeating-linear-gradient(90deg,#eee 0 2px,transparent 2px 25%);border-right:2px solid #eee}
+#ticks:after{content:"";display:inline-block;border:8px solid transparent;border-bottom:13px solid var(--cyan);transform:translateY(-3px)}
+#heading,#depthRead{display:inline-block;padding:4px 11px;background:var(--glass);font-size:clamp(17px,1.5vw,26px);border-radius:6px}
+#depthScale{left:var(--edge);top:16%;height:37%;font-size:clamp(15px,1.25vw,21px)}
+#ruler{position:absolute;left:7px;top:36px;bottom:0;border-left:2px solid white;width:18px;background:repeating-linear-gradient(#fff 0 1px,transparent 1px 10%) left/50% 100% no-repeat,repeating-linear-gradient(#fff 0 2px,transparent 2px 50%);border-bottom:2px solid white}
+#ruler span,#depthRead{position:absolute;left:25px;white-space:nowrap;transform:translateY(-50%)}
+#ruler span:last-of-type{top:100%}
+#depthRead{top:50%;border:1px solid var(--cyan);color:var(--cyan)}
+#actions{position:absolute;z-index:3;bottom:var(--edge);right:var(--edge);width:var(--action);flex-direction:column}
+#actions button{padding:0;height:clamp(42px,6.4vh,68px);background:var(--glass);border:1px solid #ffffffba;border-radius:10px}
+#actions #hold{background:#ffb537;color:#1e1709;border-color:#ffc66b}
+#actions button:hover,#actions [aria-pressed=true]{outline:2px solid var(--cyan);outline-offset:2px}
+#actions #stop{border-color:#ffffff54;font-size:15px}
+#actions #stop svg{color:#ff887c}
+main:not(.planning) #map,main.planning #camera{left:var(--edge);bottom:var(--edge);width:var(--mini);max-height:36vh;border-color:#c3ecee99}
+#mapTitle{font-size:16px;background:var(--glass);font-weight:600}
+#telemetry{display:flex;justify-content:space-evenly;align-items:center;position:absolute;bottom:var(--edge);left:calc(var(--mini) + 2 * var(--edge));right:calc(var(--action) + 2 * var(--edge));padding:13px 0;background:var(--glass);border:1px solid #ffffff38;border-radius:10px}
+#telemetry div{flex:1;text-align:center;white-space:nowrap;font-size:clamp(15px,1.27vw,23px)}
+#telemetry div+div{border-left:1px solid #ffffff42}
+#telemetry small{color:#c7dbde;margin-right:8px;font-size:.85em}
+#telemetry strong{font-family:Arial,sans-serif}
+main.planning #expand{display:none}
+main.planning #actions{flex-direction:row;width:auto}
+main.planning #actions button{height:38px;padding:0 12px;font-size:14px}
+aside{max-height:calc(100% - 100px);overflow:auto}
+footer{left:47%;font-size:12px;padding:10px}
+@media(max-width:1250px){#telemetry small{display:block;margin:0 0 4px}#telemetry{padding:9px 0}#brandText{display:none}footer{display:none}}
+@media(max-width:950px){header,#controls{gap:4px}#controls button{padding:0 8px}header b{font-size:19px}#source{font-size:12px}#telemetry{display:grid;grid-template-columns:1fr 1fr;row-gap:9px}#telemetry div:nth-child(3){border:0}#title small{font-size:11px}}
+@media(max-height:650px){#depthScale{top:22%;height:31%}#compass{top:6px}}
+#modePanel{z-index:6;top:12px;left:50%;transform:translateX(-50%);padding:13px 18px;max-width:90%;line-height:1.6}
+#modePanel strong{color:#56e9d4}
+#modePanel p{margin:4px 0;font-size:14px;color:#ccdae4}
+#inputs{display:flex;gap:8px;margin-top:8px}
+#inputs[hidden],#modePanel[hidden]{display:none}
+#inputs button{padding:5px 12px;font-size:14px}
+#dismiss{float:right;background:none;border:none;padding:0 0 0 18px;font-size:20px}
+</style>
+<header><svg viewBox="0 0 48 32" fill="none" stroke="#39e2ce" stroke-width="4"><path d="M2 13Q12 2 24 10T46 7M2 24Q12 13 24 21T46 18"/></svg><b>潜巡</b><div id="brandText">ROV · B0</div>
+<nav id="controls" aria-label="控制模式预览">
+<button id="standby" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M12 2v9M6 5a9 9 0 1 0 12 0"/></svg>待机</button>
+<button id="manual" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M6 6h12q3 0 4 11q0 5-6-1H8q-6 6-6 1Q3 6 6 6ZM6 11h4M8 9v4M15 12h.5M18 10h.5"/></svg>手动驾驶</button>
+<button id="auto" aria-pressed="false"><svg viewBox="0 0 24 24"><circle cx="5" cy="18" r="2.5"/><circle cx="19" cy="6" r="2.5"/><path d="M7.5 18H16a3 3 0 0 0 0-6H8a3 3 0 0 1 0-6h8"/></svg>自动巡检</button>
+
+
+</nav><span id="source">正在读取归档</span></header>
+<main>
+<section class="panel" id="modePanel" hidden aria-live="polite">
+<button id="dismiss" aria-label="收起提示">×</button>
+<strong id="modeTitle"></strong>
+<p id="detail"></p>
+<div id="inputs" hidden><button id="keys" class="on">键盘</button><button id="pad">手柄</button></div>
+</section>
+<button id="camera" aria-label="切换到相机主画面"><span id="title">前视左目</span><img src="/frame.jpg" alt="归档前视左目灰度图"></button>
+<div class="hud" id="compass" aria-label="局部航向"><div id="bearings"></div><div id="ticks"></div><strong id="heading">—</strong></div>
+<div class="hud" id="depthScale">深度<div id="ruler"><span id="shallow"></span><strong id="depthRead">—</strong><span id="deep"></span></div></div>
+<div id="telemetry">
+<div><small>水平航速</small><strong id="speed">—</strong></div>
+<div><small>垂向速度</small><strong id="vertical">—</strong></div>
+<div><small>俯仰</small><strong id="pitch">—</strong></div>
+<div><small>横滚</small><strong id="roll">—</strong></div>
+</div>
+<nav id="actions" aria-label="快捷操作">
+<button id="hold" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" stroke-width="4"/></svg>定点悬停</button>
+<button id="expand"><svg viewBox="0 0 24 24"><path d="M2 5l7-3 6 3 7-3v17l-7 3-6-3-7 3zM9 2v17M15 5v17"/></svg>地图规划</button>
+<button id="stop"><svg viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2" fill="currentColor"/></svg>结束预览</button>
+</nav>
+<div id="map" tabindex="0" role="button" aria-label="展开局部地图">
+<div id="mapTitle">局部地图 <b>展开 ↗</b></div>
+<canvas id="view" aria-label="局部占据地图"></canvas></div>
+<div class="panel seg tools"><button id="top" class="on">俯视</button><button id="orbit">三维</button><button id="reset">复位</button></div>
+<div id="info" class="tools"><div class="legend"><span><i style="background:#ffab68"></i>障碍</span><span><i style="background:#1d927e"></i>已知空闲</span><span><i style="background:#344855"></i>未知</span><span>━ 航迹</span></div><p id="slice"></p></div>
+<aside class="panel tools">
+<h2>设置目标点</h2>
+<div class="row"><small>归档深度</small><strong id="current">—</strong></div>
+<div class="row"><label for="depth">目标深度 (m)</label><input type="number" step="any" id="depth"></div>
+<div class="row"><label for="x">局部 X (m)</label><input type="number" step="any" id="x"></div>
+<div class="row"><label for="y">局部 Y (m)</label><input type="number" step="any" id="y"></div>
+<hr>
+<div class="row"><small>航线长度</small><strong id="length">—</strong></div>
+<div class="row"><small>路径检查</small><strong id="status">等待选点</strong></div>
+<p id="message">先选深度，再点击网格设置目标。网格间距 0.5 m。</p>
+<div class="row"><button id="plan">预览路线</button><button id="clear">清除</button></div>
+<small>目标吸附至体素中心 · 仅预览</small>
+</aside>
+
+<footer class="panel tools">单击选点　·　滚轮缩放　·　Esc 返回相机</footer>
+</main>
+<script>
+const $ = id => document.getElementById(id)
+const view = $('view'), ctx = view.getContext('2d')
+let scene, states, target, result, revision=0
+let yaw=0, tilt=Math.PI/2, zoom=1, scale, cx, cy, center
+const mint='#32e7d3', amber='#ffbe59'
+function project([x,y,z]){
+  const a=x-center[0], b=y-center[1]
+  const right=a*Math.sin(yaw)-b*Math.cos(yaw)
+  const forward=a*Math.cos(yaw)+b*Math.sin(yaw)
+  return [cx+right*scale,cy-scale*(forward*Math.sin(tilt)+(z-center[2])*Math.cos(tilt))]
+}
+function unproject(px,py,z){
+  const right=(px-cx)/scale
+  const forward=((cy-py)/scale-(z-center[2])*Math.cos(tilt))/Math.sin(tilt)
+  return [center[0]+right*Math.sin(yaw)+forward*Math.cos(yaw),
+          center[1]-right*Math.cos(yaw)+forward*Math.sin(yaw),z]
+}
+function line(points,color,width=1,dash=[]){
+  ctx.beginPath()
+  points.forEach((p,i)=>i?ctx.lineTo(...project(p)):ctx.moveTo(...project(p)))
+  ctx.strokeStyle=color
+  ctx.lineWidth=width
+  ctx.setLineDash(dash)
+  ctx.stroke()
+  ctx.setLineDash([])
+}
+function mark(point,label,color){
+  const [x,y]=project(point)
+  ctx.fillStyle=color
+  ctx.strokeStyle='#fff'
+  ctx.lineWidth=2
+  ctx.beginPath()
+  ctx.arc(x,y,7,0,Math.PI*2)
+  ctx.fill()
+  ctx.stroke()
+  ctx.font='bold 14px Microsoft YaHei'
+  ctx.fillStyle='#071624ee'
+  ctx.fillRect(x-10,y-46,ctx.measureText(label).width+20,28)
+  ctx.fillStyle=color
+  ctx.fillText(label,x,y-26)
+}
+const main=document.querySelector('main')
+let planning=false
+let topView=true
+let savedView
+const obstacles=[]
+function polygon(vertices,color){
+  ctx.beginPath()
+  vertices.forEach((p,i)=>i?ctx.lineTo(...project(p)):ctx.moveTo(...project(p)))
+  ctx.closePath()
+  ctx.fillStyle=color
+  ctx.fill()
+  ctx.strokeStyle=color
+  ctx.lineWidth=.55
+  ctx.stroke()
+}
+function cellsAt(z){
+  const [nx,ny,nz]=scene.shape
+  const [a,b,c]=scene.origin
+  const s=scene.step
+  const k=Math.floor((z-c)/s)
+  const inside=k>=0&&k<nz
+  $('slice').textContent=inside?'深度切片 '+(-z).toFixed(2)+' m　·　网格 0.5 m':'超出深度范围'
+  if(!inside)return
+  const [u,v]=scene.limit
+  polygon([[a,b,z],[u,b,z],[u,v,z],[a,v,z]],'#293e4c')
+  for(let i=0;i<nx;i++){
+    for(let j=0;j<ny;j++){
+      const state=states[(i*ny+j)*nz+k]
+      if(state===-1)continue
+      const x=a+i*s,y=b+j*s
+      polygon([[x,y,z],[x+s,y,z],[x+s,y+s,z],[x,y+s,z]],state===1?'#ffab68':'#1d927e')
+    }
+  }
+  for(let x=Math.ceil(a*2)/2;x<u;x+=.5)line([[x,b,z],[x,v,z]],'#91a9bb42')
+  for(let y=Math.ceil(b*2)/2;y<v;y+=.5)line([[a,y,z],[u,y,z]],'#91a9bb42')
+  line([[a,b,z],[u,b,z],[u,v,z],[a,v,z],[a,b,z]],'#7f9bad')
+}
+function volume(){
+  const s=scene.step
+  const dx=Math.cos(yaw),dy=Math.sin(yaw)
+  const distance=([x,y,z])=>(x*dx+y*dy)*Math.cos(tilt)-z*Math.sin(tilt)
+  obstacles.sort((a,b)=>distance(b)-distance(a))
+  for(const [x,y,z] of obstacles){
+    const X=dx>0?x:x+s,Y=dy>0?y:y+s
+    polygon([[X,y,z],[X,y+s,z],[X,y+s,z+s],[X,y,z+s]],'#c37a46')
+    polygon([[x,Y,z],[x+s,Y,z],[x+s,Y,z+s],[x,Y,z+s]],'#925639')
+    polygon([[x,y,z+s],[x+s,y,z+s],[x+s,y+s,z+s],[x,y+s,z+s]],'#ffbd78')
+  }
+}
+function draw(){
+  if(!scene)return
+  const w=view.width,h=view.height
+  const side=planning?document.querySelector('aside').offsetWidth+35:0
+  cx=(w-side)/2
+  cy=planning?h*.5:h*.5+15
+  scale=planning?Math.min((w-side)/7.8,(h-125)/7.2)*zoom:Math.min(w/5.65,(h-36)/6.5)
+  ctx.clearRect(0,0,w,h)
+  const z=planning?-($('depth').valueAsNumber||-scene.body[2]):scene.body[2]
+  cellsAt(z)
+  if(!topView)volume()
+  line(scene.track,'#f2fbff',planning?2.6:1.6)
+  if(result?.path.length)line([scene.body,...result.path],result.strict_path?mint:amber,3,[8,5])
+  if(target){
+    if(planning)mark(target,'目标 A',amber)
+    else{
+      ctx.fillStyle=amber
+      ctx.beginPath()
+      ctx.arc(...project(target),4,0,Math.PI*2)
+      ctx.fill()
+    }
+  }
+  const [x,y]=project(scene.body)
+  const [fx,fy]=project(scene.body.map((n,i)=>n+scene.front[i]))
+  ctx.save()
+  ctx.translate(x,y)
+  ctx.rotate(Math.atan2(fy-y,fx-x))
+  ctx.beginPath()
+  ctx.moveTo(13,0)
+  ctx.lineTo(-9,-8)
+  ctx.lineTo(-5,0)
+  ctx.lineTo(-9,8)
+  ctx.closePath()
+  ctx.fillStyle=mint
+  ctx.strokeStyle='#02283b'
+  ctx.lineWidth=2
+  ctx.fill()
+  ctx.stroke()
+  ctx.restore()
+}
+function swap(open){
+  $('modePanel').hidden=true
+  if(planning===open)return
+  if(open){
+    if(savedView)({yaw,tilt,zoom,topView}=savedView)
+  }else{
+    savedView={yaw,tilt,zoom,topView}
+    yaw=0
+    tilt=Math.PI/2
+    topView=true
+  }
+  planning=open
+  main.classList.toggle('planning',open)
+  $('camera').disabled=!open
+  $('map').tabIndex=open?-1:0
+  resize()
+}
+$('map').onclick=()=>swap(true)
+$('map').onkeydown=e=>{
+  if(e.key==='Enter'||e.key===' '){e.preventDefault();swap(true)}
+}
+$('expand').onclick=()=>swap(true)
+$('camera').disabled=true
+$('camera').onclick=()=>swap(false)
+const panel=$('modePanel')
+const modes={
+  standby:'待机预览',
+  manual:'手动驾驶预览',
+  auto:'自动巡检 · 航点规划',
+  hold:'定点悬停预览'
+}
+function inputChoice(keyboard){
+  $('keys').classList.toggle('on',keyboard)
+  $('pad').classList.toggle('on',!keyboard)
+  $('detail').textContent=keyboard?'W / S 前后　A / D 横移　↑ ↓ 升降　← → 转向':'左摇杆前进与横移，右摇杆升降与转向。手柄映射待实测。'
+}
+$('keys').onclick=()=>inputChoice(true)
+$('pad').onclick=()=>inputChoice(false)
+function selectMode(mode){
+  const stopped=mode==='stop'
+  if(stopped)mode='standby'
+  for(const id of Object.keys(modes)){
+    $(id).setAttribute('aria-pressed',String(id===mode))
+  }
+  $('inputs').hidden=mode!=='manual'
+  $('modeTitle').textContent=stopped?'已结束预览 · 返回待机':modes[mode]
+  if(mode==='manual')inputChoice($('keys').classList.contains('on'))
+  if(mode==='auto'){
+    swap(true)
+    $('detail').textContent='选择目标深度并点击地图。归档路线仅供预览。'
+  }
+  if(mode==='hold')$('detail').textContent='当前为离线归档，无法锁定实时位置或深度。'
+  if(mode==='standby'){
+    if(stopped)$('clear').click()
+    swap(false)
+    $('detail').textContent='归档模式仅供操作预览，未连接控制器。'
+  }
+  panel.hidden=false
+}
+$('actions').onclick=$('controls').onclick=e=>{
+  const button=e.target.closest('button')
+  if(button && button.id!=='expand')selectMode(button.id)
+}
+$('dismiss').onclick=()=>panel.hidden=true
+window.onkeydown=e=>{
+  if(e.key==='Escape'){
+    panel.hidden=true
+    swap(false)
+  }
+}
+function invalidate(){
+  revision++
+  result=null
+  target=null
+  $('length').textContent='—'
+  $('status').textContent='等待选点'
+  $('message').textContent='先选深度，再点击网格设置目标。网格间距 0.5 m。'
+  draw()
+}
+async function preview(){
+  invalidate()
+  if(!scene)return
+  const token=revision
+  const [x,y,d]=['x','y','depth'].map(id=>$(id).valueAsNumber)
+  const goal=[x,y,-d]
+  if(d<=0 || goal.some((n,i)=>!Number.isFinite(n)||n<scene.origin[i]||n>=scene.limit[i])){
+    $('message').textContent='请填写地图范围内的坐标和正深度。'
+    return
+  }
+  target=goal
+  $('status').textContent='计算中'
+  $('message').textContent='正在检查周围空间…'
+  draw()
+  try{
+    const res=await fetch('/route?'+[x,y,d].join(','))
+    if(!res.ok)throw Error()
+    const data=await res.json()
+    if(token!==revision)return
+    result=data
+    target=data.endpoints[1]
+    const found=data.path.length>0
+    if(found)$('length').textContent=data.length_m.toFixed(2)+' m'
+    $('status').textContent=!found?'无可用路线':data.strict_path?'间隙检查通过':'仅候选路线'
+    $('message').textContent=!found?(data.blocked_endpoints[1]?'目标靠近障碍物或地图边缘，请重新选点。':'当前地图无法连通起点和目标。'):data.strict_path?'已通过归档地图间隙检查，需实时定位与控制器复核。':'机身周围的空间未确认可通行。黄色虚线仅供预览。'
+    draw()
+  }catch{
+    if(token===revision)$('status').textContent='规划服务不可用'
+  }
+}
+let drag
+view.onpointerdown=e=>{
+  if(!planning)return
+  panel.hidden=true
+  view.setPointerCapture(e.pointerId)
+  drag={x:e.offsetX,y:e.offsetY,yaw,tilt,moved:false}
+}
+view.onpointermove=e=>{
+  if(!drag||topView)return
+  const dx=e.offsetX-drag.x,dy=e.offsetY-drag.y
+  if(Math.hypot(dx,dy)>4)drag.moved=true
+  if(!drag.moved)return
+  yaw=drag.yaw+dx*.006
+  tilt=Math.min(Math.PI/2,Math.max(.24,drag.tilt+dy*.005))
+  $('top').classList.remove('on')
+  $('orbit').classList.add('on')
+  draw()
+}
+view.onpointercancel=()=>drag=null
+view.onpointerup=e=>{
+  const click=drag&&!drag.moved
+  drag=null
+  if(!click||!scene)return
+  const [x,y]=unproject(e.offsetX,e.offsetY,-Number($('depth').value))
+  $('x').value=x.toFixed(3)
+  $('y').value=y.toFixed(3)
+  preview()
+}
+view.onwheel=e=>{
+  if(!planning)return
+  e.preventDefault()
+  zoom=Math.max(.5,Math.min(4,zoom*Math.exp(-e.deltaY*.001)))
+  draw()
+}
+function orient(top){
+  topView=top
+  document.querySelector("footer").textContent=top?"单击选点　·　滚轮缩放　·　Esc 返回相机":"拖动旋转　·　单击选点　·　Esc 返回相机"
+  yaw=top?0:-.55
+  tilt=top?Math.PI/2:.65
+  $('top').classList.toggle('on',top)
+  $('orbit').classList.toggle('on',!top)
+  draw()
+}
+$('top').onclick=()=>orient(true)
+$('orbit').onclick=()=>orient(false)
+$('reset').onclick=()=>{zoom=1;orient(topView)}
+
+$('plan').onclick=preview
+$('clear').onclick=()=>{
+  $('x').value=$('y').value=''
+  invalidate()
+}
+for(const id of ['depth','x','y']){
+  $(id).oninput=invalidate
+  $(id).onchange=()=>{if($('x').value&&$('y').value)preview()}
+}
+function resize(){
+  view.width=view.clientWidth
+  view.height=view.clientHeight
+  draw()
+}
+window.onresize=resize
+async function init(){
+  const [meta,bytes]=await Promise.all([fetch('/scene').then(r=>r.json()),fetch('/grid').then(r=>r.arrayBuffer())])
+  scene=meta
+  center=scene.origin.map((n,i)=>(n+scene.limit[i])/2)
+  states=new Int8Array(bytes)
+  const [nx,ny,nz]=scene.shape
+  for(let index=0;index<states.length;index++){
+    if(states[index]!==1)continue
+    const ijk=[Math.floor(index/(ny*nz)),Math.floor(index/nz)%ny,index%nz]
+    obstacles.push(ijk.map((n,i)=>scene.origin[i]+n*scene.step))
+  }
+  $('depthRead').textContent=(-scene.body[2]).toFixed(2)+' m'
+  const depth=-scene.body[2]
+  $('shallow').textContent=(depth-.5).toFixed(2)
+  $('deep').textContent=(depth+.5).toFixed(2)
+  const bearing=Math.round(-Math.atan2(scene.front[1],scene.front[0])*180/Math.PI)
+  const degrees=n=>String((n+360)%360).padStart(3,'0')
+  $('heading').textContent=degrees(bearing)+'°'
+  for(const offset of [-30,-15,0,15,30]){
+    const label=document.createElement('span')
+    label.textContent=degrees(bearing+offset)
+    $('bearings').append(label)
+  }
+  const m=scene.motion
+  if(m){
+    const signed=(v,d)=>(v>=.5*10**(-d)?'+':'')+Number(v.toFixed(d)).toFixed(d)
+    $('speed').textContent=m.speed.toFixed(3)+' m/s'
+    $('vertical').textContent=signed(m.vertical,2)+' m/s'
+    $('pitch').textContent=signed(m.pitch,1)+'°'
+    $('roll').textContent=signed(m.roll,1)+'°'
+    $('telemetry').title='里程计早于地图 '+m.age_ms+' ms · '+m.window_s.toFixed(2)+' s 平均速度 · 上浮为正'
+  }
+  $('source').textContent='第 '+scene.run+' 轮 · 离线预览'
+  $('title').innerHTML='前视相机<small>左目　/　早于地图 '+scene.age+' s</small>'
+  $('current').textContent=(-scene.body[2]).toFixed(2)+' m'
+  $('depth').value=(-scene.body[2]).toFixed(2)
+  resize()
+}
+init().catch(()=>$('source').textContent='归档加载失败')
+</script>
+</html>

@@ -1,0 +1,45 @@
+Panels:
+  - Class: rviz_common/Displays
+    Name: Displays
+Visualization Manager:
+  Class: ""
+  Global Options:
+    Fixed Frame: stage3_odom
+    Background Color: 19; 31; 43
+    Frame Rate: 15
+  Displays:
+    - Class: rviz_default_plugins/Grid
+      Name: Grid
+      Enabled: true
+      Plane: XY
+      Cell Size: 0.5
+      Plane Cell Count: 18
+      Offset: {X: 0, Y: 0, Z: -3.8}
+      Alpha: 0.35
+    - Class: rviz_default_plugins/Marker
+      Name: Map status
+      Enabled: true
+      Topic:
+        Value: /b0/map_status
+        Reliability Policy: Reliable
+    - Class: rviz_default_plugins/Marker
+      Name: Occupied voxels
+      Enabled: true
+      Topic:
+        Value: /b0/occupied
+        Reliability Policy: Reliable
+  Tools:
+    - Class: rviz_default_plugins/Interact
+    - Class: rviz_default_plugins/MoveCamera
+  Views:
+    Current:
+      Class: rviz_default_plugins/Orbit
+      Distance: 6
+      Pitch: 0.38
+      Yaw: 2.65
+      Focal Point: {X: 1.8, Y: 0, Z: -2.3}
+Window Geometry:
+  Width: 870
+  Height: 640
+  X: 640
+  Y: 80
