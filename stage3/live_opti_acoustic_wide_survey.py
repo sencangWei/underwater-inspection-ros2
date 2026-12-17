@@ -1,0 +1,86 @@
+# live_opti_acoustic_wide_survey.py — wide-area multi-target survey loop for B0.
+import math
+import os
+from math import atan2, cos, sin
+
+import numpy as np
+
+from live_opti_acoustic_box_loop import (
+    BOX_CENTER, BOX_HALF_WIDTH, MAIN_PILLAR, SIDE_PILLAR, in_anchor_frame,
+)
+
+WAYPOINTS_LOCAL = [
+    (0.0, 0.0),
+    (0.8, -3.8),
+    (4.2, -4.4),
+    (5.6, -1.6),
+    (6.2, 0.8),
+    (8.8, 0.6),
+    (8.0, -2.0),
+    (5.0, -2.8),
+    (2.15, -4.2),
+    (0.6, -3.6),
+    (0.0, 0.0),
+]
+SPEED_MPS = float(os.environ.get('STAGE3_WIDE_SPEED', '0.14'))
+DOWN_M = float(os.environ.get('STAGE3_WIDE_DOWN', '-0.40'))
+PANEL = (10.65, 0.0)
+HOLD_S = 4.0
+
+
+def _seg_lengths():
+    pts = WAYPOINTS_LOCAL
+    return [math.dist(a, b) for a, b in zip(pts[:-1], pts[1:])]
+
+
+_LENGTHS = _seg_lengths()
+_TOTAL = sum(_LENGTHS)
+_env_sec = float(os.environ.get('STAGE3_WIDE_SECONDS', '0'))
+TASK_SECONDS = _env_sec if _env_sec > 0 else max(30.0, _TOTAL / max(SPEED_MPS, 1e-3) + HOLD_S)
+RECOVERY_DEADLINE_S = int(TASK_SECONDS + 20.)
+
+
+def _seg_dist(px, py, a, b):
+    ax, ay = a; bx, by = b
+    dx, dy = bx - ax, by - ay
+    den = dx * dx + dy * dy
+    if den <= 1e-12:
+        return math.hypot(px - ax, py - ay)
+    t = max(0., min(1., ((px - ax) * dx + (py - ay) * dy) / den))
+    return math.hypot(px - (ax + t * dx), py - (ay + t * dy))
+
+
+def reference(anchor, elapsed):
+    z = float(anchor[2]) + DOWN_M
+    s = max(0.0, float(elapsed)) * SPEED_MPS
+    pts = WAYPOINTS_LOCAL
+    x, y = pts[-1]
+    yaw = 0.0
+    acc = 0.0
+    for idx, (a, b) in enumerate(zip(pts[:-1], pts[1:])):
+        seg = _LENGTHS[idx]
+        yaw = atan2(b[1] - a[1], b[0] - a[0])
+        if s <= acc + seg or idx == len(pts) - 2:
+            frac = 0.0 if seg <= 1e-12 else min(1.0, max(0.0, (s - acc) / seg))
+            x = a[0] + frac * (b[0] - a[0])
+            y = a[1] + frac * (b[1] - a[1])
+            break
+        acc += seg
+    return in_anchor_frame(anchor, (x, y, DOWN_M, yaw))
+
+
+def within_corridor(anchor, pose):
+    dx, dy = pose[:2] - anchor[:2]
+    c, s = cos(anchor[3]), sin(anchor[3])
+    x, y, z = c * dx + s * dy, -s * dx + c * dy, pose[2] - anchor[2]
+    box_x, box_y = x - BOX_CENTER[0], y - BOX_CENTER[1]
+    clearance = math.hypot(max(0., abs(box_x) - BOX_HALF_WIDTH),
+                           max(0., abs(box_y) - BOX_HALF_WIDTH))
+    if (clearance < .45 or math.hypot(x - MAIN_PILLAR[0], y - MAIN_PILLAR[1]) < 1.20
+            or math.hypot(x - SIDE_PILLAR[0], y - SIDE_PILLAR[1]) < 1.00
+            or math.hypot(x - PANEL[0], y - PANEL[1]) < 1.00
+            or abs(y - 3.6) < .80):
+        return False
+    pts = WAYPOINTS_LOCAL
+    d = min(_seg_dist(x, y, a, b) for a, b in zip(pts[:-1], pts[1:]))
+    return bool(d <= 2.00 and -.9 <= z <= 1.20)

@@ -177,3 +177,14 @@
   - Nav2 共收到 23 次 `ComputePathToPose` 请求，23 次 accepted，22 次 `SUCCEEDED` 返回路径；
   - pilot 收到 17 次路径更新并持续跟踪到目标（终点 [1.83, -0.09]）。
 - 说明：当前动态移动障碍场景下若实时地图显示路径被堵且没有安全替代路径，Nav2 返回 ABORTED（status 6），replanner 会发布空路径让 pilot 安全保持/停让；要实际绕行需要更大可通行空间或更完整的 3D/自由空间地图。
+
+### 大范围巡检路线与更完整三维地图（2026-12-17）
+- 新增 `live_opti_acoustic_wide_survey.py`（`--wide-survey`）：一条覆盖箱体、主柱、侧柱和检测面板方向的大范围多目标巡检路线（约 30 m，10 个航点），深度保持上层 `-0.40 m`，FLS 安全防护 + 位姿校正反馈 + CPU 隔离。
+- 同时录制 `/stage3/map/octomap_full`，并关闭工作内存转移（`--rtabmap-memory-thr 0 --rtabmap-time-thr 0`）以保留全图。
+- 广域巡检 02（`B0_live_opti_wide_02_failed`，任务约 190.6 s，因后期漂移触发走廊中止，已覆盖绝大部分路线）：
+  - 融合地图：**54,026 点**（光学 45,116 + 声呐 8,910），范围 x -0.79～12.77 m、y -4.51～6.74 m、z -6.07～0.10 m；
+  - 拼接 2D 栅格：234×204（0.06 m），free **16,674**、occupied 10,273、unknown 20,789（对比长跑 08 free 4,913）；
+  - 0.30 m 净空安全格 **2,312**（对比长跑 08 的 242，约 9.5 倍）；0.55 m 净空安全格 222（长跑 08 为 0）；
+  - 原生 3D ColorOcTree：933,137 节点，observed free leaves **760,312**、occupied leaves **25,939**，三维范围约 14.0 × 12.1 × 4.5 m；
+  - 导出文件：`evidence/phase3/B0_live_opti_wide_02_failed/export/`（`final_fused_map.npz`、`stitched_octomap_grid.npz`），3D 规划体：`evidence/phase3/B0_live_opti_wide_02_native3d/native_map/planning_volume.npz`。
+- 说明：广域巡检 03 在约 39 s 因走廊中止（位姿偏离），后续需继续调路线控制/走廊或定位漂移以获得干净的完整广域巡检记录。

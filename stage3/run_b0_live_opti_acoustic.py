@@ -105,6 +105,7 @@ def main():
     ap.add_argument('--nav-base-map', type=Path, default=None, help='base stitched_octomap_grid.npz for live nav replanning')
     ap.add_argument('--nav-seconds', type=float, default=None, help='override navigation task duration seconds')
     ap.add_argument('--nav-online', action='store_true', help='use an online Nav2 planner loop for live replanning')
+    ap.add_argument('--wide-survey', action='store_true', help='wide-area multi-target survey loop')
     ap.add_argument('--nav-online-period', type=float, default=0.0, help='periodic online Nav2 replan interval seconds (0=only on block)')
     routes.add_argument('--box-corner-revisit', action='store_true',help='opt-in three-depth cross-corner B0 revisits')
     routes.add_argument('--box-focus-revisit', action='store_true',help='raw-only middle/lower corner revisits')
@@ -193,6 +194,10 @@ def main():
     elif options.long_loop_outward:
         os.environ['STAGE3_LONG_LOOP_FACING'] = 'out'
     os.environ['STAGE3_LONG_LOOP_CENTER'] = 'pillar' if options.long_loop_pillar else 'box'
+    os.environ['STAGE3_LIVE_WIDE_SURVEY'] = '1' if options.wide_survey else '0'
+    wide_route = None
+    if options.wide_survey:
+        import live_opti_acoustic_wide_survey as wide_route
     nav_route = None
     os.environ['STAGE3_LIVE_NAV_ROUTE'] = '1' if options.nav_path is not None else '0'
     if options.nav_online:
@@ -218,7 +223,7 @@ def main():
         import live_opti_acoustic_focus_revisit as focus
     elif options.box_two_face_revisit or entry_trace:
         import live_opti_acoustic_two_face_revisit as two_face
-    route = loop or long_loop or corner or focus or two_face or nav_route
+    route = loop or long_loop or wide_route or corner or focus or two_face or nav_route
     if route:
         voxel_m = .025
 
@@ -292,7 +297,7 @@ def main():
                 shutil.copy2(HERE/'live_nav2_replanner.py', directory/'live_nav2_replanner.py')
             (output/'stage3_observer').mkdir()
         (directory/'live_jobs.json').write_text(json.dumps(jobs(output,directory),indent=2)+'\n')
-        route_name = ('B0 two-face survey entry prefix with native traces' if entry_trace else 'middle/lower stops at two distinct faces' if two_face else 'middle/lower short two-view revisits' if focus else 'three-depth box corner revisits' if corner else '30-minute continuous box orbit' if long_loop else 'Nav2 path tracking' if nav_route else 'two-depth closed box loops'
+        route_name = ('B0 two-face survey entry prefix with native traces' if entry_trace else 'middle/lower stops at two distinct faces' if two_face else 'middle/lower short two-view revisits' if focus else 'three-depth box corner revisits' if corner else 'wide-area multi-target survey loop' if wide_route else '30-minute continuous box orbit' if long_loop else 'Nav2 path tracking' if nav_route else 'two-depth closed box loops'
                       if loop else 'existing box-facing multiview')
         mode = dict(route=route_name,
                     isolated_recovery_deadline_s=route.RECOVERY_DEADLINE_S if route else RECOVERY_DEADLINE_S,
@@ -303,6 +308,8 @@ def main():
                         task_seconds=loop.TASK_SECONDS)
         if long_loop:
             mode.update(task_seconds=long_loop.TASK_SECONDS, continuous_orbit=True)
+        if wide_route is not None:
+            mode.update(task_seconds=wide_route.TASK_SECONDS, wide_survey=True, waypoints=wide_route.WAYPOINTS_LOCAL)
         if corner:
             mode.update(revisit_passes_s=corner.PASSES,task_seconds=corner.TASK_SECONDS)
             shutil.copy2(HERE/'live_opti_acoustic_corner_revisit.py',directory/'live_opti_acoustic_corner_revisit.py')
@@ -387,6 +394,8 @@ def main():
             shutil.copy2(HERE/'live_opti_acoustic_box_loop.py',directory/'live_opti_acoustic_box_loop.py')
         if long_loop:
             shutil.copy2(HERE/'live_opti_acoustic_long_loop.py',directory/'live_opti_acoustic_long_loop.py')
+        if wide_route is not None:
+            shutil.copy2(HERE/'live_opti_acoustic_wide_survey.py',directory/'live_opti_acoustic_wide_survey.py')
         if nav_route is not None:
             shutil.copy2(HERE/'live_opti_acoustic_nav_route.py',directory/'live_opti_acoustic_nav_route.py')
         if options.fls_safety:
@@ -426,6 +435,7 @@ def main():
             env.update(side_env)
             env['STAGE3_LIVE_BOX_LOOP']='1' if loop else '0'
             env['STAGE3_LIVE_LONG_LOOP']='1' if long_loop else '0'
+            env['STAGE3_LIVE_WIDE_SURVEY']='1' if wide_route is not None else '0'
             env['STAGE3_LIVE_NAV_ROUTE']='1' if nav_route is not None else '0'
             if options.nav_path is not None:
                 env['STAGE3_LIVE_NAV_PATH']=str(options.nav_path.resolve())
@@ -482,7 +492,7 @@ def main():
     if options.record_truth:
         runner.TOPICS.append('/bluerov2/odometry')
     args=['B0','svin2','1','--domain',str(options.domain),*PROFILE]
-    timeout=(int(route.TASK_SECONDS + 120) if long_loop else (470 if paced else 350)) if route else (170 if paced else 110)
+    timeout=(int(route.TASK_SECONDS + 120) if (long_loop or wide_route is not None) else (470 if paced else 350)) if route else (170 if paced else 110)
     if raw_only and paced:
         timeout=max(timeout, int(470*.60/wall_pace))
     if entry_trace:
@@ -492,6 +502,8 @@ def main():
     extra_topics=tuple(t for t in record if t!=FLS_TOPIC)+tuple('/inspection/contact/'+x for x in CONTACTS)
     if options.moving_obstacle:
         extra_topics += ('/stage3/evaluation/moving_obstacle',)
+    if options.wide_survey:
+        extra_topics += ('/stage3/map/octomap_full',)
     result = runner.main(args,output_dir=output,pilot_script=HERE/'live_opti_acoustic_survey_reference.py',
                        extra_topics=extra_topics,
                        snapshot_extra=snapshot,wall_timeout_s=timeout,full_qr_native=native)
