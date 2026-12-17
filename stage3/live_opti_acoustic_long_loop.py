@@ -1,17 +1,25 @@
-# live_opti_acoustic_long_loop.py — 30-minute continuous box orbit for long-run stability.
-from math import cos, pi, sin
+# live_opti_acoustic_long_loop.py — 30-minute continuous orbit for long-run stability.
+from math import atan2, cos, hypot, pi, sin
 import os
 
 from live_opti_acoustic_box_loop import (
-    BOX_CENTER, ENTRY_END_S, LAP_SECONDS, LOWER_DOWN_M, RADIUS_M, RAMP_S,
-    UPPER_DOWN_M, UPPER_START_S, ease, entry_reference, in_anchor_frame, orbit,
-    within_corridor as box_within_corridor,
+    BOX_CENTER, BOX_HALF_WIDTH, ENTRY_END_S, LAP_SECONDS, LOWER_DOWN_M, MAIN_PILLAR,
+    RADIUS_M, RAMP_S, SIDE_PILLAR, UPPER_DOWN_M, UPPER_START_S, ease,
+    entry_reference, in_anchor_frame, orbit, within_corridor as box_within_corridor,
 )
 FACING = os.environ.get('STAGE3_LONG_LOOP_FACING', 'in')
+CENTER = os.environ.get('STAGE3_LONG_LOOP_CENTER', 'box')
 _FACING_OFFSET = {'in': pi, 'diag': 3*pi/4, 'tan': pi/2, 'outdiag': pi/4, 'out': 0.}
+PILLAR_RADIUS = 1.65
+PILLAR_START_ANGLE = atan2(-0.95, 2.15-MAIN_PILLAR[0])
 
 
 def long_orbit(anchor, angle, down):
+    if CENTER == 'pillar':
+        phi = PILLAR_START_ANGLE + angle
+        x = MAIN_PILLAR[0] + PILLAR_RADIUS*cos(phi)
+        y = MAIN_PILLAR[1] + PILLAR_RADIUS*sin(phi)
+        return in_anchor_frame(anchor, (x, y, down, phi + pi))
     offset = _FACING_OFFSET.get(FACING)
     if offset is not None and offset != pi:
         theta = pi/2 + angle
@@ -43,4 +51,15 @@ def reference(anchor, elapsed):
 
 
 def within_corridor(anchor, pose):
-    return box_within_corridor(anchor, pose)
+    if CENTER != 'pillar':
+        return box_within_corridor(anchor, pose)
+    dx, dy = pose[:2]-anchor[:2]
+    c, s = cos(anchor[3]), sin(anchor[3])
+    x, y, z = c*dx+s*dy, -s*dx+c*dy, pose[2]-anchor[2]
+    box_x, box_y = x-BOX_CENTER[0], y-BOX_CENTER[1]
+    clearance = hypot(max(0., abs(box_x)-BOX_HALF_WIDTH), max(0., abs(box_y)-BOX_HALF_WIDTH))
+    if (clearance < .45 or hypot(x-SIDE_PILLAR[0], y-SIDE_PILLAR[1]) < 1.00
+            or hypot(x-MAIN_PILLAR[0], y-MAIN_PILLAR[1]) < 1.20):
+        return False
+    radius = hypot(x-MAIN_PILLAR[0], y-MAIN_PILLAR[1])
+    return bool((1.35 <= radius <= 1.90 and -.9 <= z <= 1.80) or box_within_corridor(anchor, pose))
