@@ -87,6 +87,7 @@ def main():
     ap.add_argument('--moving-obstacle', action='store_true', help='enable the animated moving obstacle crossing in front of B0')
     ap.add_argument('--record-truth', action='store_true', help='record /bluerov2/odometry only for offline post-run map scoring')
     ap.add_argument('--crate-texture-control', action='store_true', help='box loop only: add fixed crate texture positive control')
+    ap.add_argument('--loop-optimize-max-error', type=float, default=None, help='diagnostic override for RTAB-Map RGBD/OptimizeMaxError when testing loop closure')
     routes = ap.add_mutually_exclusive_group()
     routes.add_argument('--box-loop', action='store_true',help='opt-in full two-depth B0 box sweep')
     routes.add_argument('--box-corner-revisit', action='store_true',help='opt-in three-depth cross-corner B0 revisits')
@@ -203,7 +204,10 @@ def main():
             (directory/'condition.yaml').write_text(yaml.safe_dump(cond, sort_keys=False, allow_unicode=True))
         if not raw_only:
             config = map_config_for('linear-half-2hz-latest')
-            config['/**']['ros__parameters'].update({'Grid/CellSize':'0.06', 'Grid/RangeMax':'4.0', 'Grid/RayTracing':'true' if options.octomap_raytracing else 'false'})
+            params = {'Grid/CellSize':'0.06', 'Grid/RangeMax':'4.0', 'Grid/RayTracing':'true' if options.octomap_raytracing else 'false'}
+            if options.loop_optimize_max_error is not None:
+                params['RGBD/OptimizeMaxError'] = str(options.loop_optimize_max_error)
+            config['/**']['ros__parameters'].update(params)
             (directory/'rtabmap.yaml').write_text(yaml.safe_dump(config))
             (output/'stage3_observer').mkdir()
         (directory/'live_jobs.json').write_text(json.dumps(jobs(output,directory),indent=2)+'\n')

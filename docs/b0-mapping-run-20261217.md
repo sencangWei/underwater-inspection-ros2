@@ -75,3 +75,11 @@
 - RTAB-Map：400 节点；`map frames=329 nonempty=329`；数据库 64.2 MB；Link 统计 `type0=656, type1=20, type2=18`（无纹理 14 轮为 `660/2/0`）。
 - 日志中出现了回环候选（前段仍有 inlier 不足拒绝；后段出现通过初步匹配的闭环，但 RTAB-Map 在闭环优化后以 `wrong loop closure` 拒绝，例如 386↔254、387↔245、394↔254 等），最终没有形成可接受的回环校正。
 - 结论：纹理正对照让回环候选通过到 RTAB-Map 进一步校验阶段，但在当前 box-loop 路线的弱纹理/重复结构下仍被判为错误闭环；需继续调回环策略或使用更有辨识度的场景正对照。
+
+## 16 轮：调 `RGBD/OptimizeMaxError` 让回环通过（诊断）
+
+15 轮日志给出拒绝原因：回环候选在优化后最大图误差比（max error ratio）为 **3.08–4.99**，超过 RTAB-Map 默认 `RGBD/OptimizeMaxError=3.0`，因此被判为 wrong loop closure。新增 `--loop-optimize-max-error` 诊断开关，设 `6.0` 后重跑同一 `box-loop + 纹理正对照 + 射线清空`（原速 1×）：
+
+- `completed=true`，所有进程退出 0；任务约 208.2 s；无 tracking_loss；反馈准入正常。
+- RTAB-Map：397 节点，`map frames=326 nonempty=326`，`rtabmap.db` 68.2 MB；`wrong loop closure` 拒绝 **0 次**；数据库保留非邻接回环连接 `type1=10, type2=6`（如 250↔375、250↔376、250↔391、250↔396、245↔397 等，另有对称条目）。
+- 说明：默认 `3.0` 未改；`6.0` 只用于验证回环链路，是否作为正式值需在普通场景（无额外纹理）检查误回环率后再决定。
