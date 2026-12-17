@@ -101,11 +101,18 @@ if __name__=='__main__':
         from live_opti_acoustic_safety import configure as setup_position
     if os.environ.get('STAGE3_LIVE_MAP_FEEDBACK')=='1':
         from live_opti_acoustic_map_feedback import configure as configure_map_feedback
-        base_setup = setup_position
-        def setup_position(node):
-            if base_setup is not None:
-                base_setup(node)
-            configure_map_feedback(node)
+        _base_setup = setup_position
+        def setup_position(node, _base=_base_setup, _cfg=configure_map_feedback):
+            if _base is not None:
+                _base(node)
+            _cfg(node)
+    if os.environ.get('STAGE3_LIVE_NAV_REPLAN')=='1' and route is not None and hasattr(route, 'configure'):
+        configure_nav_replan = route.configure
+        _base_setup = setup_position
+        def setup_position(node, _base=_base_setup, _cfg=configure_nav_replan):
+            if _base is not None:
+                _base(node)
+            _cfg(node)
     exec(compile(survey_pilot_source(source.read_text(),deadline,settle_y=settled_reference is not None),
                  str(source),'exec'),pilot.__dict__)
     if settled_reference is not None:

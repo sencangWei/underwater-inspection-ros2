@@ -101,6 +101,9 @@ def main():
     ap.add_argument('--long-loop-facing', choices=('in','diag','tan','outdiag','out'), default=None, help='long loop camera facing: in/diag/tan/outdiag/out')
     ap.add_argument('--long-loop-pillar', action='store_true', help='long loop orbit around textured main pillar instead of box')
     ap.add_argument('--nav-path', type=Path, default=None, help='follow a saved Nav2 path_xy JSON on the live map')
+    ap.add_argument('--nav-replan', action='store_true', help='replan the nav path online from live RTAB grid + base map')
+    ap.add_argument('--nav-base-map', type=Path, default=None, help='base stitched_octomap_grid.npz for live nav replanning')
+    ap.add_argument('--nav-seconds', type=float, default=None, help='override navigation task duration seconds')
     routes.add_argument('--box-corner-revisit', action='store_true',help='opt-in three-depth cross-corner B0 revisits')
     routes.add_argument('--box-focus-revisit', action='store_true',help='raw-only middle/lower corner revisits')
     routes.add_argument('--box-two-face-revisit', action='store_true',help='raw-only two-depth stop-and-scan views')
@@ -190,6 +193,11 @@ def main():
     os.environ['STAGE3_LONG_LOOP_CENTER'] = 'pillar' if options.long_loop_pillar else 'box'
     nav_route = None
     os.environ['STAGE3_LIVE_NAV_ROUTE'] = '1' if options.nav_path is not None else '0'
+    os.environ['STAGE3_LIVE_NAV_REPLAN'] = '1' if options.nav_replan else '0'
+    if options.nav_base_map is not None:
+        os.environ['STAGE3_LIVE_NAV_BASE_MAP'] = str(options.nav_base_map.resolve())
+    if options.nav_seconds is not None:
+        os.environ['STAGE3_LIVE_NAV_SECONDS'] = str(options.nav_seconds)
     if options.nav_path is not None:
         os.environ['STAGE3_LIVE_NAV_PATH'] = str(options.nav_path.resolve())
         import live_opti_acoustic_nav_route as nav_route
@@ -378,6 +386,11 @@ def main():
             env['STAGE3_LIVE_NAV_ROUTE']='1' if nav_route is not None else '0'
             if options.nav_path is not None:
                 env['STAGE3_LIVE_NAV_PATH']=str(options.nav_path.resolve())
+            env['STAGE3_LIVE_NAV_REPLAN']='1' if options.nav_replan else '0'
+            if options.nav_base_map is not None:
+                env['STAGE3_LIVE_NAV_BASE_MAP']=str(options.nav_base_map.resolve())
+            if options.nav_seconds is not None:
+                env['STAGE3_LIVE_NAV_SECONDS']=str(options.nav_seconds)
             env['STAGE3_LONG_LOOP_CENTER']='pillar' if options.long_loop_pillar else 'box'
             env['STAGE3_LONG_LOOP_FACING']=os.environ.get('STAGE3_LONG_LOOP_FACING','in')
             env['STAGE3_LIVE_FLS_SAFETY']='1' if options.fls_safety else '0'

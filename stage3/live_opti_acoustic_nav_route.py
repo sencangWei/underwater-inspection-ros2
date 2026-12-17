@@ -1,10 +1,12 @@
-# live_opti_acoustic_nav_route.py — follow a saved 2-D path (Nav2 probe output) in B0.
-"""Convert a stage3_map path_xy JSON into a local_NED reference polyline."""
+# live_opti_acoustic_nav_route.py — follow / replan a 2-D path in B0 local NED.
+import heapq
 import json
-from math import atan2, cos, hypot, pi, sin
+import math
 import os
+import time
 
 import numpy as np
+from scipy.ndimage import distance_transform_edt
 
 from live_opti_acoustic_box_loop import (
     BOX_CENTER, BOX_HALF_WIDTH, MAIN_PILLAR, SIDE_PILLAR,
@@ -14,77 +16,313 @@ PATH_FILE = os.environ['STAGE3_LIVE_NAV_PATH']
 SPEED_MPS = float(os.environ.get('STAGE3_LIVE_NAV_SPEED', '0.12'))
 DOWN_M = float(os.environ.get('STAGE3_LIVE_NAV_DOWN', '-0.40'))
 HOLD_S = 4.0
+REPLAN_ENABLED = os.environ.get('STAGE3_LIVE_NAV_REPLAN') == '1'
+BASE_MAP_FILE = os.environ.get('STAGE3_LIVE_NAV_BASE_MAP')
+CLEARANCE_M = float(os.environ.get('STAGE3_LIVE_NAV_CLEARANCE', '0.30'))
+LOOKAHEAD_M = 0.25
+REPLAN_PERIOD_S = 0.25
 
 with open(PATH_FILE) as f:
     _doc = json.load(f)
 _stage_xy = _doc.get('path_xy') or []
 if len(_stage_xy) < 2:
     raise ValueError('navigation path needs at least two points')
-# stage3_map = FLIP(local_ned) for X/Y (Z is flipped too; depth handled separately).
-LOCAL_XY = [(float(x), -float(y)) for x, y in _stage_xy]
-WAYPOINTS = LOCAL_XY
+PLAN_STAGE = [(float(x), float(y)) for x, y in _stage_xy]
+GOAL_STAGE = PLAN_STAGE[-1]
+WAYPOINTS = [(x, -y) for x, y in PLAN_STAGE]   # local NED for initial route
+
+BASE_GRID = BASE_RES = BASE_ORIGIN = None
+if BASE_MAP_FILE:
+    _b = np.load(BASE_MAP_FILE)
+    BASE_GRID = np.asarray(_b['grid'], dtype=np.int8)
+    BASE_RES = float(_b['resolution'])
+    BASE_ORIGIN = np.asarray(_b['origin'][:2], dtype=float)
+
+NODE = None
+CURRENT_STAGE = None
+LIVE_GRID = None
+LIVE_WALL = 0.0
+NO_PATH = False
+STOP_REPORTED = False
+REPLAN_COUNT = 0
+LAST_REPLAN_WALL = 0.0
+LAST_PLAN_CHECK = None
+START_LOCAL = None
+TASK_SECONDS = float(os.environ.get('STAGE3_LIVE_NAV_SECONDS', '0'))
+if TASK_SECONDS <= 0:
+    TASK_SECONDS = max(12.0, sum(math.dist(a, b) for a, b in zip(
+        [(0., 0.), *WAYPOINTS][:-1], [(0., 0.), *WAYPOINTS][1:])) / SPEED_MPS + HOLD_S)
+RECOVERY_DEADLINE_S = int(TASK_SECONDS + 20.)
 
 
-def _seg_dist(px, py, a, b):
-    ax, ay = a; bx, by = b
-    dx, dy = bx - ax, by - ay
-    denom = dx * dx + dy * dy
-    if denom <= 1e-12:
-        return hypot(px - ax, py - ay)
-    t = max(0., min(1., ((px - ax) * dx + (py - ay) * dy) / denom))
-    return hypot(px - (ax + t * dx), py - (ay + t * dy))
+def configure(node):
+    """Attach the live RTAB-Map 2-D grid and current pose hook (MAP_FEEDBACK-aware)."""
+    global NODE
+    NODE = node
+    from nav_msgs.msg import OccupancyGrid
+    from rclpy.qos import qos_profile_sensor_data
+
+    def on_grid(msg):
+        global LIVE_GRID, LIVE_WALL
+        if msg.header.frame_id != 'stage3_map' or not msg.info.width * msg.info.height:
+            return
+        vals = np.frombuffer(bytes(msg.data), dtype=np.int8).reshape(
+            msg.info.height, msg.info.width).copy()
+        LIVE_GRID = (msg.info.origin.position.x, msg.info.origin.position.y,
+                     float(msg.info.resolution), vals)
+        LIVE_WALL = time.monotonic()
+
+    node.create_subscription(OccupancyGrid, '/stage3/map/octomap_grid', on_grid,
+                             qos_profile_sensor_data)
+    original = node.admitted
+
+    def admitted():
+        global CURRENT_STAGE
+        sample = original()
+        if sample is not None:
+            p = sample[0]
+            CURRENT_STAGE = (float(p[0]), -float(p[1]))
+        return sample
+
+    node.admitted = admitted
 
 
-def _path_length(pts):
-    return sum(hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(pts, pts[1:]))
+def _stage_world_to_cell(x, y):
+    ix = int(math.floor((x - BASE_ORIGIN[0]) / BASE_RES))
+    iy = int(math.floor((y - BASE_ORIGIN[1]) / BASE_RES))
+    return ix, iy
 
 
-START_LOCAL = None  # set on first call from anchor
-TASK_SECONDS = 30.0
-RECOVERY_DEADLINE_S = 50.0
+def _cell_to_stage(ix, iy):
+    return (float(BASE_ORIGIN[0] + (ix + .5) * BASE_RES),
+            float(BASE_ORIGIN[1] + (iy + .5) * BASE_RES))
+
+
+def _combined_grid():
+    g = BASE_GRID.copy()
+    if (LIVE_GRID is not None and time.monotonic() - LIVE_WALL <= 2.0):
+        ox, oy, r, vals = LIVE_GRID
+        ys, xs = np.nonzero(vals >= 50)
+        if len(xs):
+            wx = ox + (xs + .5) * r
+            wy = oy + (ys + .5) * r
+            ix = np.floor((wx - BASE_ORIGIN[0]) / BASE_RES).astype(int)
+            iy = np.floor((wy - BASE_ORIGIN[1]) / BASE_RES).astype(int)
+            ok = ((ix >= 0) & (ix < g.shape[1]) & (iy >= 0) & (iy < g.shape[0]))
+            g[iy[ok], ix[ok]] = 100
+    return g
+
+
+def _safe_mask(g):
+    free = g == 0
+    dist = distance_transform_edt(np.pad(free, 1), sampling=BASE_RES)[1:-1, 1:-1]
+    return free & (dist > CLEARANCE_M + math.sqrt(2) * BASE_RES / 2)
+
+
+def _point_safe(safe, stage_xy):
+    ix, iy = _stage_world_to_cell(*stage_xy)
+    return 0 <= iy < safe.shape[0] and 0 <= ix < safe.shape[1] and bool(safe[iy, ix])
+
+
+def _segment_safe(safe, a, b):
+    n = max(1, int(math.ceil(math.dist(a, b) / (BASE_RES / 2))))
+    return all(_point_safe(safe, (a[0] + (b[0] - a[0]) * k / n,
+                                  a[1] + (b[1] - a[1]) * k / n)) for k in range(n + 1))
+
+
+def _plan_valid(safe, plan):
+    if len(plan) < 2:
+        return False
+    if not all(_point_safe(safe, p) for p in plan):
+        return False
+    return all(_segment_safe(safe, a, b) for a, b in zip(plan, plan[1:]))
+
+
+def _astar(safe, start, goal):
+    sx, sy = _stage_world_to_cell(*start)
+    gx, gy = _stage_world_to_cell(*goal)
+    h, w = safe.shape
+    if not (0 <= sx < w and 0 <= sy < h and 0 <= gx < w and 0 <= gy < h):
+        return None
+    if not safe[sy, sx] or not safe[gy, gx]:
+        return None
+    dirs = [(-1, 0, 1.), (1, 0, 1.), (0, -1, 1.), (0, 1, 1.),
+            (-1, -1, math.sqrt(2)), (-1, 1, math.sqrt(2)),
+            (1, -1, math.sqrt(2)), (1, 1, math.sqrt(2))]
+    def heur(x, y):
+        dx, dy = abs(x - gx), abs(y - gy)
+        return (dx + dy) + (math.sqrt(2) - 2) * min(dx, dy)
+    start_n = (sx, sy); goal_n = (gx, gy)
+    score = {start_n: 0.0}; parent = {start_n: None}
+    pq = [(heur(sx, sy), 0.0, start_n)]; closed = set()
+    while pq:
+        _, g, u = heapq.heappop(pq)
+        if u in closed:
+            continue
+        closed.add(u)
+        if u == goal_n:
+            path = []
+            while u is not None:
+                path.append(_cell_to_stage(*u))
+                u = parent[u]
+            path.reverse()
+            path[-1] = goal
+            return path
+        ux, uy = u
+        for dx, dy, cost in dirs:
+            v = (ux + dx, uy + dy)
+            if not (0 <= v[0] < w and 0 <= v[1] < h) or not safe[v[1], v[0]]:
+                continue
+            ng = g + cost * BASE_RES
+            if ng < score.get(v, 1e18):
+                score[v] = ng; parent[v] = u
+                heapq.heappush(pq, (ng + heur(*v), ng, v))
+    return None
+
+
+def _replan_if_needed(elapsed):
+    global PLAN_STAGE, NO_PATH, REPLAN_COUNT, LAST_REPLAN_WALL, LAST_PLAN_CHECK
+    if not REPLAN_ENABLED or BASE_GRID is None or CURRENT_STAGE is None:
+        return
+    now = time.monotonic()
+    if now - LAST_REPLAN_WALL < REPLAN_PERIOD_S:
+        return
+    LAST_REPLAN_WALL = now
+    g = _combined_grid()
+    safe = _safe_mask(g)
+    if _plan_valid(safe, PLAN_STAGE) and not NO_PATH:
+        return
+    # Replan from current pose to fixed goal.
+    start = CURRENT_STAGE
+    _six, _siy = _stage_world_to_cell(*start)
+    if not (0 <= _six < safe.shape[1] and 0 <= _siy < safe.shape[0]):
+        return  # still approaching the mapped area; keep initial path
+    if not _point_safe(safe, start):
+        ys, xs = np.nonzero(safe)
+        if not len(xs):
+            NO_PATH = True
+            return
+        wx = BASE_ORIGIN[0] + (xs + .5) * BASE_RES
+        wy = BASE_ORIGIN[1] + (ys + .5) * BASE_RES
+        d2 = (wx - start[0]) ** 2 + (wy - start[1]) ** 2
+        k = int(np.argmin(d2))
+        if d2[k] > 0.45 ** 2:
+            NO_PATH = True
+            if NODE is not None and not STOP_REPORTED:
+                NODE.report('nav_replan_stop', reason='current_not_safe', current=list(start))
+            globals()['STOP_REPORTED'] = True
+            return
+        start = (float(wx[k]), float(wy[k]))
+    new_plan = _astar(safe, start, GOAL_STAGE)
+    if new_plan:
+        if math.dist(CURRENT_STAGE, new_plan[0]) > 1e-6:
+            new_plan = [CURRENT_STAGE, *new_plan]
+        PLAN_STAGE = new_plan
+        NO_PATH = False
+        globals()['STOP_REPORTED'] = False
+        REPLAN_COUNT += 1
+        if NODE is not None:
+            NODE.report('nav_replan', reason='path_blocked', points=len(new_plan),
+                        length_m=round(sum(math.dist(a, b) for a, b in zip(new_plan, new_plan[1:])), 3),
+                        replan_count=REPLAN_COUNT)
+    else:
+        NO_PATH = True
+        if not STOP_REPORTED and NODE is not None:
+            NODE.report('nav_replan_stop', reason='no_safe_path', current=list(CURRENT_STAGE))
+        globals()['STOP_REPORTED'] = True
+
+
+def _lookahead_target(current_stage):
+    if NO_PATH or len(PLAN_STAGE) < 2:
+        return current_stage, current_stage
+    # project current point onto the plan, find closest point ahead
+    best = None
+    for i, (a, b) in enumerate(zip(PLAN_STAGE, PLAN_STAGE[1:])):
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        den = dx * dx + dy * dy
+        t = 0.0 if den <= 1e-12 else max(0.0, min(1.0, ((current_stage[0] - a[0]) * dx +
+                                                          (current_stage[1] - a[1]) * dy) / den))
+        proj = (a[0] + t * dx, a[1] + t * dy)
+        d = math.dist(current_stage, proj)
+        if best is None or d < best[0]:
+            best = (d, i, t)
+    if best is None or best[0] > 1.2:
+        # off route: aim at the next waypoint from current
+        return PLAN_STAGE[0], (PLAN_STAGE[0] if len(PLAN_STAGE) > 1 else PLAN_STAGE[-1])
+    _, idx, t = best
+    a, b = PLAN_STAGE[idx], PLAN_STAGE[idx + 1]
+    seg_remaining = math.dist(a, b) * (1 - t)
+    need = LOOKAHEAD_M
+    if seg_remaining >= need:
+        frac = (math.dist(a, b) * t + need) / max(1e-12, math.dist(a, b))
+        frac = min(1.0, frac)
+        target = (a[0] + frac * (b[0] - a[0]), a[1] + frac * (b[1] - a[1]))
+        return PLAN_STAGE[-1], target
+    need -= seg_remaining
+    for j in range(idx + 1, len(PLAN_STAGE) - 1):
+        seg = math.dist(PLAN_STAGE[j], PLAN_STAGE[j + 1])
+        if seg >= need:
+            frac = need / max(1e-12, seg)
+            p, q = PLAN_STAGE[j], PLAN_STAGE[j + 1]
+            return PLAN_STAGE[-1], (p[0] + frac * (q[0] - p[0]), p[1] + frac * (q[1] - p[1]))
+        need -= seg
+    return PLAN_STAGE[-1], PLAN_STAGE[-1]
+
+
+def _yaw_toward(a, b):
+    return math.atan2(b[1] - a[1], b[0] - a[0])
 
 
 def reference(anchor, elapsed):
-    """Drive from anchor along the saved path at a fixed cruise speed."""
-    global START_LOCAL, TASK_SECONDS, RECOVERY_DEADLINE_S
+    global START_LOCAL
+    z = float(anchor[2]) + DOWN_M
+    if REPLAN_ENABLED and CURRENT_STAGE is not None:
+        _replan_if_needed(elapsed)
+        cur_l = (CURRENT_STAGE[0], -CURRENT_STAGE[1])
+        if NO_PATH:
+            return np.array([cur_l[0], cur_l[1], z, float(anchor[3])])
+        goal, target = _lookahead_target(CURRENT_STAGE)
+        tl = (target[0], -target[1])  # local NED x,y
+        if math.dist(tl, cur_l) < 0.08:
+            tl = (GOAL_STAGE[0], -GOAL_STAGE[1])
+        yaw = _yaw_toward(cur_l, tl) if math.dist(tl, cur_l) > 1e-6 else float(anchor[3])
+        return np.array([tl[0], tl[1], z, yaw])
     if START_LOCAL is None:
         START_LOCAL = (float(anchor[0]), float(anchor[1]))
-        total = _path_length([START_LOCAL, *WAYPOINTS])
-        TASK_SECONDS = max(12.0, total / max(SPEED_MPS, 1e-3) + HOLD_S)
-        RECOVERY_DEADLINE_S = int(TASK_SECONDS + 20.)
-    z = float(anchor[2]) + DOWN_M
     pts = [START_LOCAL, *WAYPOINTS]
     t = max(0.0, float(elapsed))
     if t >= TASK_SECONDS - HOLD_S:
         x, y = WAYPOINTS[-1]
-        yaw = _yaw_toward(pts[-2], pts[-1])
-        return np.array([x, y, z, yaw])
-    remaining = min(t * SPEED_MPS, _path_length(pts))
+        return np.array([x, y, z, _yaw_toward(pts[-2], pts[-1])])
+    remaining = min(t * SPEED_MPS, sum(math.dist(a, b) for a, b in zip(pts, pts[1:])))
     for a, b in zip(pts[:-1], pts[1:]):
-        seg = hypot(b[0] - a[0], b[1] - a[1])
+        seg = math.dist(a, b)
         if remaining <= seg or (a, b) == (pts[-2], pts[-1]):
             frac = 0.0 if seg <= 1e-12 else min(1.0, remaining / seg)
-            x = a[0] + frac * (b[0] - a[0])
-            y = a[1] + frac * (b[1] - a[1])
-            return np.array([x, y, z, _yaw_toward(a, b)])
+            return np.array([a[0] + frac * (b[0] - a[0]), a[1] + frac * (b[1] - a[1]),
+                             z, _yaw_toward(a, b)])
         remaining -= seg
-    x, y = pts[-1]
-    return np.array([x, y, z, _yaw_toward(pts[-2], pts[-1])])
-
-
-def _yaw_toward(a, b):
-    return atan2(b[1] - a[1], b[0] - a[0])
+    return np.array([pts[-1][0], pts[-1][1], z, _yaw_toward(pts[-2], pts[-1])])
 
 
 def within_corridor(anchor, pose):
     dx, dy = pose[:2] - anchor[:2]
-    c, s = cos(anchor[3]), sin(anchor[3])
+    c, s = math.cos(anchor[3]), math.sin(anchor[3])
     x, y, z = c * dx + s * dy, -s * dx + c * dy, pose[2] - anchor[2]
     box_x, box_y = x - BOX_CENTER[0], y - BOX_CENTER[1]
-    clearance = hypot(max(0., abs(box_x) - BOX_HALF_WIDTH), max(0., abs(box_y) - BOX_HALF_WIDTH))
-    if (clearance < .45 or hypot(x - MAIN_PILLAR[0], y - MAIN_PILLAR[1]) < 1.20
-            or hypot(x - SIDE_PILLAR[0], y - SIDE_PILLAR[1]) < 1.00):
+    clearance = math.hypot(max(0., abs(box_x) - BOX_HALF_WIDTH),
+                           max(0., abs(box_y) - BOX_HALF_WIDTH))
+    if (clearance < .45 or math.hypot(x - MAIN_PILLAR[0], y - MAIN_PILLAR[1]) < 1.20
+            or math.hypot(x - SIDE_PILLAR[0], y - SIDE_PILLAR[1]) < 1.00):
         return False
-    pts = [START_LOCAL, *WAYPOINTS] if START_LOCAL is not None else WAYPOINTS
-    d = min(_seg_dist(x, y, a, b) for a, b in zip(pts[:-1], pts[1:]))
-    return bool(d <= .60 and -.9 <= z <= 1.80)
+    local_plan = [(sx, -sy) for sx, sy in PLAN_STAGE]
+    pts = [(0., 0.), *local_plan] if local_plan else [(0., 0.), *WAYPOINTS]
+    # point to polyline
+    best = float('inf')
+    for a, b in zip(pts, pts[1:]):
+        ax, ay = a; bx, by = b
+        ux, uy = bx - ax, by - ay
+        den = ux * ux + uy * uy
+        t = 0.0 if den <= 1e-12 else max(0., min(1., ((x - ax) * ux + (y - ay) * uy) / den))
+        best = min(best, math.hypot(x - (ax + t * ux), y - (ay + t * uy)))
+    return bool(best <= .80 and -.9 <= z <= 1.80)
