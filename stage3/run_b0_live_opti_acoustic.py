@@ -88,6 +88,9 @@ def main():
     ap.add_argument('--record-truth', action='store_true', help='record /bluerov2/odometry only for offline post-run map scoring')
     ap.add_argument('--fls-safety', action='store_true', help='reactive FLS proximity guard: back off when nearest echo is too close')
     ap.add_argument('--rtab-pose-feedback', action='store_true', help='feed RTAB-Map map->odom correction back into pilot pose')
+    ap.add_argument('--rtabmap-memory-thr', type=int, default=100, help='RTAB-Map Rtabmap/MemoryThr: max working-memory nodes (0=unlimited; default 100)')
+    ap.add_argument('--rtabmap-time-thr', type=float, default=150.0, help='RTAB-Map Rtabmap/TimeThr ms: max map update time before moving nodes to LTM (0=unlimited)')
+    ap.add_argument('--cpu-isolate', action='store_true', help='pin RTAB-Map away from pilot/router/clock CPUs with taskset')
     ap.add_argument('--crate-texture-control', action='store_true', help='box loop only: add fixed crate texture positive control')
     ap.add_argument('--loop-optimize-max-error', type=float, default=6.0, help='RTAB-Map RGBD/OptimizeMaxError (default 6.0 after textured positive-control and untextured false-loop checks)')
     routes = ap.add_mutually_exclusive_group()
@@ -217,6 +220,10 @@ def main():
         if not raw_only:
             config = map_config_for('linear-half-2hz-latest')
             params = {'Grid/CellSize':'0.06', 'Grid/RangeMax':'4.0', 'Grid/RayTracing':'true' if options.octomap_raytracing else 'false'}
+            if options.rtabmap_memory_thr > 0:
+                params['Rtabmap/MemoryThr'] = str(options.rtabmap_memory_thr)
+            if options.rtabmap_time_thr > 0:
+                params['Rtabmap/TimeThr'] = str(options.rtabmap_time_thr)
             if options.loop_optimize_max_error is not None:
                 params['RGBD/OptimizeMaxError'] = str(options.loop_optimize_max_error)
             config['/**']['ros__parameters'].update(params)
@@ -334,6 +341,16 @@ def main():
             shutil.copy2(options.x_hold_replay_build,directory/'x-hold-replay-build.json')
             (directory/'x-hold-replay-settings.json').write_text(json.dumps(X_HOLD_REPLAY_SETTINGS,indent=2)+'\n')
 
+    cpu_groups = {'pilot':'0,1', 'router':'0,1', 'svin2':'2-11', 'rtabmap':'14-19', 'bag':'12,13', 'stonefish':'12,13', 'graph':'12,13', 'opti_acoustic':'12,13', 'stage3_inputs':'12,13', 'stage3_observer':'12,13', 'allocator':'12,13', 'clock':'12,13'}
+
+    def pin_cpus(label, argv):
+        if not options.cpu_isolate:
+            return argv
+        cpus = cpu_groups.get(label)
+        if not cpus or not shutil.which('taskset'):
+            return argv
+        return ['taskset', '-c', cpus, *argv]
+
     def launch(log,processes,label,argv,env=None):
         env=dict(env or {})
         if label=='svin2':
@@ -373,7 +390,7 @@ def main():
             argv=[*argv,'--dispatch-on-pair']
         if label=='stonefish':
             for name,command in jobs(output,output/'config_snapshot').items():
-                spawn(log,processes,name,command,optical_env)
+                spawn(log,processes,name,pin_cpus(name,command),optical_env)
             if paced:
                 argv=[str(paced),*argv[1:]]
                 env['STAGE4_SIM_WALL_PACE']=f'{wall_pace:.3f}'
@@ -381,6 +398,7 @@ def main():
             print(f'Live Stonefish and {capture_mode} started in {output}',flush=True)
         if label == 'svin2':
             argv = wait_camera_wrap(argv, ROOT)
+        argv = pin_cpus(label, argv)
         return spawn(log,processes,label,argv,env)
 
     runner.spawn=launch
