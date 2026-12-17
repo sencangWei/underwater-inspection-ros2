@@ -85,6 +85,7 @@ def main():
     ap.add_argument('--native-bin', type=Path, help='replace the SVIn2 executable for an explicit experiment')
     ap.add_argument('--octomap-raytracing', action='store_true', help='enable OctoMap free-space ray tracing for clearing')
     ap.add_argument('--moving-obstacle', action='store_true', help='enable the animated moving obstacle crossing in front of B0')
+    ap.add_argument('--record-truth', action='store_true', help='record /bluerov2/odometry only for offline post-run map scoring')
     routes = ap.add_mutually_exclusive_group()
     routes.add_argument('--box-loop', action='store_true',help='opt-in full two-depth B0 box sweep')
     routes.add_argument('--box-corner-revisit', action='store_true',help='opt-in three-depth cross-corner B0 revisits')
@@ -354,6 +355,8 @@ def main():
     runner.spawn=launch
     if not route:
         runner.TOPICS=[t for t in runner.TOPICS if t!='/bluerov2/odometry']
+    if options.record_truth:
+        runner.TOPICS.append('/bluerov2/odometry')
     args=['B0','svin2','1','--domain',str(options.domain),*PROFILE]
     timeout=(470 if paced else 350) if route else (170 if paced else 110)
     if raw_only and paced:
