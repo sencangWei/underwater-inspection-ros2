@@ -75,8 +75,13 @@ def main(*, setup_position=None):
             if self.finished is not None and hasattr(self,'after_survey'):
                 return self.after_survey()
             state = self.admitted() if self.anchor is not None else None
-            if state is not None and not within_corridor(self.anchor, state[0]):
-                self.abort('survey_corridor_exceeded', position_local=state[0][:3].tolist())
+            try:
+                raw_state = self.raw_admitted()
+            except AttributeError:
+                raw_state = None
+            corridor_state = raw_state if raw_state is not None else state
+            if self.anchor is not None and corridor_state is not None and not within_corridor(self.anchor, corridor_state[0]):
+                self.abort('survey_corridor_exceeded', position_local=corridor_state[0][:3].tolist())
                 return
             super().step()
 

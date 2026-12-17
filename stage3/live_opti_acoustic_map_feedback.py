@@ -31,6 +31,7 @@ def configure(node, *, max_age_s=1.0):
 
     node.create_subscription(TFMessage, '/stage3/live_tf', on_tf, qos_profile_sensor_data)
     original = node.admitted
+    node.raw_admitted = original
 
     def corrected():
         sample = original()
