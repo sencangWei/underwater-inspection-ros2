@@ -86,6 +86,7 @@ def main():
     ap.add_argument('--octomap-raytracing', action='store_true', help='enable OctoMap free-space ray tracing for clearing')
     ap.add_argument('--moving-obstacle', action='store_true', help='enable the animated moving obstacle crossing in front of B0')
     ap.add_argument('--record-truth', action='store_true', help='record /bluerov2/odometry only for offline post-run map scoring')
+    ap.add_argument('--crate-texture-control', action='store_true', help='box loop only: add fixed crate texture positive control')
     routes = ap.add_mutually_exclusive_group()
     routes.add_argument('--box-loop', action='store_true',help='opt-in full two-depth B0 box sweep')
     routes.add_argument('--box-corner-revisit', action='store_true',help='opt-in three-depth cross-corner B0 revisits')
@@ -191,6 +192,9 @@ def main():
     def snapshot(directory):
         install_sonar(directory/'robot.scn')
         prepare(directory,[*runner.TOPICS,*extra_topics])
+        if options.crate_texture_control:
+            from loop_survey_reference import add_crate_texture
+            add_crate_texture(directory/'world.scn', directory)
         if options.moving_obstacle:
             from run_b0_dynamic_trial import change_trajectory
             change_trajectory(directory/'world.scn')
