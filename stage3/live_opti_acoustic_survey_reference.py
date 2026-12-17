@@ -94,9 +94,12 @@ if __name__=='__main__':
                 if overlap.TASK_SECONDS != survey.TASK_SECONDS or overlap.within_corridor is not survey.within_corridor:
                     raise ValueError('overlap scan changed the entry horizon or safety corridor')
                 survey.reference=overlap.reference
+    setup_position=None
+    if os.environ.get('STAGE3_LIVE_FLS_SAFETY')=='1':
+        from live_opti_acoustic_safety import configure as setup_position
     exec(compile(survey_pilot_source(source.read_text(),deadline,settle_y=settled_reference is not None),
                  str(source),'exec'),pilot.__dict__)
     if settled_reference is not None:
         pilot.Pilot.settled_reference=settled_reference
     sys.modules['pilot']=pilot
-    raise SystemExit(survey.main())
+    raise SystemExit(survey.main(setup_position=setup_position))
