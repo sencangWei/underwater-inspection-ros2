@@ -83,3 +83,12 @@
 - `completed=true`，所有进程退出 0；任务约 208.2 s；无 tracking_loss；反馈准入正常。
 - RTAB-Map：397 节点，`map frames=326 nonempty=326`，`rtabmap.db` 68.2 MB；`wrong loop closure` 拒绝 **0 次**；数据库保留非邻接回环连接 `type1=10, type2=6`（如 250↔375、250↔376、250↔391、250↔396、245↔397 等，另有对称条目）。
 - 说明：默认 `3.0` 未改；`6.0` 只用于验证回环链路，是否作为正式值需在普通场景（无额外纹理）检查误回环率后再决定。
+
+## 17 轮：无纹理普通场景用 `RGBD/OptimizeMaxError=6.0` 的误回环对照
+
+同一 `--box-loop --octomap-raytracing` 路线，不加 `--crate-texture-control`，只把 `--loop-optimize-max-error` 设 6.0：
+
+- `completed=true`，所有进程退出 0；约 208 s；1 次短暂 tracking_loss 并恢复。
+- 411 节点，`map frames=334 nonempty=334`，`rtabmap.db` 59.7 MB。
+- 数据库连接 `type0=672, type1=2`，与默认阈值 3.0 的无纹理 14 轮（`type0=660, type1=2`）一致；**没有新增回环连接，也没有 wrong loop closure 接受**；候选仍在 inlier 阶段被拒 327 次。
+- 对比结论：当前测试路线中，6.0 只在有纹理正对照的 16 轮放行了真实回环，对普通无纹理场景没有造成误回环；默认值仍保持 3.0，未静默修改。
