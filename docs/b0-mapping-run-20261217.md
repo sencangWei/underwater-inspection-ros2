@@ -56,3 +56,13 @@
 - 结论：主柱/侧柱的局部表面几何中位误差在厘米级；箱体与尾部点云误差较大，后续可调匹配/截断参数。
 
 评分文件：`evidence/phase3/B0_live_opti_acoustic_13_score.json`；导出：`evidence/phase3/B0_live_opti_acoustic_13_export/`。
+
+## 14 轮：长路线（两层箱体环绕，约 208 s 任务）原速 1×
+
+命令：`run_b0_live_opti_acoustic.py <out> --domain 232 --box-loop --octomap-raytracing`，优化估计器 + 射线清空，原速 1×。
+
+- `completed=true`，所有进程退出 0；任务窗口 `task_started` 27.73 s → `task_finished` 235.93 s（208.2 s），`run_finished` 241.19 s。
+- 任务内 1 次短暂 tracking_loss（约 0.2 s）并恢复。
+- RTAB-Map：407 个节点，660 条邻接边 + 2 条其它连接，时间跨度 26.68–240.98 s（214.3 s）；`map frames=328 nonempty=328`（平均约 1.5 Hz）；`rtabmap.db` 62.9 MB。
+- 回环：278 次候选被拒（inlier 不足），0 次接受——箱面纹理弱，纯几何/外观回环仍未闭合，和此前已知结论一致。
+- 反馈：准入 13,116 次，无异常退出；末图自由格 2745、占据 4485、未知 9528。
