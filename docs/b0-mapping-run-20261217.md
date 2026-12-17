@@ -1,0 +1,37 @@
+# B0 实时建图结果记录（2026-12-17，原速 1×）
+
+入口：`stage3/run_b0_live_opti_acoustic.py`（Stonefish + SVIn2 + RTAB-Map + native FLS 3D 点云融合）
+
+## 成功轮次对比
+
+| 轮次 | 说明 | completed | 估计器 SHA | 地图更新 | rtabmap.db |
+|---|---|---|---:|---:|---:|
+| 07 | 原始验收估计器基线 | true | `ef877ba7…` | 73 帧 / 66.4 s ≈ 1.10 Hz | 11,452,416 B |
+| 10 | 干净优化估计器 | true | `12c385eb…` | 73 帧 | 11,485,184 B |
+| 11 | 优化估计器 + `--octomap-raytracing` | true | `12c385eb…` | 75 帧 | 22,999,040 B |
+
+07/10/11 均：`task_started → task_finished → run_finished`，1 次短暂 tracking_loss 并自动恢复，所有进程退出 0。
+
+## 07/10 数据库与导出（10 轮）
+- 数据库：125 个节点，时间 212.13–278.53 s（66.4 s），144 条邻接边 + 2 条其它连接
+- 原始录包：688 对双目图、414 帧 FLS、73 条 `/stage3/map/cloud_map`、125 条 `/stage3/map/info` 与 `/stage3/map/octomap_grid`、94 条 `/stage3/opti_acoustic/acoustic_map`、95 条 `/stage3/opti_acoustic/cloud_map`
+- 彩色点云导出：`evidence/phase3/B0_live_opti_acoustic_10_export/`，73 个关键帧，轨迹范围约 3.34×1.48×1.42 m、路径 5.88 m；uncut 104,519 点，5 m 65,780 点，4 m 60,278 点，4 m+SOR 53,914 点
+
+## 11 轮：打开 OctoMap free-space ray tracing
+
+参数 `Grid/RayTracing=true`（新增 `--octomap-raytracing` 开关），同一场景/路线原速重跑：
+
+| 栅格统计 | 10 轮（RayTracing=false） | 11 轮（true） |
+|---|---:|---:|
+| 尺寸 | 134×103 | 149×105 |
+| 未知 (-1) | 9857 | 9253 |
+| 自由 (0) | 174 | **2917** |
+| 占据 (100) | 3771 | 3475 |
+
+自由空间格大幅增加（174→2917），说明射线清空生效；建图/任务流程无异常。
+
+## 待做
+- 动态物体清空验证（加入移动障碍后观察旧占据是否被清掉）
+- 带真值对照的地图误差评分
+- 回环路线 `crate-revisit*` 与 30 分钟长跑
+- 正式地图导出（`.bt`/`.ply`）固化

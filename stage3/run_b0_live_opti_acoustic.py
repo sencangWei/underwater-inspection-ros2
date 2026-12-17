@@ -83,6 +83,7 @@ def main():
     ap.add_argument('--x-hold-replay-build', type=Path, help='validated deterministic VIO build, only on the raw B0 X-hold route')
     ap.add_argument('--focus-wall-pace', type=float, help='isolated raw capture simulated seconds per wall second')
     ap.add_argument('--native-bin', type=Path, help='replace the SVIn2 executable for an explicit experiment')
+    ap.add_argument('--octomap-raytracing', action='store_true', help='enable OctoMap free-space ray tracing for clearing')
     routes = ap.add_mutually_exclusive_group()
     routes.add_argument('--box-loop', action='store_true',help='opt-in full two-depth B0 box sweep')
     routes.add_argument('--box-corner-revisit', action='store_true',help='opt-in three-depth cross-corner B0 revisits')
@@ -190,7 +191,7 @@ def main():
         prepare(directory,[*runner.TOPICS,*extra_topics])
         if not raw_only:
             config = map_config_for('linear-half-2hz-latest')
-            config['/**']['ros__parameters'].update({'Grid/CellSize':'0.06', 'Grid/RangeMax':'4.0', 'Grid/RayTracing':'false'})
+            config['/**']['ros__parameters'].update({'Grid/CellSize':'0.06', 'Grid/RangeMax':'4.0', 'Grid/RayTracing':'true' if options.octomap_raytracing else 'false'})
             (directory/'rtabmap.yaml').write_text(yaml.safe_dump(config))
             (output/'stage3_observer').mkdir()
         (directory/'live_jobs.json').write_text(json.dumps(jobs(output,directory),indent=2)+'\n')
