@@ -1,0 +1,165 @@
+cell [ 1.55  0.35 -2.45] 0 0 0 0 0 0 False
+cell [ 1.65  0.35 -2.55] 0 0 0 0 0 0 False
+cell [ 1.65  0.35 -2.45] 0 0 0 0 0 0 False
+cell [ 1.75  0.35 -2.55] 0 0 0 0 0 0 False
+cell [ 2.05  0.35 -2.65] -8 21 9 3 2 0 True
+3197564296000 unknown_new unknown_new 0 4 1
+cell [ 1.55  0.35 -2.45] 0 0 0 0 0 0 False
+cell [ 1.65  0.35 -2.55] 0 0 0 0 0 0 False
+cell [ 1.65  0.35 -2.45] 0 0 0 0 0 0 False
+cell [ 1.75  0.35 -2.55] 0 0 0 0 0 0 False
+cell [ 2.05  0.35 -2.65] -8 21 9 3 2 0 True
+3197714296000 unknown_new unknown_new 0 4 1
+3198064296000 right clear 0 0 0
+3198214296000 right clear 0 0 0
+3198664296000 right clear 0 0 0
+3198864296000 right clear 0 0 0
+3199014296000 right clear 0 0 0
+3199364296000 right clear 0 0 0
+3199514296000 right clear 0 0 0
+3199864296000 right clear 0 0 0
+3200014296000 right clear 0 0 0
+3200364296000 right clear 0 0 0
+3200514296000 right clear 0 0 0
+3200864296000 right clear 0 0 0
+3201014296000 right clear 0 0 0
+3201364296000 right clear 0 0 0
+3201664296000 right clear 0 0 0
+3201814296000 right clear 0 0 0
+3201964296000 right clear 0 0 0
+3202309296000 right clear 0 0 0
+3202514296000 right clear 0 0 0
+3202714296000 right clear 0 0 0
+3203064296000 right clear 0 0 0
+3203409296000 right clear 0 0 0
+3203564296000 right clear 0 0 0
+3203714296000 right clear 0 0 0
+3204064296000 right clear 0 0 0
+3204409296000 right clear 0 0 0
+3204614296000 right clear 0 0 0
+3204764296000 right clear 0 0 0
+3205114296000 right clear 0 0 0
+3205464296000 right clear 0 0 0
+3205614296000 right clear 0 0 0
+3205764296000 right clear 0 0 0
+3206114296000 right clear 0 0 0
+3206264296000 right clear 0 0 0
+3206564296000 right clear 0 0 0
+3206909296000 right clear 0 0 0
+3207064296000 right clear 0 0 0
+3207409296000 right clear 0 0 0
+3207564296000 right clear 0 0 0
+3207909296000 right clear 0 0 0
+3208064296000 right clear 0 0 0
+3208409296000 right clear 0 0 0
+3208564296000 right clear 0 0 0
+3208864296000 right clear 0 0 0
+3209064296000 right clear 0 0 0
+3209364296000 right clear 0 0 0
+3209559296000 right clear 0 0 0
+3209864296000 right clear 0 0 0
+3210059296000 unknown_new clear 0 0 0
+cell [ 1.55 -0.55 -2.35] -8 114 1 3 1 0 True
+3210364296000 unknown_new unknown_new 0 0 1
+cell [ 1.55 -0.55 -2.35] -8 114 1 3 1 0 True
+3210559296000 unknown_new unknown_new 0 0 1
+cell [ 1.55 -0.55 -2.35] -8 114 1 3 1 0 True
+3210864296000 unknown_new unknown_new 0 0 1
+cell [ 1.55 -0.55 -2.35] -8 114 1 3 1 0 True
+3211059296000 unknown_new unknown_new 0 0 1
+cell [ 1.55 -0.55 -2.35] -8 114 1 3 1 0 True
+3211364296000 unknown_new unknown_new 0 0 1
+cell [ 1.55 -0.55 -2.35] -8 114 1 3 1 0 True
+3211559296000 unknown_new unknown_new 0 0 1
+cell [ 1.55 -0.55 -2.35] -8 114 1 3 1 0 True
+3211864296000 unknown_new unknown_new 0 0 1
+cell [ 1.55 -0.55 -2.35] -8 114 1 3 1 0 True
+3212059296000 unknown_new unknown_new 0 0 1
+cell [ 1.55 -0.55 -2.35] -8 114 1 3 1 0 True
+3212364296000 unknown_new unknown_new 0 0 1
+cell [ 1.55 -0.55 -2.35] -8 114 1 3 1 0 True
+3212709296000 unknown_new unknown_new 0 0 1
+cell [ 1.55 -0.55 -2.35] -8 114 1 3 1 0 True
+3212864296000 unknown_new unknown_new 0 0 1
+cell [ 1.55 -0.55 -2.35] -8 114 1 3 1 0 True
+3213014296000 unknown_new unknown_new 0 0 1
+cell [ 1.55 -0.55 -2.35] -8 114 1 3 1 0 True
+3213364296000 unknown_new unknown_new 0 0 1
+cell [ 1.55 -0.55 -2.35] -8 114 1 3 1 0 True
+3213709296000 unknown_new unknown_new 0 0 1
+cell [ 1.55 -0.55 -2.35] -8 114 1 3 1 0 True
+3213864296000 unknown_new unknown_new 0 0 1
+cell [ 1.55 -0.55 -2.35] -8 114 1 3 1 0 True
+3214014296000 unknown_new unknown_new 0 0 1
+cell [ 1.55 -0.55 -2.35] -8 114 1 3 1 0 True
+3214364296000 unknown_new unknown_new 0 0 1
+cell [ 1.55 -0.55 -2.35] -8 114 1 3 1 0 True
+3214709296000 unknown_new unknown_new 0 0 1
+cell [ 1.55 -0.55 -2.35] -8 114 1 3 1 0 True
+3214864296000 unknown_new unknown_new 0 0 1
+cell [ 1.55 -0.55 -2.35] -8 114 1 3 1 0 True
+3215014296000 unknown_new unknown_new 0 0 1
+cell [ 1.55 -0.55 -2.35] -8 114 1 3 1 0 True
+3215359296000 unknown_new unknown_new 0 0 1
+cell [ 1.55 -0.55 -2.35] -8 114 1 3 1 0 True
+3215709296000 unknown_new unknown_new 0 0 1
+cell [ 1.55 -0.55 -2.35] -8 114 1 3 1 0 True
+3215864296000 unknown_new unknown_new 0 0 1
+cell [ 1.55 -0.55 -2.35] -8 114 1 3 1 0 True
+3216209296000 unknown_new unknown_new 0 0 1
+cell [ 1.55 -0.55 -2.35] -8 114 1 3 1 0 True
+3216364296000 unknown_new unknown_new 0 0 1
+cell [ 1.55 -0.55 -2.35] -8 114 1 3 1 0 True
+3216709296000 unknown_new unknown_new 0 0 1
+cell [ 1.55 -0.55 -2.35] -8 114 1 3 1 0 True
+3216864296000 unknown_new unknown_new 0 0 1
+cell [ 1.55 -0.55 -2.35] -8 114 1 3 1 0 True
+3217209296000 unknown_new unknown_new 0 0 1
+cell [ 1.55 -0.55 -2.35] -8 114 1 3 1 0 True
+3217364296000 unknown_new unknown_new 0 0 1
+cell [ 1.55 -0.55 -2.35] -8 114 1 3 1 0 True
+3217709296000 unknown_new unknown_new 0 0 1
+cell [ 1.55 -0.55 -2.35] -8 114 1 3 1 0 True
+3217864296000 unknown_new unknown_new 0 0 1
+cell [ 1.55 -0.55 -2.35] -8 114 1 3 1 0 True
+3218164296000 unknown_new unknown_new 0 0 1
+cell [ 1.55 -0.55 -2.35] -8 114 1 3 1 0 True
+3218359296000 unknown_new unknown_new 0 0 1
+cell [ 1.55 -0.55 -2.35] -8 114 1 3 1 0 True
+3218664296000 unknown_new unknown_new 0 0 1
+cell [ 1.55 -0.55 -2.35] -8 114 1 3 1 0 True
+3218859296000 unknown_new unknown_new 0 0 1
+cell [ 1.55 -0.55 -2.35] -8 114 1 3 1 0 True
+3219164296000 unknown_new unknown_new 0 0 1
+cell [ 1.55 -0.55 -2.35] -8 114 1 3 1 0 True
+3219359296000 unknown_new unknown_new 0 0 1
+cell [ 1.55 -0.55 -2.35] -8 114 1 3 1 0 True
+3219664296000 unknown_new unknown_new 0 0 1
+cell [ 1.55 -0.55 -2.35] -8 114 1 3 1 0 True
+3220009296000 unknown_new unknown_new 0 0 1
+cell [ 1.55 -0.55 -2.35] -8 114 1 3 1 0 True
+3220164296000 unknown_new unknown_new 0 0 1
+cell [ 1.55 -0.55 -2.35] -8 114 1 3 1 0 True
+3220314296000 unknown_new unknown_new 0 0 1
+cell [ 1.55 -0.55 -2.35] -8 114 1 3 1 0 True
+3220664296000 unknown_new unknown_new 0 0 1
+cell [ 1.55 -0.55 -2.35] -8 114 1 3 1 0 True
+3221009296000 unknown_new unknown_new 0 0 1
+cell [ 1.55 -0.55 -2.35] -8 114 1 3 1 0 True
+3221164296000 unknown_new unknown_new 0 0 1
+cell [ 1.55 -0.55 -2.35] -8 114 1 3 1 0 True
+3221464296000 unknown_new unknown_new 0 0 1
+cell [ 1.55 -0.55 -2.35] -8 114 1 3 1 0 True
+3221659296000 unknown_new unknown_new 0 0 1
+cell [ 1.55 -0.55 -2.35] -8 114 1 3 1 0 True
+3221964296000 unknown_new unknown_new 0 0 1
+cell [ 1.55 -0.55 -2.35] -8 114 1 3 1 0 True
+3222159296000 unknown_new unknown_new 0 0 1
+cell [ 1.55 -0.55 -2.35] -8 114 1 3 1 0 True
+3222509296000 unknown_new unknown_new 0 0 1
+cell [ 1.55 -0.55 -2.35] -8 114 1 3 1 0 True
+3222659296000 unknown_new unknown_new 0 0 1
+cell [ 1.55 -0.55 -2.35] -8 114 1 3 1 0 True
+3222964296000 unknown_new unknown_new 0 0 1
+cell [ 1.55 -0.55 -2.35] -8 114 1 3 1 0 True
+3223159296000 unknown_new unknown_new 0 0 1

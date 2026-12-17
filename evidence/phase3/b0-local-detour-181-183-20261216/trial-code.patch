@@ -1,0 +1,307 @@
+diff --git a/scripts/handoff/docker175.sh b/scripts/handoff/docker175.sh
+index 8b47887..9bb0361 100755
+--- a/scripts/handoff/docker175.sh
++++ b/scripts/handoff/docker175.sh
+@@ -25,7 +25,7 @@ cookie=$(mktemp)
+ trap 'rm -f -- "$cookie"' EXIT
+ xauth nlist "$DISPLAY" | sed 's/^..../ffff/' | xauth -f "$cookie" nmerge -
+ [[ -s "$cookie" ]] || { echo 'Missing X11 authentication cookie' >&2; exit 1; }
+-args+=(--env DISPLAY --env XAUTHORITY=/tmp/rov.xauth --env SDL_VIDEODRIVER=x11
++args+=(--env B0_DETOUR_OFFSET --env DISPLAY --env XAUTHORITY=/tmp/rov.xauth --env SDL_VIDEODRIVER=x11
+        --volume "$cookie:/tmp/rov.xauth:ro" --volume /tmp/.X11-unix:/tmp/.X11-unix:ro)
+ if [[ ${B0_GPU:-dri} == nvidia ]]; then
+   args+=(--gpus all --env "NVIDIA_DRIVER_CAPABILITIES=graphics,display,utility,compute"
+diff --git a/scripts/handoff/run175.sh b/scripts/handoff/run175.sh
+index 4694ee7..15e8619 100755
+--- a/scripts/handoff/run175.sh
++++ b/scripts/handoff/run175.sh
+@@ -36,7 +36,9 @@ if [[ "$seq" == --check ]]; then
+   glxinfo -B
+   exit 0
+ fi
+-exec python3 stage3/run_b0_multiview_survey.py "${cpu[@]}" --pipe-display-hz 5 --b0-accel-prior --domain 211 --sequence "$seq" --evidence-root "$root" \
++trial=()
++if [[ ${B0_DETOUR_OFFSET:-0} == 1 ]]; then trial+=(--detour-offset); fi
++exec python3 stage3/run_b0_multiview_survey.py "${trial[@]}" "${cpu[@]}" --pipe-display-hz 5 --b0-accel-prior --domain 211 --sequence "$seq" --evidence-root "$root" \
+  --b0-live-orbit --rear-pillar --pillar-rings --pillar-corners \
+  --pillar-fls --pillar-fls-hz 20 --pillar-estimator vio-pressure --pillar-full-budget \
+  --pipe-dispatch-on-pair --pipe-stereo-poll-build .local/dual-fls41-poll/build_provenance.json \
+diff --git a/stage3/native_fls/live_detour.py b/stage3/native_fls/live_detour.py
+index 2f8639c..64613cf 100644
+--- a/stage3/native_fls/live_detour.py
++++ b/stage3/native_fls/live_detour.py
+@@ -79,6 +79,56 @@ def direction(grid,now,epoch,pos,yaw,drift,*,damped=False,weight_isolated=False,
+     return 'right' if result['reason']=='clear' else result['reason']
+ 
+ 
++class ForwardOffset:
++    """One bounded B0 reposition, only after a persistent unknown side strip."""
++    distance = .05
++
++    def __init__(self):
++        self.first = None
++        self.start = None
++        self.done = False
++
++    def update(self, status, grid, pos, yaw, drift, forward):
++        # direction() already verified the live pose, time, preview and side path.
++        if self.done or status not in ('unknown_new', 'restart_margin'):
++            self.first = None
++            if self.start is not None:
++                self.done = True
++            return status
++        epoch, stamp = str(grid['epoch']), int(grid['stamp'])
++        if self.start is None:
++            if status != 'unknown_new' or np.linalg.norm(drift) > .001:
++                self.first = None
++                return status
++            if (self.first is None or self.first[0] != epoch
++                    or not 0 <= stamp-self.first[1] <= 500_000_000):
++                self.first = epoch, stamp
++                return status
++            if stamp == self.first[1]:
++                return status
++            # This hypothetical stopped pose only selects a candidate. It
++            # never authorizes a lateral command or marks a voxel free.
++            end = pos + np.r_[world_xy(yaw, [self.distance, 0.]), 0.]
++            side = probe(grid, end, world_xy(yaw, [0., -1.]), np.zeros(2), yaw,
++                         limit=SIDE_SPEED, reconcile=True, retreat=True, damped=True,
++                         weight_isolated=True, restart=True, b0_footprint=True)
++            if side['reason'] != 'clear':
++                return status
++            self.start = epoch, stamp, forward
++        key, initial, origin = self.start
++        if (epoch != key or not 0 <= stamp-initial <= 5_000_000_000
++                or not -.01 <= forward-origin < self.distance):
++            self.done = True
++            return status
++        # Re-evaluate the full forward stopping envelope on every command.
++        step = probe(grid, pos, world_xy(yaw, [1., 0.]), drift, yaw,
++                     limit=SIDE_SPEED, reconcile=True)
++        if step['reason'] != 'clear':
++            self.done = True
++            return status
++        return 'offset_forward'
++
++
+ class RestartGate:
+     """Recheck the edge of an unknown strip before resuming a side step."""
+     def __init__(self):
+@@ -141,6 +191,7 @@ def configure(node,run):
+     engaged=False
+     brake=StationBrake()
+     restart=RestartGate()
++    offset=ForwardOffset() if prescan and (run/'config_snapshot/detour-offset').exists() else None
+ 
+     def controlled(target,pose,velocity,dt):
+         nonlocal last,previous,cache,version,engaged
+@@ -189,14 +240,16 @@ def configure(node,run):
+         engaged |= status=='right' or local[0]>=1.80
+         if engaged and prescan:
+             status=restart.update(status,cache,pos,yaw,drift,prescan)
++            if offset is not None:
++                status=offset.update(status,cache,pos,yaw,drift,local[0])
+         mode='off'
+-        if status=='right' or not engaged:
++        if status in ('right','offset_forward') or not engaged:
+             brake.reset()
+         if engaged or status.startswith('stale_') or status in ('corner','pressure'):
+             if local[1]>=.45:
+                 status='limit'
+-            delta=world_xy(state[5],[0.,SIDE_SPEED])
+-            tau[:2]=velocity_wrench(state[5],vel[:2],delta,brake=status!='right')
++            delta=world_xy(state[5],[SIDE_SPEED,0.] if status=='offset_forward' else [0.,SIDE_SPEED])
++            tau[:2]=velocity_wrench(state[5],vel[:2],delta,brake=status not in ('right','offset_forward'))
+             if (engaged and status in ('unknown_new','no_preview','no_side_path','restart_wait','restart_margin')
+                     and cache is not None and drift is not None):
+                 mode=brake.apply(now,node.health[tick].get('clock_map_id'),cache,state,vel,tau)
+diff --git a/stage3/native_fls/score_detour.py b/stage3/native_fls/score_detour.py
+index 2b67a55..8f9269d 100644
+--- a/stage3/native_fls/score_detour.py
++++ b/stage3/native_fls/score_detour.py
+@@ -1,4 +1,5 @@
+ """Offline-only validation of live detour decisions, using unmodified bag poses."""
++from bisect import bisect_right
+ from collections import Counter
+ from pathlib import Path
+ import csv
+@@ -33,13 +34,28 @@ def right_intervals(pilot,start,end):
+     return intervals
+ 
+ 
++def pause_context(losses, snapshots):
++    """Last rejected odometry sample in the preceding 50 ms, not causal attribution."""
++    rejected = sorted(((e['output_ns'], e['reason']) for e in snapshots
++                       if e.get('event') == 'snapshot' and e.get('stream') == 'odometry'
++                       and e.get('output_ns') is not None and e.get('reason')
++                       and e['reason'] != 'selected_source_admitted'), key=lambda pair: pair[0])
++    counts = Counter()
++    for stamp in losses:
++        i = bisect_right(rejected, stamp, key=lambda pair: pair[0]) - 1
++        matched = i >= 0 and stamp - rejected[i][0] <= 50_000_000
++        counts[rejected[i][1] if matched else 'unmatched'] += 1
++    return counts
++
++
+ def score(run,trace=None):
+     pilot=list(map(json.loads,(run/'pilot.jsonl').read_text().splitlines()))
+     start,end=[e['source_ns'] for e in pilot if e['event'] in ('task_started','task_finished')]
+     steps=[e for e in pilot if e['event']=='detour' and start<=e['source_ns']<end]
+     moves=[e for e in steps if e['decision']=='right']
+-    if any(not e['engaged'] or not 0<=e['source_ns']-e['map_ns']<=500_000_000 for e in moves):
+-        raise ValueError('unverified right movement')
++    offsets=[e for e in steps if e['decision']=='offset_forward']
++    if any(not e['engaged'] or not 0<=e['source_ns']-e['map_ns']<=500_000_000 for e in moves+offsets):
++        raise ValueError('unverified detour movement')
+     db=sqlite3.connect((run/'raw/raw_0.db3').resolve().as_uri()+'?mode=ro',uri=True)
+     def poses(topic):
+         return np.array([(s,m.pose.pose.position.x,m.pose.pose.position.y,m.pose.pose.position.z)
+@@ -75,16 +91,24 @@ def score(run,trace=None):
+                 writer.writerow([t,(t-start)/1e9,r['decision'],r['engaged'],
+                                  (t-r['map_ns'])/1e6 if r['map_ns'] else '',matched(r),
+                                  *r['force'],*r['local'],*(xy(t)-xy(start))])
++    losses = [e['source_ns'] for e in pilot if e['event']=='tracking_loss' and start <= e['source_ns'] < end]
++    rejected = None
++    if (run/'feedback.jsonl').is_file():
++        with (run/'feedback.jsonl').open() as stream:
++            rejected = pause_context(losses, map(json.loads, stream))
+     result=dict(contact_messages=contacts,matched_right_reports=sum(map(matched,moves)),
+                 matched_reports=sum(map(matched,steps)),reports=len(steps),completed=json.loads((run/'summary.json').read_text())['completed'],
+                 task_s=(end-start)*1e-9,position=metrics(np.linalg.norm(error,axis=1)),
+                 truth_displacement_m=(xy(end)-xy(start)).tolist(),
+                 center_to_main_pier_surface_min_m=float(gap.min()),
+-                pause_count=sum(e['event']=='tracking_loss' for e in pilot),
++                pause_count=len(losses),last_rejection_within_50ms=rejected,
+                 decisions=Counter(e['decision'] for e in steps),
+                 handoff=Counter(e['decision'] for e in steps if e['engaged']),
+                 acoustic_factors=logs.count('[B0_ORBIT_FACTOR]'),
+-                right_reports=len(moves))
++                right_reports=len(moves),offset_reports=len(offsets),
++                matched_offset_reports=sum(map(matched,offsets)),
++                last_decision=steps[-1]['decision'] if steps else None,
++                task_scope='local_step',full_detour_verified=False)
+     intervals=right_intervals(pilot,start,end)
+     durations=[(b-a)*1e-9 for a,b in intervals]
+     if intervals:
+diff --git a/stage3/run_b0_multiview_survey.py b/stage3/run_b0_multiview_survey.py
+index 5e44161..def7c05 100644
+--- a/stage3/run_b0_multiview_survey.py
++++ b/stage3/run_b0_multiview_survey.py
+@@ -468,6 +468,7 @@ def main():
+     ap.add_argument('--pipe-full-qr-build', type=Path, help='pin the isolated full-state QR candidate for the early survey')
+     ap.add_argument('--site-survey',action='store_true',help='B0 full-site survey using the dual-pier sensor profile')
+     ap.add_argument('--sonar-sweep',action='store_true',help='B0 vertical-fan multi-height pier passes and crate face')
++    ap.add_argument('--detour-offset',action='store_true',help='B0 one bounded forward reposition if the side strip remains unknown')
+     ap.add_argument('--detour-prescan',action='store_true',help='B0 early starboard observation during detour approach')
+     ap.add_argument('--guarded-sweep',choices=('wall','orbit','full','quick','pier','detour','approach','area','crate','perimeter','pipe-return'),
+                     help='B0 weak-match gate, motion guard and wall tracking, prefix or full route')
+@@ -510,6 +511,8 @@ def main():
+                         and args.b0_camera_hz == 10 and args.b0_solve_stride == 1
+                         and args.pillar_fls_hz == 20
+                         and (args.b0_imu_hz, args.b0_physics_hz) == (200, 200))
++    if args.detour_offset and not args.detour_prescan:
++        ap.error('detour offset requires prescan')
+     if args.detour_prescan and args.guarded_sweep!='detour':
+         ap.error('prescan requires detour')
+     pier_capture = args.guarded_sweep in ('pier','detour','approach')
+@@ -1275,6 +1278,8 @@ def main():
+                         elif args.guarded_sweep == 'detour':
+                             if args.detour_prescan:
+                                 (conf/'detour-prescan').touch()
++                                if args.detour_offset:
++                                    (conf/'detour-offset').touch()
+                             (conf/'b0_face_flow').touch()
+                             shutil.copy2(HERE/'native_fls/station.py',conf/'station.py')
+                             shutil.copy2(HERE/'native_fls/live_detour.py',conf/'live_detour.py')
+diff --git a/stage3/tests/test_live_detour.py b/stage3/tests/test_live_detour.py
+index b115dd5..4a1d0e2 100644
+--- a/stage3/tests/test_live_detour.py
++++ b/stage3/tests/test_live_detour.py
+@@ -303,3 +303,71 @@ def test_split_footprint_keeps_camera_strip_and_drift_limit(grid):
+     grid['state'][18,11,15]=-1
+     assert side(0.)=='clear'
+     assert side(.018)=='unknown_new'
++
++
++@pytest.mark.parametrize('stop', ['distance', 'timeout', 'epoch', 'corner', 'occupied', 'unknown'])
++def test_forward_offset_one_shot_rechecks_each_command(grid, stop):
++    from native_fls.live_detour import ForwardOffset
++    grid['soft_conflict'] = np.zeros_like(grid['pending_weak'])
++    gate = ForwardOffset()
++
++    def step(status='unknown_new', x=0.):
++        return gate.update(status, grid, grid['body'], 0., np.zeros(2), x)
++
++    assert step() == step() == 'unknown_new'
++    grid['stamp'] += 200_000_000
++    assert step() == 'offset_forward'
++    if stop == 'epoch':
++        grid['epoch'] = 'b'
++    elif stop == 'timeout':
++        grid['stamp'] += 5_000_000_001
++    elif stop in ('occupied', 'unknown'):
++        grid['state'][18,15,15] = 1 if stop == 'occupied' else -1
++        grid['measured'][18,15,15] = False
++    status = 'corner' if stop == 'corner' else 'unknown_new'
++    assert step(status, .051 if stop == 'distance' else 0.) == status
++    assert gate.done
++    assert step() == 'unknown_new'
++
++
++def test_forward_offset_requires_clear_projected_side(grid):
++    from native_fls.live_detour import ForwardOffset
++    grid['soft_conflict'] = np.zeros_like(grid['pending_weak'])
++    grid['state'][15,11,15] = -1
++    gate = ForwardOffset()
++    for i in range(3):
++        grid['stamp'] += 200_000_000
++        assert gate.update('unknown_new', grid, grid['body'], 0., np.zeros(2), 0.) == 'unknown_new'
++    assert gate.start is None
++
++
++def test_offset_waits_for_two_stationary_maps_and_yields_to_restart_gate(grid):
++    from native_fls.live_detour import ForwardOffset
++    grid['soft_conflict'] = np.zeros_like(grid['pending_weak'])
++    gate = ForwardOffset()
++
++    def step(drift=0., status='unknown_new'):
++        grid['stamp'] += 200_000_000
++        return gate.update(status, grid, grid['body'], 0., np.array([0., drift]), 0.)
++
++    assert step() == 'unknown_new'
++    assert step(.002) == 'unknown_new'
++    assert step() == 'unknown_new'
++    grid['epoch'] = 'b'
++    assert step() == 'unknown_new'
++    assert step() == 'offset_forward'
++    assert step(status='restart_wait') == 'restart_wait'
++    assert gate.done
++    assert step(status='right') == 'right'
++
++
++def test_pause_context_counts_once_without_future_samples():
++    from native_fls.score_detour import pause_context
++
++    def row(ms, reason, stream='odometry'):
++        return dict(event='snapshot', output_ns=ms*1_000_000, reason=reason, stream=stream)
++
++    snapshots = [row(99, 'late'), row(70, 'old'), row(100, 'depth', 'pressure'),
++                 row(101, 'future'), row(150, 'selected_source_admitted')]
++    assert pause_context([t*1_000_000 for t in (60, 100, 151, 152)], snapshots) == {
++        'unmatched': 2, 'late': 1, 'future': 1}
+diff --git a/stage3/tests/test_pipe_b0_bias_prior.py b/stage3/tests/test_pipe_b0_bias_prior.py
+index 11a0fe4..e87cd55 100644
+--- a/stage3/tests/test_pipe_b0_bias_prior.py
++++ b/stage3/tests/test_pipe_b0_bias_prior.py
+@@ -181,3 +181,11 @@ def test_only_prescan_accepts_live_detour_accel_trial(monkeypatch, capsys, presc
+         survey.main()
+     assert error.value.code == 2
+     assert expected in capsys.readouterr().err
++
++
++def test_offset_requires_prescan(monkeypatch, capsys):
++    monkeypatch.setattr(sys, 'argv', ['survey', '--detour-offset'])
++    with pytest.raises(SystemExit) as error:
++        survey.main()
++    assert error.value.code == 2
++    assert 'detour offset requires prescan' in capsys.readouterr().err

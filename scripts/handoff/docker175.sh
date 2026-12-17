@@ -25,7 +25,7 @@ cookie=$(mktemp)
 trap 'rm -f -- "$cookie"' EXIT
 xauth nlist "$DISPLAY" | sed 's/^..../ffff/' | xauth -f "$cookie" nmerge -
 [[ -s "$cookie" ]] || { echo 'Missing X11 authentication cookie' >&2; exit 1; }
-args+=(--env DISPLAY --env XAUTHORITY=/tmp/rov.xauth --env SDL_VIDEODRIVER=x11
+args+=(--env B0_DETOUR_OFFSET --env DISPLAY --env XAUTHORITY=/tmp/rov.xauth --env SDL_VIDEODRIVER=x11
        --volume "$cookie:/tmp/rov.xauth:ro" --volume /tmp/.X11-unix:/tmp/.X11-unix:ro)
 if [[ ${B0_GPU:-dri} == nvidia ]]; then
   args+=(--gpus all --env "NVIDIA_DRIVER_CAPABILITIES=graphics,display,utility,compute"

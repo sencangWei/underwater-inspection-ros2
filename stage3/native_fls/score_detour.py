@@ -1,4 +1,5 @@
 """Offline-only validation of live detour decisions, using unmodified bag poses."""
+from bisect import bisect_right
 from collections import Counter
 from pathlib import Path
 import csv
@@ -33,13 +34,28 @@ def right_intervals(pilot,start,end):
     return intervals
 
 
+def pause_context(losses, snapshots):
+    """Last rejected odometry sample in the preceding 50 ms, not causal attribution."""
+    rejected = sorted(((e['output_ns'], e['reason']) for e in snapshots
+                       if e.get('event') == 'snapshot' and e.get('stream') == 'odometry'
+                       and e.get('output_ns') is not None and e.get('reason')
+                       and e['reason'] != 'selected_source_admitted'), key=lambda pair: pair[0])
+    counts = Counter()
+    for stamp in losses:
+        i = bisect_right(rejected, stamp, key=lambda pair: pair[0]) - 1
+        matched = i >= 0 and stamp - rejected[i][0] <= 50_000_000
+        counts[rejected[i][1] if matched else 'unmatched'] += 1
+    return counts
+
+
 def score(run,trace=None):
     pilot=list(map(json.loads,(run/'pilot.jsonl').read_text().splitlines()))
     start,end=[e['source_ns'] for e in pilot if e['event'] in ('task_started','task_finished')]
     steps=[e for e in pilot if e['event']=='detour' and start<=e['source_ns']<end]
     moves=[e for e in steps if e['decision']=='right']
-    if any(not e['engaged'] or not 0<=e['source_ns']-e['map_ns']<=500_000_000 for e in moves):
-        raise ValueError('unverified right movement')
+    offsets=[e for e in steps if e['decision']=='offset_forward']
+    if any(not e['engaged'] or not 0<=e['source_ns']-e['map_ns']<=500_000_000 for e in moves+offsets):
+        raise ValueError('unverified detour movement')
     db=sqlite3.connect((run/'raw/raw_0.db3').resolve().as_uri()+'?mode=ro',uri=True)
     def poses(topic):
         return np.array([(s,m.pose.pose.position.x,m.pose.pose.position.y,m.pose.pose.position.z)
@@ -75,16 +91,24 @@ def score(run,trace=None):
                 writer.writerow([t,(t-start)/1e9,r['decision'],r['engaged'],
                                  (t-r['map_ns'])/1e6 if r['map_ns'] else '',matched(r),
                                  *r['force'],*r['local'],*(xy(t)-xy(start))])
+    losses = [e['source_ns'] for e in pilot if e['event']=='tracking_loss' and start <= e['source_ns'] < end]
+    rejected = None
+    if (run/'feedback.jsonl').is_file():
+        with (run/'feedback.jsonl').open() as stream:
+            rejected = pause_context(losses, map(json.loads, stream))
     result=dict(contact_messages=contacts,matched_right_reports=sum(map(matched,moves)),
                 matched_reports=sum(map(matched,steps)),reports=len(steps),completed=json.loads((run/'summary.json').read_text())['completed'],
                 task_s=(end-start)*1e-9,position=metrics(np.linalg.norm(error,axis=1)),
                 truth_displacement_m=(xy(end)-xy(start)).tolist(),
                 center_to_main_pier_surface_min_m=float(gap.min()),
-                pause_count=sum(e['event']=='tracking_loss' for e in pilot),
+                pause_count=len(losses),last_rejection_within_50ms=rejected,
                 decisions=Counter(e['decision'] for e in steps),
                 handoff=Counter(e['decision'] for e in steps if e['engaged']),
                 acoustic_factors=logs.count('[B0_ORBIT_FACTOR]'),
-                right_reports=len(moves))
+                right_reports=len(moves),offset_reports=len(offsets),
+                matched_offset_reports=sum(map(matched,offsets)),
+                last_decision=steps[-1]['decision'] if steps else None,
+                task_scope='local_step',full_detour_verified=False)
     intervals=right_intervals(pilot,start,end)
     durations=[(b-a)*1e-9 for a,b in intervals]
     if intervals:

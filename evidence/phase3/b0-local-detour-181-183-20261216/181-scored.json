@@ -1,0 +1,123 @@
+{
+  "contact_messages": 0,
+  "matched_right_reports": 49,
+  "matched_reports": 396,
+  "reports": 396,
+  "completed": true,
+  "task_s": 97.84500000000001,
+  "position": {
+    "n": 964,
+    "rmse_cm": 0.30833243681474015,
+    "p95_cm": 0.47239859321669475
+  },
+  "truth_displacement_m": [
+    1.8599246053845642,
+    0.12801343294202988
+  ],
+  "center_to_main_pier_surface_min_m": 1.2441990010609678,
+  "pause_count": 13,
+  "last_rejection_within_50ms": {
+    "svin2_motion_xy_velocity_uncertain": 1,
+    "stale_source_stamp": 12
+  },
+  "decisions": {
+    "eligible": 103,
+    "vertical": 18,
+    "stale_vel": 4,
+    "motion": 25,
+    "scan": 85,
+    "scan_blocked": 1,
+    "map_age": 51,
+    "invalid_motion": 3,
+    "unknown_new": 55,
+    "restart_wait": 2,
+    "right": 49
+  },
+  "handoff": {
+    "map_age": 2,
+    "invalid_motion": 3,
+    "unknown_new": 55,
+    "restart_wait": 2,
+    "right": 49
+  },
+  "acoustic_factors": 0,
+  "right_reports": 49,
+  "offset_reports": 0,
+  "matched_offset_reports": 0,
+  "last_decision": "unknown_new",
+  "task_scope": "local_step",
+  "full_detour_verified": false,
+  "first_command_before": {
+    "seconds": 72.295,
+    "truth_ne_m": [
+      1.8231560641774802,
+      -0.002048459439723506
+    ],
+    "horizontal": {
+      "n": 708,
+      "rmse_cm": 0.2641914942047423,
+      "p95_cm": 0.431618820905973
+    }
+  },
+  "right_commands": [
+    {
+      "seconds": 0.14,
+      "truth_ne_m": [
+        0.002140871468436778,
+        -8.554474993793023e-06
+      ],
+      "horizontal": {
+        "n": 1,
+        "rmse_cm": 0.3081568988075044,
+        "p95_cm": 0.3081568988075044
+      }
+    },
+    {
+      "seconds": 1.02,
+      "truth_ne_m": [
+        0.009985227348306314,
+        0.00359615546223471
+      ],
+      "horizontal": {
+        "n": 10,
+        "rmse_cm": 0.3011393060972457,
+        "p95_cm": 0.3509464333957389
+      }
+    },
+    {
+      "seconds": 10.73,
+      "truth_ne_m": [
+        0.012412144251506607,
+        0.10869748609488658
+      ],
+      "horizontal": {
+        "n": 107,
+        "rmse_cm": 0.4231076149328726,
+        "p95_cm": 0.5417849050119227
+      }
+    }
+  ],
+  "after_last_command": {
+    "seconds": 13.170000000000002,
+    "truth_ne_m": [
+      0.00751505335483138,
+      0.016297918491256835
+    ],
+    "horizontal": {
+      "n": 132,
+      "rmse_cm": 0.4026325521873192,
+      "p95_cm": 0.49625523147383543
+    }
+  },
+  "right_intervals": 3,
+  "longest_right_s": 10.73,
+  "total_right_s": 11.89,
+  "first_right_s": 72.295,
+  "right_map_age_max_ms": 405.0,
+  "right_force_peak_N": 1.5988771064272513,
+  "truth_after_handoff_m": [
+    0.03676854120708395,
+    0.1300618923817534
+  ],
+  "max_right_m": 0.1304043115379175
+}

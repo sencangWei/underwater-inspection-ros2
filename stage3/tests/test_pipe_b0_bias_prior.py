@@ -181,3 +181,11 @@ def test_only_prescan_accepts_live_detour_accel_trial(monkeypatch, capsys, presc
         survey.main()
     assert error.value.code == 2
     assert expected in capsys.readouterr().err
+
+
+def test_offset_requires_prescan(monkeypatch, capsys):
+    monkeypatch.setattr(sys, 'argv', ['survey', '--detour-offset'])
+    with pytest.raises(SystemExit) as error:
+        survey.main()
+    assert error.value.code == 2
+    assert 'detour offset requires prescan' in capsys.readouterr().err

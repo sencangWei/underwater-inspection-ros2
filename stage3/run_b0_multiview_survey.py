@@ -468,6 +468,7 @@ def main():
     ap.add_argument('--pipe-full-qr-build', type=Path, help='pin the isolated full-state QR candidate for the early survey')
     ap.add_argument('--site-survey',action='store_true',help='B0 full-site survey using the dual-pier sensor profile')
     ap.add_argument('--sonar-sweep',action='store_true',help='B0 vertical-fan multi-height pier passes and crate face')
+    ap.add_argument('--detour-offset',action='store_true',help='B0 one bounded forward reposition if the side strip remains unknown')
     ap.add_argument('--detour-prescan',action='store_true',help='B0 early starboard observation during detour approach')
     ap.add_argument('--guarded-sweep',choices=('wall','orbit','full','quick','pier','detour','approach','area','crate','perimeter','pipe-return'),
                     help='B0 weak-match gate, motion guard and wall tracking, prefix or full route')
@@ -510,6 +511,8 @@ def main():
                         and args.b0_camera_hz == 10 and args.b0_solve_stride == 1
                         and args.pillar_fls_hz == 20
                         and (args.b0_imu_hz, args.b0_physics_hz) == (200, 200))
+    if args.detour_offset and not args.detour_prescan:
+        ap.error('detour offset requires prescan')
     if args.detour_prescan and args.guarded_sweep!='detour':
         ap.error('prescan requires detour')
     pier_capture = args.guarded_sweep in ('pier','detour','approach')
@@ -1275,6 +1278,8 @@ def main():
                         elif args.guarded_sweep == 'detour':
                             if args.detour_prescan:
                                 (conf/'detour-prescan').touch()
+                                if args.detour_offset:
+                                    (conf/'detour-offset').touch()
                             (conf/'b0_face_flow').touch()
                             shutil.copy2(HERE/'native_fls/station.py',conf/'station.py')
                             shutil.copy2(HERE/'native_fls/live_detour.py',conf/'live_detour.py')

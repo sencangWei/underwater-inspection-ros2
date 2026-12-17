@@ -1,0 +1,214 @@
+cell [ 1.55  0.35 -2.45] 0 0 0 0 0 0 False
+cell [ 1.65  0.35 -2.75] -8 8 25 3 2 0 True
+cell [ 1.65  0.35 -2.45] 0 0 0 0 0 0 False
+cell [ 1.65  0.35 -2.35] -8 9 8 3 2 0 True
+cell [ 1.65  0.35 -2.25] -8 16 5 3 2 0 True
+cell [ 1.75  0.35 -2.55] -1 1 2 3 2 0 True
+cell [ 1.75  0.35 -2.35] -1 1 33 3 2 0 True
+cell [ 1.75  0.35 -2.25] -8 21 9 3 2 0 True
+cell [ 1.95  0.35 -2.35] -8 28 3 3 2 0 True
+4143184250000 unknown_new unknown_new 0 2 7
+4143484250000 right clear 0 0 0
+4143634250000 right clear 0 0 0
+4143784250000 right clear 0 0 0
+4144084250000 right clear 0 0 0
+4144434250000 right clear 0 0 0
+4144584250000 right clear 0 0 0
+4144934250000 right clear 0 0 0
+4145084250000 right clear 0 0 0
+4145434250000 right clear 0 0 0
+4145584250000 right clear 0 0 0
+4145934250000 right clear 0 0 0
+4146084250000 right clear 0 0 0
+4146434250000 right clear 0 0 0
+4146584250000 right clear 0 0 0
+4146934250000 right clear 0 0 0
+4147134250000 right clear 0 0 0
+4147484250000 right clear 0 0 0
+4147784250000 right clear 0 0 0
+4147934250000 right clear 0 0 0
+4148234250000 right clear 0 0 0
+4148384250000 right clear 0 0 0
+4148729250000 right clear 0 0 0
+4148884250000 right clear 0 0 0
+4149384250000 right clear 0 0 0
+4149584250000 right clear 0 0 0
+4149934250000 right clear 0 0 0
+4150084250000 right clear 0 0 0
+4150234250000 right clear 0 0 0
+4150584250000 right clear 0 0 0
+4150884250000 right clear 0 0 0
+4151184250000 right clear 0 0 0
+4151529250000 right clear 0 0 0
+4151684250000 right clear 0 0 0
+4151984250000 right clear 0 0 0
+4152179250000 right clear 0 0 0
+4152484250000 right clear 0 0 0
+4152679250000 right clear 0 0 0
+4152984250000 right clear 0 0 0
+4153134250000 right clear 0 0 0
+4153484250000 right clear 0 0 0
+4153829250000 right clear 0 0 0
+4153984250000 right clear 0 0 0
+4154134250000 right clear 0 0 0
+4154434250000 right clear 0 0 0
+4154734250000 right clear 0 0 0
+4154934250000 right clear 0 0 0
+4155084250000 unknown_new clear 0 0 0
+4155234250000 unknown_new clear 0 0 0
+cell [ 1.95 -0.55 -2.35] -8 37 21 3 3 0 True
+cell [ 2.15 -0.55 -2.45] -8 2 14 3 3 0 True
+4155584250000 unknown_new unknown_new 0 0 2
+cell [ 1.95 -0.55 -2.35] -8 37 21 3 3 0 True
+cell [ 2.15 -0.55 -2.45] -8 2 14 3 3 0 True
+4155934250000 unknown_new unknown_new 0 0 2
+cell [ 1.95 -0.55 -2.35] -8 37 21 3 3 0 True
+cell [ 2.15 -0.55 -2.45] -8 2 14 3 3 0 True
+4156084250000 unknown_new unknown_new 0 0 2
+cell [ 1.95 -0.55 -2.35] -8 37 21 3 3 0 True
+cell [ 2.15 -0.55 -2.45] -8 2 14 3 3 0 True
+4156429250000 unknown_new unknown_new 0 0 2
+cell [ 1.95 -0.55 -2.35] -8 37 21 3 3 0 True
+cell [ 2.15 -0.55 -2.45] -8 2 14 3 3 0 True
+4156584250000 unknown_new unknown_new 0 0 2
+cell [ 1.95 -0.55 -2.35] -8 37 21 3 3 0 True
+cell [ 2.15 -0.55 -2.45] -8 2 14 3 3 0 True
+4156929250000 unknown_new unknown_new 0 0 2
+cell [ 1.95 -0.55 -2.35] -8 37 21 3 3 0 True
+cell [ 2.15 -0.55 -2.45] -8 2 14 3 3 0 True
+4157084250000 unknown_new unknown_new 0 0 2
+cell [ 1.95 -0.55 -2.35] -8 37 21 3 3 0 True
+cell [ 2.15 -0.55 -2.45] -8 2 14 3 3 0 True
+4157434250000 unknown_new unknown_new 0 0 2
+cell [ 1.95 -0.55 -2.35] -8 37 21 3 3 0 True
+cell [ 2.15 -0.55 -2.45] -8 2 14 3 3 0 True
+4157734250000 unknown_new unknown_new 0 0 2
+cell [ 1.95 -0.55 -2.35] -8 37 21 3 3 0 True
+cell [ 2.15 -0.55 -2.45] -8 2 14 3 3 0 True
+4157934250000 unknown_new unknown_new 0 0 2
+cell [ 1.95 -0.55 -2.35] -8 37 21 3 3 0 True
+cell [ 2.15 -0.55 -2.45] -8 2 14 3 3 0 True
+4158234250000 unknown_new unknown_new 0 0 2
+cell [ 1.95 -0.55 -2.35] -8 37 21 3 3 0 True
+cell [ 2.15 -0.55 -2.45] -8 2 14 3 3 0 True
+4158429250000 unknown_new unknown_new 0 0 2
+cell [ 1.95 -0.55 -2.35] -8 37 21 3 3 0 True
+cell [ 2.15 -0.55 -2.45] -8 2 14 3 3 0 True
+4158734250000 unknown_new unknown_new 0 0 2
+cell [ 1.95 -0.55 -2.35] -8 37 21 3 3 0 True
+cell [ 2.15 -0.55 -2.45] -8 2 14 3 3 0 True
+4158929250000 unknown_new unknown_new 0 0 2
+cell [ 1.95 -0.55 -2.35] -8 37 21 3 3 0 True
+cell [ 2.15 -0.55 -2.45] -8 2 14 3 3 0 True
+4159234250000 unknown_new unknown_new 0 0 2
+cell [ 1.95 -0.55 -2.35] -8 37 21 3 3 0 True
+cell [ 2.15 -0.55 -2.45] -8 2 14 3 3 0 True
+4159429250000 unknown_new unknown_new 0 0 2
+cell [ 1.95 -0.55 -2.35] -8 37 21 3 3 0 True
+cell [ 2.15 -0.55 -2.45] -8 2 14 3 3 0 True
+4159734250000 unknown_new unknown_new 0 0 2
+cell [ 1.95 -0.55 -2.35] -8 37 21 3 3 0 True
+cell [ 2.15 -0.55 -2.45] -8 2 14 3 3 0 True
+4159929250000 unknown_new unknown_new 0 0 2
+cell [ 1.95 -0.55 -2.35] -8 37 21 3 3 0 True
+cell [ 2.15 -0.55 -2.45] -8 2 14 3 3 0 True
+4160234250000 unknown_new unknown_new 0 0 2
+cell [ 1.95 -0.55 -2.35] -8 37 21 3 3 0 True
+cell [ 2.15 -0.55 -2.45] -8 2 14 3 3 0 True
+4160429250000 unknown_new unknown_new 0 0 2
+cell [ 1.95 -0.55 -2.35] -8 37 21 3 3 0 True
+cell [ 2.15 -0.55 -2.45] -8 2 14 3 3 0 True
+4160734250000 unknown_new unknown_new 0 0 2
+cell [ 1.95 -0.55 -2.35] -8 37 21 3 3 0 True
+cell [ 2.15 -0.55 -2.45] -8 2 14 3 3 0 True
+4161084250000 unknown_new unknown_new 0 0 2
+cell [ 1.95 -0.55 -2.35] -8 37 21 3 3 0 True
+cell [ 2.15 -0.55 -2.45] -8 2 14 3 3 0 True
+4161234250000 unknown_new unknown_new 0 0 2
+cell [ 1.95 -0.55 -2.35] -8 37 21 3 3 0 True
+cell [ 2.15 -0.55 -2.45] -8 2 14 3 3 0 True
+4161584250000 unknown_new unknown_new 0 0 2
+cell [ 1.95 -0.55 -2.35] -8 37 21 3 3 0 True
+cell [ 2.15 -0.55 -2.45] -8 2 14 3 3 0 True
+4161734250000 unknown_new unknown_new 0 0 2
+cell [ 1.95 -0.55 -2.35] -8 37 21 3 3 0 True
+cell [ 2.15 -0.55 -2.45] -8 2 14 3 3 0 True
+4162084250000 unknown_new unknown_new 0 0 2
+cell [ 1.95 -0.55 -2.35] -8 37 21 3 3 0 True
+cell [ 2.15 -0.55 -2.45] -8 2 14 3 3 0 True
+4162234250000 unknown_new unknown_new 0 0 2
+cell [ 1.95 -0.55 -2.35] -8 37 21 3 3 0 True
+cell [ 2.15 -0.55 -2.45] -8 2 14 3 3 0 True
+4162579250000 unknown_new unknown_new 0 0 2
+cell [ 1.95 -0.55 -2.35] -8 37 21 3 3 0 True
+cell [ 2.15 -0.55 -2.45] -8 2 14 3 3 0 True
+4162734250000 unknown_new unknown_new 0 0 2
+cell [ 1.95 -0.55 -2.35] -8 37 21 3 3 0 True
+cell [ 2.15 -0.55 -2.45] -8 2 14 3 3 0 True
+4163079250000 unknown_new unknown_new 0 0 2
+cell [ 1.95 -0.55 -2.35] -8 37 21 3 3 0 True
+cell [ 2.15 -0.55 -2.45] -8 2 14 3 3 0 True
+4163384250000 unknown_new unknown_new 0 0 2
+cell [ 1.95 -0.55 -2.35] -8 37 21 3 3 0 True
+cell [ 2.15 -0.55 -2.45] -8 2 14 3 3 0 True
+4163579250000 unknown_new unknown_new 0 0 2
+cell [ 1.95 -0.55 -2.35] -8 37 21 3 3 0 True
+cell [ 2.15 -0.55 -2.45] -8 2 14 3 3 0 True
+4163884250000 unknown_new unknown_new 0 0 2
+cell [ 1.95 -0.55 -2.35] -8 37 21 3 3 0 True
+cell [ 2.15 -0.55 -2.45] -8 2 14 3 3 0 True
+4164079250000 unknown_new unknown_new 0 0 2
+cell [ 1.95 -0.55 -2.35] -8 37 21 3 3 0 True
+cell [ 2.15 -0.55 -2.45] -8 2 14 3 3 0 True
+4164384250000 unknown_new unknown_new 0 0 2
+cell [ 1.95 -0.55 -2.35] -8 37 21 3 3 0 True
+cell [ 2.15 -0.55 -2.45] -8 2 14 3 3 0 True
+4164579250000 unknown_new unknown_new 0 0 2
+cell [ 1.95 -0.55 -2.35] -8 37 21 3 3 0 True
+cell [ 2.15 -0.55 -2.45] -8 2 14 3 3 0 True
+4164884250000 unknown_new unknown_new 0 0 2
+cell [ 1.95 -0.55 -2.35] -8 37 21 3 3 0 True
+cell [ 2.15 -0.55 -2.45] -8 2 14 3 3 0 True
+4165079250000 unknown_new unknown_new 0 0 2
+cell [ 1.95 -0.55 -2.35] -8 37 21 3 3 0 True
+cell [ 2.15 -0.55 -2.45] -8 2 14 3 3 0 True
+4165384250000 unknown_new unknown_new 0 0 2
+cell [ 1.95 -0.55 -2.35] -8 37 21 3 3 0 True
+cell [ 2.15 -0.55 -2.45] -8 2 14 3 3 0 True
+4165579250000 unknown_new unknown_new 0 0 2
+cell [ 1.95 -0.55 -2.35] -8 37 21 3 3 0 True
+cell [ 2.15 -0.55 -2.45] -8 2 14 3 3 0 True
+4165884250000 unknown_new unknown_new 0 0 2
+cell [ 1.95 -0.55 -2.35] -8 37 21 3 3 0 True
+cell [ 2.15 -0.55 -2.45] -8 2 14 3 3 0 True
+4166079250000 unknown_new unknown_new 0 0 2
+cell [ 1.95 -0.55 -2.35] -8 37 21 3 3 0 True
+cell [ 2.15 -0.55 -2.45] -8 2 14 3 3 0 True
+4166384250000 unknown_new unknown_new 0 0 2
+cell [ 1.95 -0.55 -2.35] -8 37 21 3 3 0 True
+cell [ 2.15 -0.55 -2.45] -8 2 14 3 3 0 True
+4166579250000 unknown_new unknown_new 0 0 2
+cell [ 1.95 -0.55 -2.35] -8 37 21 3 3 0 True
+cell [ 2.15 -0.55 -2.45] -8 2 14 3 3 0 True
+4166884250000 unknown_new unknown_new 0 0 2
+cell [ 1.95 -0.55 -2.35] -8 37 21 3 3 0 True
+cell [ 2.15 -0.55 -2.45] -8 2 14 3 3 0 True
+4167229250000 unknown_new unknown_new 0 0 2
+cell [ 1.95 -0.55 -2.35] -8 37 21 3 3 0 True
+cell [ 2.15 -0.55 -2.45] -8 2 14 3 3 0 True
+4167384250000 unknown_new unknown_new 0 0 2
+cell [ 1.95 -0.55 -2.35] -8 37 21 3 3 0 True
+cell [ 2.15 -0.55 -2.45] -8 2 14 3 3 0 True
+4167534250000 unknown_new unknown_new 0 0 2
+cell [ 1.95 -0.55 -2.35] -8 37 21 3 3 0 True
+cell [ 2.15 -0.55 -2.45] -8 2 14 3 3 0 True
+4167884250000 unknown_new unknown_new 0 0 2
+cell [ 1.95 -0.55 -2.35] -8 37 21 3 3 0 True
+cell [ 2.15 -0.55 -2.45] -8 2 14 3 3 0 True
+4168229250000 unknown_new unknown_new 0 0 2
+cell [ 1.95 -0.55 -2.35] -8 37 21 3 3 0 True
+cell [ 2.15 -0.55 -2.45] -8 2 14 3 3 0 True
+4168379250000 unknown_new unknown_new 0 0 2
+cell [ 1.95 -0.55 -2.35] -8 37 21 3 3 0 True
+cell [ 2.15 -0.55 -2.45] -8 2 14 3 3 0 True
+4168534250000 unknown_new unknown_new 0 0 2

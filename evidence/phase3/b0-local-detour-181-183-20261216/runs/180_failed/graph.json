@@ -1,0 +1,290 @@
+{
+  "/bluerov2/odometry": {
+    "publishers": [
+      {
+        "node": "stonefish_simulator",
+        "namespace": "/stage1_sim",
+        "type": "nav_msgs/msg/Odometry",
+        "gid": "010f7f013700137300000000000016030000000000000000"
+      }
+    ],
+    "subscribers": [
+      {
+        "node": "rosbag2_recorder",
+        "namespace": "/",
+        "type": "nav_msgs/msg/Odometry",
+        "gid": "010f7f013000e7db00000000000020040000000000000000"
+      }
+    ]
+  },
+  "/stage2_vio/okvis_odometry": {
+    "publishers": [
+      {
+        "node": "okvis_node",
+        "namespace": "/stage2_vio",
+        "type": "nav_msgs/msg/Odometry",
+        "gid": "010f7f013200bb740000000000001b030000000000000000"
+      }
+    ],
+    "subscribers": [
+      {
+        "node": "rosbag2_recorder",
+        "namespace": "/",
+        "type": "nav_msgs/msg/Odometry",
+        "gid": "010f7f013000e7db00000000000012040000000000000000"
+      },
+      {
+        "node": "stage2_feedback_contract",
+        "namespace": "/",
+        "type": "nav_msgs/msg/Odometry",
+        "gid": "010f7f013300479f00000000000017040000000000000000"
+      }
+    ]
+  },
+  "/stage2/feedback/odometry": {
+    "publishers": [
+      {
+        "node": "stage2_feedback_contract",
+        "namespace": "/",
+        "type": "nav_msgs/msg/Odometry",
+        "gid": "010f7f013300479f00000000000011030000000000000000"
+      }
+    ],
+    "subscribers": [
+      {
+        "node": "live_pillar_cloud",
+        "namespace": "/",
+        "type": "nav_msgs/msg/Odometry",
+        "gid": "010f7f013600c07800000000000016040000000000000000"
+      },
+      {
+        "node": "rosbag2_recorder",
+        "namespace": "/",
+        "type": "nav_msgs/msg/Odometry",
+        "gid": "010f7f013000e7db00000000000016040000000000000000"
+      },
+      {
+        "node": "stage2_comparison_pilot",
+        "namespace": "/",
+        "type": "nav_msgs/msg/Odometry",
+        "gid": "010f7f013400de2500000000000015040000000000000000"
+      }
+    ]
+  },
+  "/stage2/feedback/status": {
+    "publishers": [
+      {
+        "node": "stage2_feedback_contract",
+        "namespace": "/",
+        "type": "std_msgs/msg/String",
+        "gid": "010f7f013300479f00000000000012030000000000000000"
+      }
+    ],
+    "subscribers": [
+      {
+        "node": "live_pillar_cloud",
+        "namespace": "/",
+        "type": "std_msgs/msg/String",
+        "gid": "010f7f013600c07800000000000017040000000000000000"
+      },
+      {
+        "node": "rosbag2_recorder",
+        "namespace": "/",
+        "type": "std_msgs/msg/String",
+        "gid": "010f7f013000e7db00000000000017040000000000000000"
+      },
+      {
+        "node": "stage2_comparison_pilot",
+        "namespace": "/",
+        "type": "std_msgs/msg/String",
+        "gid": "010f7f013400de2500000000000016040000000000000000"
+      }
+    ]
+  },
+  "/stage2/feedback/depth": {
+    "publishers": [
+      {
+        "node": "stage2_feedback_contract",
+        "namespace": "/",
+        "type": "sensor_msgs/msg/FluidPressure",
+        "gid": "010f7f013300479f00000000000013030000000000000000"
+      }
+    ],
+    "subscribers": [
+      {
+        "node": "rosbag2_recorder",
+        "namespace": "/",
+        "type": "sensor_msgs/msg/FluidPressure",
+        "gid": "010f7f013000e7db00000000000015040000000000000000"
+      },
+      {
+        "node": "stage2_comparison_pilot",
+        "namespace": "/",
+        "type": "sensor_msgs/msg/FluidPressure",
+        "gid": "010f7f013400de2500000000000017040000000000000000"
+      }
+    ]
+  },
+  "/stage2/feedback/svin2_pressure": {
+    "publishers": [
+      {
+        "node": "stage2_feedback_contract",
+        "namespace": "/",
+        "type": "sensor_msgs/msg/FluidPressure",
+        "gid": "010f7f013300479f00000000000014030000000000000000"
+      }
+    ],
+    "subscribers": [
+      {
+        "node": "rosbag2_recorder",
+        "namespace": "/",
+        "type": "sensor_msgs/msg/FluidPressure",
+        "gid": "010f7f013000e7db00000000000018040000000000000000"
+      },
+      {
+        "node": "okvis_node",
+        "namespace": "/stage2_vio",
+        "type": "sensor_msgs/msg/FluidPressure",
+        "gid": "010f7f013200bb7400000000000024040000000000000000"
+      }
+    ]
+  },
+  "/bluerov2/pressure": {
+    "publishers": [
+      {
+        "node": "stonefish_simulator",
+        "namespace": "/stage1_sim",
+        "type": "sensor_msgs/msg/FluidPressure",
+        "gid": "010f7f01370013730000000000001c030000000000000000"
+      }
+    ],
+    "subscribers": [
+      {
+        "node": "rosbag2_recorder",
+        "namespace": "/",
+        "type": "sensor_msgs/msg/FluidPressure",
+        "gid": "010f7f013000e7db0000000000002e040000000000000000"
+      },
+      {
+        "node": "stage2_feedback_contract",
+        "namespace": "/",
+        "type": "sensor_msgs/msg/FluidPressure",
+        "gid": "010f7f013300479f00000000000016040000000000000000"
+      }
+    ]
+  },
+  "/bluerov2/thruster_manager/input_stamped": {
+    "publishers": [
+      {
+        "node": "stage2_comparison_pilot",
+        "namespace": "/",
+        "type": "geometry_msgs/msg/WrenchStamped",
+        "gid": "010f7f013400de2500000000000011030000000000000000"
+      }
+    ],
+    "subscribers": [
+      {
+        "node": "rosbag2_recorder",
+        "namespace": "/",
+        "type": "geometry_msgs/msg/WrenchStamped",
+        "gid": "010f7f013000e7db0000000000001b040000000000000000"
+      },
+      {
+        "node": "thruster_allocator",
+        "namespace": "/bluerov2",
+        "type": "geometry_msgs/msg/WrenchStamped",
+        "gid": "010f7f018200cb3d00000000000012040000000000000000"
+      }
+    ]
+  },
+  "/clock": {
+    "publishers": [
+      {
+        "node": "stonefish_simulator",
+        "namespace": "/stage1_sim",
+        "type": "rosgraph_msgs/msg/Clock",
+        "gid": "010f7f013700137300000000000014030000000000000000"
+      }
+    ],
+    "subscribers": [
+      {
+        "node": "live_pillar_cloud",
+        "namespace": "/",
+        "type": "rosgraph_msgs/msg/Clock",
+        "gid": "010f7f013600c07800000000000005040000000000000000"
+      },
+      {
+        "node": "rosbag2_recorder",
+        "namespace": "/",
+        "type": "rosgraph_msgs/msg/Clock",
+        "gid": "010f7f013000e7db00000000000014040000000000000000"
+      },
+      {
+        "node": "stage2_comparison_pilot",
+        "namespace": "/",
+        "type": "rosgraph_msgs/msg/Clock",
+        "gid": "010f7f013400de2500000000000014040000000000000000"
+      },
+      {
+        "node": "stage2_feedback_contract",
+        "namespace": "/",
+        "type": "rosgraph_msgs/msg/Clock",
+        "gid": "010f7f013300479f00000000000015040000000000000000"
+      },
+      {
+        "node": "thruster_allocator",
+        "namespace": "/bluerov2",
+        "type": "rosgraph_msgs/msg/Clock",
+        "gid": "010f7f018200cb3d00000000000005040000000000000000"
+      },
+      {
+        "node": "stonefish_simulator",
+        "namespace": "/stage1_sim",
+        "type": "rosgraph_msgs/msg/Clock",
+        "gid": "010f7f013700137300000000000011040000000000000000"
+      },
+      {
+        "node": "okvis_node",
+        "namespace": "/stage2_vio",
+        "type": "rosgraph_msgs/msg/Clock",
+        "gid": "010f7f013200bb7400000000000011040000000000000000"
+      },
+      {
+        "node": "transform_listener_impl_650c47667c70",
+        "namespace": "/stage2_vio",
+        "type": "rosgraph_msgs/msg/Clock",
+        "gid": "010f7f013200bb7400000000000026040000000000000000"
+      }
+    ]
+  },
+  "/tf": {
+    "publishers": [
+      {
+        "node": "stonefish_simulator",
+        "namespace": "/stage1_sim",
+        "type": "tf2_msgs/msg/TFMessage",
+        "gid": "010f7f013700137300000000000013030000000000000000"
+      }
+    ],
+    "subscribers": [
+      {
+        "node": "rosbag2_recorder",
+        "namespace": "/",
+        "type": "tf2_msgs/msg/TFMessage",
+        "gid": "010f7f013000e7db00000000000013040000000000000000"
+      }
+    ]
+  },
+  "/tf_static": {
+    "publishers": [],
+    "subscribers": []
+  },
+  "/stage3/b1_fiducial/odometry": {
+    "publishers": [],
+    "subscribers": []
+  },
+  "/stage3/b1_fiducial/quality": {
+    "publishers": [],
+    "subscribers": []
+  }
+}

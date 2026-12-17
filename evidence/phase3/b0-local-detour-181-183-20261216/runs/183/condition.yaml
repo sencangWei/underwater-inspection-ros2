@@ -1,0 +1,23 @@
+case: B0
+label: "\u6E05\u6C34\u65E0\u6D41"
+jerlov: 0.1
+current:
+  ned_mps:
+  - 0.0
+  - 0.0
+  - 0.0
+  profile: uniform
+features:
+  dvl: false
+  usbl: false
+  moving_obstacle: false
+  wake: false
+spawn_ned_m:
+- -5.15
+- 0.0
+- 2.5
+camera_profile: 720p
+camera_readback: rgba
+stereo_async_readback: true
+spectator_hz: null
+feedback_source: svin2

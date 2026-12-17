@@ -79,6 +79,56 @@ def direction(grid,now,epoch,pos,yaw,drift,*,damped=False,weight_isolated=False,
     return 'right' if result['reason']=='clear' else result['reason']
 
 
+class ForwardOffset:
+    """One bounded B0 reposition, only after a persistent unknown side strip."""
+    distance = .05
+
+    def __init__(self):
+        self.first = None
+        self.start = None
+        self.done = False
+
+    def update(self, status, grid, pos, yaw, drift, forward):
+        # direction() already verified the live pose, time, preview and side path.
+        if self.done or status not in ('unknown_new', 'restart_margin'):
+            self.first = None
+            if self.start is not None:
+                self.done = True
+            return status
+        epoch, stamp = str(grid['epoch']), int(grid['stamp'])
+        if self.start is None:
+            if status != 'unknown_new' or np.linalg.norm(drift) > .001:
+                self.first = None
+                return status
+            if (self.first is None or self.first[0] != epoch
+                    or not 0 <= stamp-self.first[1] <= 500_000_000):
+                self.first = epoch, stamp
+                return status
+            if stamp == self.first[1]:
+                return status
+            # This hypothetical stopped pose only selects a candidate. It
+            # never authorizes a lateral command or marks a voxel free.
+            end = pos + np.r_[world_xy(yaw, [self.distance, 0.]), 0.]
+            side = probe(grid, end, world_xy(yaw, [0., -1.]), np.zeros(2), yaw,
+                         limit=SIDE_SPEED, reconcile=True, retreat=True, damped=True,
+                         weight_isolated=True, restart=True, b0_footprint=True)
+            if side['reason'] != 'clear':
+                return status
+            self.start = epoch, stamp, forward
+        key, initial, origin = self.start
+        if (epoch != key or not 0 <= stamp-initial <= 5_000_000_000
+                or not -.01 <= forward-origin < self.distance):
+            self.done = True
+            return status
+        # Re-evaluate the full forward stopping envelope on every command.
+        step = probe(grid, pos, world_xy(yaw, [1., 0.]), drift, yaw,
+                     limit=SIDE_SPEED, reconcile=True)
+        if step['reason'] != 'clear':
+            self.done = True
+            return status
+        return 'offset_forward'
+
+
 class RestartGate:
     """Recheck the edge of an unknown strip before resuming a side step."""
     def __init__(self):
@@ -141,6 +191,7 @@ def configure(node,run):
     engaged=False
     brake=StationBrake()
     restart=RestartGate()
+    offset=ForwardOffset() if prescan and (run/'config_snapshot/detour-offset').exists() else None
 
     def controlled(target,pose,velocity,dt):
         nonlocal last,previous,cache,version,engaged
@@ -189,14 +240,16 @@ def configure(node,run):
         engaged |= status=='right' or local[0]>=1.80
         if engaged and prescan:
             status=restart.update(status,cache,pos,yaw,drift,prescan)
+            if offset is not None:
+                status=offset.update(status,cache,pos,yaw,drift,local[0])
         mode='off'
-        if status=='right' or not engaged:
+        if status in ('right','offset_forward') or not engaged:
             brake.reset()
         if engaged or status.startswith('stale_') or status in ('corner','pressure'):
             if local[1]>=.45:
                 status='limit'
-            delta=world_xy(state[5],[0.,SIDE_SPEED])
-            tau[:2]=velocity_wrench(state[5],vel[:2],delta,brake=status!='right')
+            delta=world_xy(state[5],[SIDE_SPEED,0.] if status=='offset_forward' else [0.,SIDE_SPEED])
+            tau[:2]=velocity_wrench(state[5],vel[:2],delta,brake=status not in ('right','offset_forward'))
             if (engaged and status in ('unknown_new','no_preview','no_side_path','restart_wait','restart_margin')
                     and cache is not None and drift is not None):
                 mode=brake.apply(now,node.health[tick].get('clock_map_id'),cache,state,vel,tau)

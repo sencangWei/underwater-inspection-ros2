@@ -36,7 +36,9 @@ if [[ "$seq" == --check ]]; then
   glxinfo -B
   exit 0
 fi
-exec python3 stage3/run_b0_multiview_survey.py "${cpu[@]}" --pipe-display-hz 5 --b0-accel-prior --domain 211 --sequence "$seq" --evidence-root "$root" \
+trial=()
+if [[ ${B0_DETOUR_OFFSET:-0} == 1 ]]; then trial+=(--detour-offset); fi
+exec python3 stage3/run_b0_multiview_survey.py "${trial[@]}" "${cpu[@]}" --pipe-display-hz 5 --b0-accel-prior --domain 211 --sequence "$seq" --evidence-root "$root" \
  --b0-live-orbit --rear-pillar --pillar-rings --pillar-corners \
  --pillar-fls --pillar-fls-hz 20 --pillar-estimator vio-pressure --pillar-full-budget \
  --pipe-dispatch-on-pair --pipe-stereo-poll-build .local/dual-fls41-poll/build_provenance.json \

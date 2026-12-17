@@ -303,3 +303,71 @@ def test_split_footprint_keeps_camera_strip_and_drift_limit(grid):
     grid['state'][18,11,15]=-1
     assert side(0.)=='clear'
     assert side(.018)=='unknown_new'
+
+
+@pytest.mark.parametrize('stop', ['distance', 'timeout', 'epoch', 'corner', 'occupied', 'unknown'])
+def test_forward_offset_one_shot_rechecks_each_command(grid, stop):
+    from native_fls.live_detour import ForwardOffset
+    grid['soft_conflict'] = np.zeros_like(grid['pending_weak'])
+    gate = ForwardOffset()
+
+    def step(status='unknown_new', x=0.):
+        return gate.update(status, grid, grid['body'], 0., np.zeros(2), x)
+
+    assert step() == step() == 'unknown_new'
+    grid['stamp'] += 200_000_000
+    assert step() == 'offset_forward'
+    if stop == 'epoch':
+        grid['epoch'] = 'b'
+    elif stop == 'timeout':
+        grid['stamp'] += 5_000_000_001
+    elif stop in ('occupied', 'unknown'):
+        grid['state'][18,15,15] = 1 if stop == 'occupied' else -1
+        grid['measured'][18,15,15] = False
+    status = 'corner' if stop == 'corner' else 'unknown_new'
+    assert step(status, .051 if stop == 'distance' else 0.) == status
+    assert gate.done
+    assert step() == 'unknown_new'
+
+
+def test_forward_offset_requires_clear_projected_side(grid):
+    from native_fls.live_detour import ForwardOffset
+    grid['soft_conflict'] = np.zeros_like(grid['pending_weak'])
+    grid['state'][15,11,15] = -1
+    gate = ForwardOffset()
+    for i in range(3):
+        grid['stamp'] += 200_000_000
+        assert gate.update('unknown_new', grid, grid['body'], 0., np.zeros(2), 0.) == 'unknown_new'
+    assert gate.start is None
+
+
+def test_offset_waits_for_two_stationary_maps_and_yields_to_restart_gate(grid):
+    from native_fls.live_detour import ForwardOffset
+    grid['soft_conflict'] = np.zeros_like(grid['pending_weak'])
+    gate = ForwardOffset()
+
+    def step(drift=0., status='unknown_new'):
+        grid['stamp'] += 200_000_000
+        return gate.update(status, grid, grid['body'], 0., np.array([0., drift]), 0.)
+
+    assert step() == 'unknown_new'
+    assert step(.002) == 'unknown_new'
+    assert step() == 'unknown_new'
+    grid['epoch'] = 'b'
+    assert step() == 'unknown_new'
+    assert step() == 'offset_forward'
+    assert step(status='restart_wait') == 'restart_wait'
+    assert gate.done
+    assert step(status='right') == 'right'
+
+
+def test_pause_context_counts_once_without_future_samples():
+    from native_fls.score_detour import pause_context
+
+    def row(ms, reason, stream='odometry'):
+        return dict(event='snapshot', output_ns=ms*1_000_000, reason=reason, stream=stream)
+
+    snapshots = [row(99, 'late'), row(70, 'old'), row(100, 'depth', 'pressure'),
+                 row(101, 'future'), row(150, 'selected_source_admitted')]
+    assert pause_context([t*1_000_000 for t in (60, 100, 151, 152)], snapshots) == {
+        'unmatched': 2, 'late': 1, 'future': 1}

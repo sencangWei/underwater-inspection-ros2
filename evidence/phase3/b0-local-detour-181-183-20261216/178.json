@@ -1,0 +1,106 @@
+{
+  "contact_messages": 0,
+  "matched_right_reports": 14,
+  "matched_reports": 431,
+  "reports": 431,
+  "completed": true,
+  "task_s": 101.08000000000001,
+  "position": {
+    "n": 987,
+    "rmse_cm": 0.9455317539182436,
+    "p95_cm": 1.3608199447926155
+  },
+  "truth_displacement_m": [
+    1.8774298562704228,
+    0.027616377443887574
+  ],
+  "center_to_main_pier_surface_min_m": 1.222477446920226,
+  "pause_count": 22,
+  "decisions": {
+    "eligible": 97,
+    "vertical": 17,
+    "stale_vel": 14,
+    "motion": 50,
+    "scan": 81,
+    "scan_blocked": 1,
+    "no_preview": 24,
+    "invalid_motion": 24,
+    "map_age": 20,
+    "unknown_new": 86,
+    "restart_wait": 2,
+    "right": 14,
+    "pressure": 1
+  },
+  "handoff": {
+    "invalid_motion": 6,
+    "unknown_new": 86,
+    "map_age": 19,
+    "restart_wait": 2,
+    "right": 14,
+    "stale_vel": 9,
+    "pressure": 1
+  },
+  "acoustic_factors": 0,
+  "right_reports": 14,
+  "first_command_before": {
+    "seconds": 72.94,
+    "truth_ne_m": [
+      1.8587888884414276,
+      0.011345290912446935
+    ],
+    "horizontal": {
+      "n": 717,
+      "rmse_cm": 0.8771664027770916,
+      "p95_cm": 1.3810768877501427
+    }
+  },
+  "right_commands": [
+    {
+      "seconds": 2.685,
+      "truth_ne_m": [
+        0.008734870667617578,
+        0.01629640960238504
+      ],
+      "horizontal": {
+        "n": 27,
+        "rmse_cm": 1.1932611088300553,
+        "p95_cm": 1.2555532998431742
+      }
+    },
+    {
+      "seconds": 0.63,
+      "truth_ne_m": [
+        3.8299277806963516e-05,
+        0.0015074648585121538
+      ],
+      "horizontal": {
+        "n": 6,
+        "rmse_cm": 1.1688102859893486,
+        "p95_cm": 1.1783108884278477
+      }
+    }
+  ],
+  "after_last_command": {
+    "seconds": 11.940000000000001,
+    "truth_ne_m": [
+      0.005888335527623134,
+      0.001563487749375394
+    ],
+    "horizontal": {
+      "n": 111,
+      "rmse_cm": 1.1032340062172672,
+      "p95_cm": 1.2020648601582524
+    }
+  },
+  "right_intervals": 2,
+  "longest_right_s": 2.685,
+  "total_right_s": 3.315,
+  "first_right_s": 72.94,
+  "right_map_age_max_ms": 425.0,
+  "right_force_peak_N": 1.7043055624939023,
+  "truth_after_handoff_m": [
+    0.01864096782899516,
+    0.01627108653144064
+  ],
+  "max_right_m": 0.02817802937027224
+}
