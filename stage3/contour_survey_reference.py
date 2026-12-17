@@ -80,7 +80,7 @@ def main(*, setup_position=None):
             except AttributeError:
                 raw_state = None
             corridor_state = raw_state if raw_state is not None else state
-            if self.anchor is not None and corridor_state is not None and not within_corridor(self.anchor, corridor_state[0]):
+            if self.finished is None and self.anchor is not None and corridor_state is not None and not within_corridor(self.anchor, corridor_state[0]):
                 self.abort('survey_corridor_exceeded', position_local=corridor_state[0][:3].tolist())
                 return
             super().step()
