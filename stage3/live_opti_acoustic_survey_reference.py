@@ -34,7 +34,9 @@ if __name__=='__main__':
     pilot.__file__=str(source)
     route=None
     settled_reference=None
-    if os.environ.get('STAGE3_LIVE_BOX_LOOP')=='1':
+    if os.environ.get('STAGE3_LIVE_NAV_ROUTE')=='1':
+        import live_opti_acoustic_nav_route as route
+    elif os.environ.get('STAGE3_LIVE_BOX_LOOP')=='1':
         import live_opti_acoustic_box_loop as route
     elif os.environ.get('STAGE3_LIVE_LONG_LOOP')=='1':
         import live_opti_acoustic_long_loop as route
