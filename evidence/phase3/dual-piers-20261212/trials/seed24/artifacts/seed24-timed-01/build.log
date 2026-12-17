@@ -1,0 +1,31 @@
+In file included from /home/awei/underwater-inspection-ros2/.local/stage2-svin2-acceptance/src/okvis_ros/okvis/okvis_cv/include/okvis/MultiFrame.hpp:47,
+                 from /home/awei/underwater-inspection-ros2/.local/stage2-svin2-acceptance/src/okvis_ros/okvis/okvis_multisensor_processing/include/okvis/FrameSynchronizer.hpp:48,
+                 from /home/awei/underwater-inspection-ros2/.local/stage2-svin2-acceptance/src/okvis_ros/okvis/okvis_multisensor_processing/include/okvis/ThreadedKFVio.hpp:47,
+                 from /home/awei/underwater-inspection-ros2/.local/seed24-timed-01/ThreadedKFVio.cpp:53:
+/home/awei/underwater-inspection-ros2/.local/stage2-svin2-acceptance/src/okvis_ros/okvis/okvis_cv/include/okvis/Frame.hpp: In constructor ‘okvis::Frame::Frame(const cv::Mat&, std::shared_ptr<okvis::cameras::CameraBase>&, std::shared_ptr<cv::Feature2D>&, std::shared_ptr<cv::Feature2D>&)’:
+/home/awei/underwater-inspection-ros2/.local/stage2-svin2-acceptance/src/okvis_ros/okvis/okvis_cv/include/okvis/Frame.hpp:196:11: warning: ‘okvis::Frame::image_’ will be initialized after [-Wreorder]
+  196 |   cv::Mat image_;  ///< the image as OpenCV's matrix
+      |           ^~~~~~
+/home/awei/underwater-inspection-ros2/.local/stage2-svin2-acceptance/src/okvis_ros/okvis/okvis_cv/include/okvis/Frame.hpp:193:46: warning:   ‘std::shared_ptr<const okvis::cameras::CameraBase> okvis::Frame::cameraGeometry_’ [-Wreorder]
+  193 |   std::shared_ptr<const cameras::CameraBase> cameraGeometry_;  ///< the camera geometry.
+      |                                              ^~~~~~~~~~~~~~~
+In file included from /home/awei/underwater-inspection-ros2/.local/stage2-svin2-acceptance/src/okvis_ros/okvis/okvis_cv/include/okvis/Frame.hpp:210,
+                 from /home/awei/underwater-inspection-ros2/.local/stage2-svin2-acceptance/src/okvis_ros/okvis/okvis_cv/include/okvis/MultiFrame.hpp:47,
+                 from /home/awei/underwater-inspection-ros2/.local/stage2-svin2-acceptance/src/okvis_ros/okvis/okvis_multisensor_processing/include/okvis/FrameSynchronizer.hpp:48,
+                 from /home/awei/underwater-inspection-ros2/.local/stage2-svin2-acceptance/src/okvis_ros/okvis/okvis_multisensor_processing/include/okvis/ThreadedKFVio.hpp:47,
+                 from /home/awei/underwater-inspection-ros2/.local/seed24-timed-01/ThreadedKFVio.cpp:53:
+/home/awei/underwater-inspection-ros2/.local/stage2-svin2-acceptance/src/okvis_ros/okvis/okvis_cv/include/okvis/implementation/Frame.hpp:53:1: warning:   when initialized here [-Wreorder]
+   53 | Frame::Frame(const cv::Mat& image,
+      | ^~~~~
+In file included from /home/awei/underwater-inspection-ros2/.local/stage2-svin2-acceptance/src/okvis_ros/okvis/okvis_cv/include/okvis/MultiFrame.hpp:280,
+                 from /home/awei/underwater-inspection-ros2/.local/stage2-svin2-acceptance/src/okvis_ros/okvis/okvis_multisensor_processing/include/okvis/FrameSynchronizer.hpp:48,
+                 from /home/awei/underwater-inspection-ros2/.local/stage2-svin2-acceptance/src/okvis_ros/okvis/okvis_multisensor_processing/include/okvis/ThreadedKFVio.hpp:47,
+                 from /home/awei/underwater-inspection-ros2/.local/seed24-timed-01/ThreadedKFVio.cpp:53:
+/home/awei/underwater-inspection-ros2/.local/stage2-svin2-acceptance/src/okvis_ros/okvis/okvis_cv/include/okvis/implementation/MultiFrame.hpp: In member function ‘bool okvis::MultiFrame::computeReprojectionError4(size_t, Eigen::Vector2d, const Vector4d&, double&) const’:
+/home/awei/underwater-inspection-ros2/.local/stage2-svin2-acceptance/src/okvis_ros/okvis/okvis_cv/include/okvis/implementation/MultiFrame.hpp:258:10: warning: unused variable ‘keypointStdDev’ [-Wunused-variable]
+  258 |   double keypointStdDev = 4.0;
+      |          ^~~~~~~~~~~~~~
+/home/awei/underwater-inspection-ros2/.local/seed24-timed-01/ThreadedKFVio.cpp: In member function ‘void okvis::ThreadedKFVio::depthConsumerLoop()’:
+/home/awei/underwater-inspection-ros2/.local/seed24-timed-01/ThreadedKFVio.cpp:952:24: warning: variable ‘end’ set but not used [-Wunused-but-set-variable]
+  952 |     const okvis::Time* end;  // do not need to copy end timestamp
+      |                        ^~~

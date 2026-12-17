@@ -1,0 +1,48 @@
+In file included from /home/awei/underwater-inspection-ros2/.local/stage2-svin2-acceptance/src/okvis_ros/okvis/okvis_cv/include/okvis/MultiFrame.hpp:47,
+                 from /home/awei/underwater-inspection-ros2/.local/stage2-svin2-acceptance/src/okvis_ros/okvis/okvis_ceres/include/okvis/Estimator.hpp:53,
+                 from /home/awei/underwater-inspection-ros2/.local/stage2-svin2-acceptance/src/okvis_ros/okvis/okvis_frontend/include/okvis/Frontend.hpp:47,
+                 from /home/awei/underwater-inspection-ros2/.local/visual53/Frontend.cpp:49:
+/home/awei/underwater-inspection-ros2/.local/stage2-svin2-acceptance/src/okvis_ros/okvis/okvis_cv/include/okvis/Frame.hpp: In constructor ‘okvis::Frame::Frame(const cv::Mat&, std::shared_ptr<okvis::cameras::CameraBase>&, std::shared_ptr<cv::Feature2D>&, std::shared_ptr<cv::Feature2D>&)’:
+/home/awei/underwater-inspection-ros2/.local/stage2-svin2-acceptance/src/okvis_ros/okvis/okvis_cv/include/okvis/Frame.hpp:196:11: warning: ‘okvis::Frame::image_’ will be initialized after [-Wreorder]
+  196 |   cv::Mat image_;  ///< the image as OpenCV's matrix
+      |           ^~~~~~
+/home/awei/underwater-inspection-ros2/.local/stage2-svin2-acceptance/src/okvis_ros/okvis/okvis_cv/include/okvis/Frame.hpp:193:46: warning:   ‘std::shared_ptr<const okvis::cameras::CameraBase> okvis::Frame::cameraGeometry_’ [-Wreorder]
+  193 |   std::shared_ptr<const cameras::CameraBase> cameraGeometry_;  ///< the camera geometry.
+      |                                              ^~~~~~~~~~~~~~~
+In file included from /home/awei/underwater-inspection-ros2/.local/stage2-svin2-acceptance/src/okvis_ros/okvis/okvis_cv/include/okvis/Frame.hpp:210,
+                 from /home/awei/underwater-inspection-ros2/.local/stage2-svin2-acceptance/src/okvis_ros/okvis/okvis_cv/include/okvis/MultiFrame.hpp:47,
+                 from /home/awei/underwater-inspection-ros2/.local/stage2-svin2-acceptance/src/okvis_ros/okvis/okvis_ceres/include/okvis/Estimator.hpp:53,
+                 from /home/awei/underwater-inspection-ros2/.local/stage2-svin2-acceptance/src/okvis_ros/okvis/okvis_frontend/include/okvis/Frontend.hpp:47,
+                 from /home/awei/underwater-inspection-ros2/.local/visual53/Frontend.cpp:49:
+/home/awei/underwater-inspection-ros2/.local/stage2-svin2-acceptance/src/okvis_ros/okvis/okvis_cv/include/okvis/implementation/Frame.hpp:53:1: warning:   when initialized here [-Wreorder]
+   53 | Frame::Frame(const cv::Mat& image,
+      | ^~~~~
+In file included from /home/awei/underwater-inspection-ros2/.local/stage2-svin2-acceptance/src/okvis_ros/okvis/okvis_cv/include/okvis/MultiFrame.hpp:280,
+                 from /home/awei/underwater-inspection-ros2/.local/stage2-svin2-acceptance/src/okvis_ros/okvis/okvis_ceres/include/okvis/Estimator.hpp:53,
+                 from /home/awei/underwater-inspection-ros2/.local/stage2-svin2-acceptance/src/okvis_ros/okvis/okvis_frontend/include/okvis/Frontend.hpp:47,
+                 from /home/awei/underwater-inspection-ros2/.local/visual53/Frontend.cpp:49:
+/home/awei/underwater-inspection-ros2/.local/stage2-svin2-acceptance/src/okvis_ros/okvis/okvis_cv/include/okvis/implementation/MultiFrame.hpp: In member function ‘bool okvis::MultiFrame::computeReprojectionError4(size_t, Eigen::Vector2d, const Vector4d&, double&) const’:
+/home/awei/underwater-inspection-ros2/.local/stage2-svin2-acceptance/src/okvis_ros/okvis/okvis_cv/include/okvis/implementation/MultiFrame.hpp:258:10: warning: unused variable ‘keypointStdDev’ [-Wunused-variable]
+  258 |   double keypointStdDev = 4.0;
+      |          ^~~~~~~~~~~~~~
+/home/awei/underwater-inspection-ros2/.local/visual53/Frontend.cpp: In member function ‘int okvis::Frontend::runRansac2d2dToRefineScale(okvis::Estimator&, const okvis::VioParameters&, uint64_t, uint64_t, bool, bool, bool&)’:
+/home/awei/underwater-inspection-ros2/.local/visual53/Frontend.cpp:951:12: warning: unused variable ‘del_t’ [-Wunused-variable]
+  951 |     double del_t;
+      |            ^~~~~
+/home/awei/underwater-inspection-ros2/.local/visual53/Frontend.cpp:832:16: warning: unused variable ‘numCameras’ [-Wunused-variable]
+  832 |   const size_t numCameras = params.nCameraSystem.numCameras();
+      |                ^~~~~~~~~~
+/home/awei/underwater-inspection-ros2/.local/visual53/Frontend.cpp:835:8: warning: variable ‘rotation_only_success’ set but not used [-Wunused-but-set-variable]
+  835 |   bool rotation_only_success = false;
+      |        ^~~~~~~~~~~~~~~~~~~~~
+/home/awei/underwater-inspection-ros2/.local/visual53/Frontend.cpp: In instantiation of ‘void okvis::Frontend::matchStereo(okvis::Estimator&, const okvis::VioParameters&, std::shared_ptr<okvis::MultiFrame>) [with MATCHING_ALGORITHM = okvis::VioKeyframeWindowMatchingAlgorithm<okvis::cameras::PinholeCamera<okvis::cameras::RadialTangentialDistortion> >]’:
+/home/awei/underwater-inspection-ros2/.local/visual53/Frontend.cpp:231:88:   required from here
+/home/awei/underwater-inspection-ros2/.local/visual53/Frontend.cpp:551:8: warning: unused variable ‘useSCM’ [-Wunused-variable]
+  551 |   bool useSCM = false;  // Sharmin
+      |        ^~~~~~
+/home/awei/underwater-inspection-ros2/.local/visual53/Frontend.cpp: In instantiation of ‘void okvis::Frontend::matchStereo(okvis::Estimator&, const okvis::VioParameters&, std::shared_ptr<okvis::MultiFrame>) [with MATCHING_ALGORITHM = okvis::VioKeyframeWindowMatchingAlgorithm<okvis::cameras::PinholeCamera<okvis::cameras::EquidistantDistortion> >]’:
+/home/awei/underwater-inspection-ros2/.local/visual53/Frontend.cpp:236:118:   required from here
+/home/awei/underwater-inspection-ros2/.local/visual53/Frontend.cpp:551:8: warning: unused variable ‘useSCM’ [-Wunused-variable]
+/home/awei/underwater-inspection-ros2/.local/visual53/Frontend.cpp: In instantiation of ‘void okvis::Frontend::matchStereo(okvis::Estimator&, const okvis::VioParameters&, std::shared_ptr<okvis::MultiFrame>) [with MATCHING_ALGORITHM = okvis::VioKeyframeWindowMatchingAlgorithm<okvis::cameras::PinholeCamera<okvis::cameras::RadialTangentialDistortion8> >]’:
+/home/awei/underwater-inspection-ros2/.local/visual53/Frontend.cpp:242:89:   required from here
+/home/awei/underwater-inspection-ros2/.local/visual53/Frontend.cpp:551:8: warning: unused variable ‘useSCM’ [-Wunused-variable]

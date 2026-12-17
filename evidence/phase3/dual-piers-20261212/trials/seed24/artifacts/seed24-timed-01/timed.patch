@@ -1,0 +1,14 @@
+--- a/ThreadedKFVio.cpp
++++ b/ThreadedKFVio.cpp
+@@ -850,6 +850,11 @@
+         double timeLimit =
+             parameters_.optimization.timeLimitForMatchingAndOptimization - (okvis::Time::now() - t0Matching).toSec();
+         estimator_.setOptimizationTimeLimit(std::max<double>(0.0, timeLimit), parameters_.optimization.min_iterations);
++        static const bool stage2TraceBudget = std::getenv("STAGE2_VIO_SOLVER_TRACE") != nullptr;
++        if (stage2TraceBudget) {
++          LOG(INFO) << "[ENTRY29_REMAIN] frame_ns=" << frameTimestamp.toNSec()
++                    << " remaining_ms=" << std::setprecision(17) << timeLimit * 1000.0;
++        }
+       }
+       optimizationDone_ = false;
+     }  // unlock estimator_mutex_
