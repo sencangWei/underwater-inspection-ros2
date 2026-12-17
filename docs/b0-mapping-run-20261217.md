@@ -133,3 +133,21 @@
 ### 长跑 06（切线视角 + 全部修复，30 min）
 - 后台启动：`B0_live_opti_long_30min_06`（`--long-loop-facing tan --octomap-raytracing --fls-safety --rtab-pose-feedback --cpu-isolate`；默认 `MemoryThr=100, TimeThr=150`）。
 - 结果待记录。
+
+### 长跑 06（切线视角 + 全部修复）— 失败
+- 任务约 396.7 s 触发 `scene_contact: collision_storage_crate`；仅 2 次 tracking_loss；回环 `type1=618, type2=1410`，错误回环 0；RTAB 无卡顿（Maps 最大 1.47 s、delay 0.98 s、WM 110）。
+- 失败时真实位置距箱心约 0.95 m（已接触），原始估计 1.48 m、地图校正后 1.42 m；切线观察时 FLS 也朝切线方向，箱子在侧面不可见，近场防护与走廊均未触发。
+- 结论：切线视角利于回环但使 FLS 对箱体出现侧向盲区；需要让相机/FLS 正对被观测结构。
+
+### 208 s 主柱环绕验证（`--long-loop-pillar`）
+- 绕有混凝土纹理的主柱运行，相机与 FLS 正对主柱；208 s 原速测试：
+  - `completed=true`，1 次 tracking_loss；
+  - 回环 `type1=282, type2=642`，错误回环拒绝 12 次；
+  - 真值对齐漂移结束约 xy 10.4 cm、z 0.7 cm；`map frames=379/379`；WM 110，Maps 最大 1.54 s，delay 0.72 s。
+
+### 长跑 07（绕主柱 30 min）— 任务完成，收尾尾巴判失败
+- `task_reference_completed=true`，任务从 1341.87 s 到 3143.34 s = **1801.5 s（30.02 分钟）**；6 次 tracking_loss 全部恢复；FLS 防护 26 次记录（无 active 触发）。
+- 建图：3433 节点，连接 `type0=6756, type1=5308, type2=13136`，错误回环拒绝 54 次；`map frames=3399 nonempty=3399`；`rtabmap.db` 930 MB；WM 最大 110，`Maps update` 最大 0.98 s，`delay` 最大 0.61 s。
+- 任务结束后的 5 秒零推力记录尾巴中，走廊检查发现 z 相对锚点 -0.902 m（下限 -0.9 m），触发 `survey_corridor_exceeded`，pilot 退出码 2，因此被 runner 标成 failed。
+- 修正：`task_finished` 之后只记录不判走廊中止；长跑 08 重跑以取得 `completed=true` 干净记录。
+- 注意：`MemoryThr=100` 时，RTAB-Map 发布的 `/stage3/map/octomap_grid` 只反映当前工作内存窗口（约最近 100 节点），不是完整 30 分钟累计栅格；完整节点/回环在 `rtabmap.db` 中。若在线规划需要完整地图，应使用数据库导出或放宽 WM/另建全图。
