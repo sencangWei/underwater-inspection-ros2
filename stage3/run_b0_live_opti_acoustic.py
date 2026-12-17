@@ -84,6 +84,7 @@ def main():
     ap.add_argument('--focus-wall-pace', type=float, help='isolated raw capture simulated seconds per wall second')
     ap.add_argument('--native-bin', type=Path, help='replace the SVIn2 executable for an explicit experiment')
     ap.add_argument('--octomap-raytracing', action='store_true', help='enable OctoMap free-space ray tracing for clearing')
+    ap.add_argument('--moving-obstacle', action='store_true', help='enable the animated moving obstacle crossing in front of B0')
     routes = ap.add_mutually_exclusive_group()
     routes.add_argument('--box-loop', action='store_true',help='opt-in full two-depth B0 box sweep')
     routes.add_argument('--box-corner-revisit', action='store_true',help='opt-in three-depth cross-corner B0 revisits')
@@ -189,6 +190,12 @@ def main():
     def snapshot(directory):
         install_sonar(directory/'robot.scn')
         prepare(directory,[*runner.TOPICS,*extra_topics])
+        if options.moving_obstacle:
+            from run_b0_dynamic_trial import change_trajectory
+            change_trajectory(directory/'world.scn')
+            cond = yaml.safe_load((directory/'condition.yaml').read_text())
+            cond.setdefault('features', {})['moving_obstacle'] = True
+            (directory/'condition.yaml').write_text(yaml.safe_dump(cond, sort_keys=False, allow_unicode=True))
         if not raw_only:
             config = map_config_for('linear-half-2hz-latest')
             config['/**']['ros__parameters'].update({'Grid/CellSize':'0.06', 'Grid/RangeMax':'4.0', 'Grid/RayTracing':'true' if options.octomap_raytracing else 'false'})
@@ -356,6 +363,8 @@ def main():
     record = (FLS_TOPIC,'/stage3/provisional/odometry') if raw_only else (*DERIVED,*RECORD)
     runner.TOPICS=recording(runner.TOPICS)
     extra_topics=tuple(t for t in record if t!=FLS_TOPIC)+tuple('/inspection/contact/'+x for x in CONTACTS)
+    if options.moving_obstacle:
+        extra_topics += ('/stage3/evaluation/moving_obstacle',)
     result = runner.main(args,output_dir=output,pilot_script=HERE/'live_opti_acoustic_survey_reference.py',
                        extra_topics=extra_topics,
                        snapshot_extra=snapshot,wall_timeout_s=timeout,full_qr_native=native)
