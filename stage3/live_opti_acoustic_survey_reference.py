@@ -36,6 +36,8 @@ if __name__=='__main__':
     settled_reference=None
     if os.environ.get('STAGE3_LIVE_BOX_LOOP')=='1':
         import live_opti_acoustic_box_loop as route
+    elif os.environ.get('STAGE3_LIVE_LONG_LOOP')=='1':
+        import live_opti_acoustic_long_loop as route
     elif os.environ.get('STAGE3_LIVE_BOX_CORNER_REVISIT')=='1':
         import live_opti_acoustic_corner_revisit as route
     elif os.environ.get('STAGE3_LIVE_BOX_FOCUS_REVISIT')=='1':

@@ -87,9 +87,11 @@ def main():
     ap.add_argument('--moving-obstacle', action='store_true', help='enable the animated moving obstacle crossing in front of B0')
     ap.add_argument('--record-truth', action='store_true', help='record /bluerov2/odometry only for offline post-run map scoring')
     ap.add_argument('--crate-texture-control', action='store_true', help='box loop only: add fixed crate texture positive control')
-    ap.add_argument('--loop-optimize-max-error', type=float, default=None, help='diagnostic override for RTAB-Map RGBD/OptimizeMaxError when testing loop closure')
+    ap.add_argument('--loop-optimize-max-error', type=float, default=6.0, help='RTAB-Map RGBD/OptimizeMaxError (default 6.0 after textured positive-control and untextured false-loop checks)')
     routes = ap.add_mutually_exclusive_group()
     routes.add_argument('--box-loop', action='store_true',help='opt-in full two-depth B0 box sweep')
+    routes.add_argument('--long-loop', action='store_true',help='opt-in 30-minute continuous B0 box orbit for long-run stability')
+    ap.add_argument('--long-loop-seconds', type=float, default=None, help='override duration for --long-loop (seconds; default 1800)')
     routes.add_argument('--box-corner-revisit', action='store_true',help='opt-in three-depth cross-corner B0 revisits')
     routes.add_argument('--box-focus-revisit', action='store_true',help='raw-only middle/lower corner revisits')
     routes.add_argument('--box-two-face-revisit', action='store_true',help='raw-only two-depth stop-and-scan views')
@@ -165,19 +167,24 @@ def main():
     side_env = {'STAGE3_MULTIVIEW_SURVEY':'1','STAGE3_CONTOUR_SURVEY':'1'}
     optical_env = {} if raw_only else runtime_environment(RUNTIME)
     loop = None
+    long_loop = None
     corner = None
     focus = None
     two_face = None
     voxel_m = .06
+    if options.long_loop_seconds is not None:
+        os.environ['STAGE3_LONG_LOOP_SECONDS'] = str(options.long_loop_seconds)
     if options.box_loop:
         import live_opti_acoustic_box_loop as loop
+    elif options.long_loop:
+        import live_opti_acoustic_long_loop as long_loop
     elif options.box_corner_revisit:
         import live_opti_acoustic_corner_revisit as corner
     elif options.box_focus_revisit:
         import live_opti_acoustic_focus_revisit as focus
     elif options.box_two_face_revisit or entry_trace:
         import live_opti_acoustic_two_face_revisit as two_face
-    route = loop or corner or focus or two_face
+    route = loop or long_loop or corner or focus or two_face
     if route:
         voxel_m = .025
 
@@ -211,7 +218,7 @@ def main():
             (directory/'rtabmap.yaml').write_text(yaml.safe_dump(config))
             (output/'stage3_observer').mkdir()
         (directory/'live_jobs.json').write_text(json.dumps(jobs(output,directory),indent=2)+'\n')
-        route_name = ('B0 two-face survey entry prefix with native traces' if entry_trace else 'middle/lower stops at two distinct faces' if two_face else 'middle/lower short two-view revisits' if focus else 'three-depth box corner revisits' if corner else 'two-depth closed box loops'
+        route_name = ('B0 two-face survey entry prefix with native traces' if entry_trace else 'middle/lower stops at two distinct faces' if two_face else 'middle/lower short two-view revisits' if focus else 'three-depth box corner revisits' if corner else '30-minute continuous box orbit' if long_loop else 'two-depth closed box loops'
                       if loop else 'existing box-facing multiview')
         mode = dict(route=route_name,
                     isolated_recovery_deadline_s=route.RECOVERY_DEADLINE_S if route else RECOVERY_DEADLINE_S,
@@ -220,6 +227,8 @@ def main():
         if loop:
             mode.update(upper_lap_s=[loop.UPPER_START_S,loop.UPPER_END_S],lower_lap_s=[loop.LOWER_START_S,loop.LOWER_END_S],
                         task_seconds=loop.TASK_SECONDS)
+        if long_loop:
+            mode.update(task_seconds=long_loop.TASK_SECONDS, continuous_orbit=True)
         if corner:
             mode.update(revisit_passes_s=corner.PASSES,task_seconds=corner.TASK_SECONDS)
             shutil.copy2(HERE/'live_opti_acoustic_corner_revisit.py',directory/'live_opti_acoustic_corner_revisit.py')
@@ -302,6 +311,8 @@ def main():
                         capture_scope='stationary survey positions and prescribed local sonar sweep; no simulated visual blackout')
         if route:
             shutil.copy2(HERE/'live_opti_acoustic_box_loop.py',directory/'live_opti_acoustic_box_loop.py')
+        if long_loop:
+            shutil.copy2(HERE/'live_opti_acoustic_long_loop.py',directory/'live_opti_acoustic_long_loop.py')
         (directory/'live_route.json').write_text(json.dumps(mode,indent=2)+'\n')
         for name in ('run_b0_live_opti_acoustic.py','live_opti_acoustic_cloud.py','live_opti_acoustic_survey_reference.py',
                      'contour_multiview_reference.py','contour_survey_reference.py'):
@@ -324,6 +335,7 @@ def main():
         if label=='pilot':
             env.update(side_env)
             env['STAGE3_LIVE_BOX_LOOP']='1' if loop else '0'
+            env['STAGE3_LIVE_LONG_LOOP']='1' if long_loop else '0'
             env['STAGE3_LIVE_BOX_CORNER_REVISIT']='1' if corner else '0'
             env['STAGE3_LIVE_BOX_FOCUS_REVISIT']='1' if focus else '0'
             env['STAGE3_LIVE_BOX_TWO_FACE_REVISIT']='1' if two_face else '0'
@@ -366,7 +378,7 @@ def main():
     if options.record_truth:
         runner.TOPICS.append('/bluerov2/odometry')
     args=['B0','svin2','1','--domain',str(options.domain),*PROFILE]
-    timeout=(470 if paced else 350) if route else (170 if paced else 110)
+    timeout=(int(route.TASK_SECONDS + 120) if long_loop else (470 if paced else 350)) if route else (170 if paced else 110)
     if raw_only and paced:
         timeout=max(timeout, int(470*.60/wall_pace))
     if entry_trace:
