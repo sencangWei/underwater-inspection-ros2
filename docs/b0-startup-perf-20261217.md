@@ -25,3 +25,9 @@
 3. 其余已有测点（原速）：solve 约 17 ms；marg 约 4–5 ms（原 19–27）；cov 约 10–11 ms（原 18–19）。
 
 补丁目标路径为仓库根下 `.local/stage2-svin2-acceptance/src/okvis_ros/okvis/okvis_ceres/...`（该目录不进 Git）。真实 visual53 文件重建出的干净候选位于 `.local/b0-real-clean/okvis_node`。
+
+## 干净优化版完整回归（原速 1×，live opti-acoustic）
+
+- `B0_live_opti_acoustic_07`：基线估计器（SHA `ef877ba7…`） complete，map frames `73/73`，`rtabmap.db` 11,452,416 bytes，反馈 admitted 4066，tracking_loss 1 次并恢复。
+- `B0_live_opti_acoustic_10`：干净优化版（SHA `12c385eb…`，`--native-bin` 指定） complete，map frames `73/73`，`rtabmap.db` 11,485,184 bytes，反馈 admitted 4123，tracking_loss 1 次并恢复；启动 `initialized_from_supported_stationary` 正常。
+- 两次均原速 1×、无调速，场景/进程配置相同，结果与基线一致。

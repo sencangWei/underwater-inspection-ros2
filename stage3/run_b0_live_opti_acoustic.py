@@ -82,6 +82,7 @@ def main():
     ap.add_argument('--full-qr-build', type=Path)
     ap.add_argument('--x-hold-replay-build', type=Path, help='validated deterministic VIO build, only on the raw B0 X-hold route')
     ap.add_argument('--focus-wall-pace', type=float, help='isolated raw capture simulated seconds per wall second')
+    ap.add_argument('--native-bin', type=Path, help='replace the SVIn2 executable for an explicit experiment')
     routes = ap.add_mutually_exclusive_group()
     routes.add_argument('--box-loop', action='store_true',help='opt-in full two-depth B0 box sweep')
     routes.add_argument('--box-corner-revisit', action='store_true',help='opt-in three-depth cross-corner B0 revisits')
@@ -139,6 +140,12 @@ def main():
     runner = importlib.util.module_from_spec(loader)
     loader.loader.exec_module(runner)
     runner.CLOCK = FLS_LANE
+    if options.native_bin:
+        candidate = options.native_bin.resolve()
+        if not candidate.is_file():
+            ap.error('native binary does not exist')
+        runner.NATIVE = candidate
+        print(f'native SVIn2 override: {candidate}', flush=True)
     if not raw_only and not (RUNTIME/'opt/ros/humble/lib/rtabmap_slam/rtabmap').is_file():
         ap.error('the versioned RTAB-Map runtime is unavailable')
     paced = verified_paced_simulator(options.pace_build,FLS_LANE/'bridge-install/lib/stonefish_ros2/stonefish_simulator') if options.pace_build else None
