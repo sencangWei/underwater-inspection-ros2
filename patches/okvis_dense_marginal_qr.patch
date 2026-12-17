@@ -1,0 +1,34 @@
+--- a/.local/stage2-svin2-acceptance/src/okvis_ros/okvis/okvis_ceres/src/stage2_square_root_covariance.hpp
++++ b/.local/stage2-svin2-acceptance/src/okvis_ros/okvis/okvis_ceres/src/stage2_square_root_covariance.hpp
+@@ -6,6 +6,7 @@
+ #include <Eigen/Cholesky>
+ #include <Eigen/SVD>
+ #include <Eigen/SparseQR>
++#include <Eigen/QR>
+ 
+ namespace stage2_square_root_detail {
+ 
+@@ -306,14 +307,18 @@
+   } else {
+     qr.setPivotThreshold(8*(row_count+size)*std::numeric_limits<double>::epsilon());
+   }
+-  qr.compute(reduced_jac);
+-  if (qr.info()!=Eigen::Success || qr.rank()==0) return reject(Rejection::state_eigensolver,qr.info(),row_count,size);
++  const int qrRank = std::min(row_count, size);
++  if (qrRank == 0) return reject(Rejection::state_eigensolver, row_count, size);
+   Eigen::MatrixXd small = Eigen::MatrixXd::Zero(size,size);
+-  small.topRows(qr.rank()) = qr.matrixR().topRows(qr.rank());
++  {
++    Eigen::MatrixXd dense = Eigen::MatrixXd(reduced_jac);
++    Eigen::HouseholderQR<Eigen::MatrixXd> dqr(dense);
++    small.topRows(qrRank) = dqr.matrixQR().topLeftCorner(qrRank, size).triangularView<Eigen::Upper>();
++  }
+   const Eigen::JacobiSVD<Eigen::MatrixXd> state_svd(small,Eigen::ComputeFullV);
+   if (state_svd.info()!=Eigen::Success || !state_svd.singularValues().allFinite() ||
+-      !(state_svd.singularValues()[0]>0.)) return reject(Rejection::state_eigensolver,size,qr.rank(),row_count);
+-  const Eigen::MatrixXd modes = qr.colsPermutation()*state_svd.matrixV();
++      !(state_svd.singularValues()[0]>0.)) return reject(Rejection::state_eigensolver,size,qrRank,row_count);
++  const Eigen::MatrixXd modes = state_svd.matrixV();
+   const double state_max = state_svd.singularValues()[0];
+   const double singular_zero = backward_rank ? backwardRankTolerance(row_count,size,state_max) :
+       std::sqrt(64*size*std::numeric_limits<double>::epsilon())*state_max;

@@ -1,0 +1,94 @@
+--- a/.local/stage2-svin2-acceptance/src/okvis_ros/okvis/okvis_ceres/include/okvis/ceres/Map.hpp
++++ b/.local/stage2-svin2-acceptance/src/okvis_ros/okvis/okvis_ceres/include/okvis/ceres/Map.hpp
+@@ -385,7 +385,7 @@
+ 
+   // the actual maps
+   /// \brief Go from Id to residual block pointer.
+-  typedef std::unordered_multimap<uint64_t, ResidualBlockSpec> Id2ResidualBlock_Multimap;
++  typedef std::unordered_map<uint64_t, std::unordered_map<::ceres::ResidualBlockId, ResidualBlockSpec> > Id2ResidualBlock_Multimap;
+ 
+   /// \brief Go from residual block id to its parameter blocks.
+   typedef std::unordered_map< ::ceres::ResidualBlockId, ParameterBlockCollection>
+--- a/.local/stage2-svin2-acceptance/src/okvis_ros/okvis/okvis_ceres/src/Map.cpp
++++ b/.local/stage2-svin2-acceptance/src/okvis_ros/okvis/okvis_ceres/src/Map.cpp
+@@ -386,8 +386,8 @@
+ 
+   // update ResidualBlock pointers on involved ParameterBlocks
+   for (uint64_t parameter_id = 0; parameter_id < parameterBlockCollection.size(); ++parameter_id) {
+-    id2ResidualBlock_Multimap_.insert(std::pair<uint64_t, ResidualBlockSpec>(
+-        parameterBlockCollection[parameter_id].first, ResidualBlockSpec(return_id, loss_function, errorInterfacePtr)));
++    id2ResidualBlock_Multimap_[parameterBlockCollection[parameter_id].first][return_id] =
++        ResidualBlockSpec(return_id, loss_function, errorInterfacePtr);
+   }
+ 
+   return return_id;
+@@ -454,15 +454,10 @@
+   for (ParameterBlockCollection::iterator parameter_it = it->second.begin(); parameter_it != it->second.end();
+        ++parameter_it) {
+     uint64_t parameterId = parameter_it->second->id();
+-    std::pair<Id2ResidualBlock_Multimap::iterator, Id2ResidualBlock_Multimap::iterator> range =
+-        id2ResidualBlock_Multimap_.equal_range(parameterId);
+-    OKVIS_ASSERT_FALSE_DBG(Exception, range.first == id2ResidualBlock_Multimap_.end(), "book-keeping is broken");
+-    for (Id2ResidualBlock_Multimap::iterator it2 = range.first; it2 != range.second;) {
+-      if (residualBlockId == it2->second.residualBlockId) {
+-        it2 = id2ResidualBlock_Multimap_.erase(it2);  // remove book-keeping
+-      } else {
+-        it2++;
+-      }
++    auto pit = id2ResidualBlock_Multimap_.find(parameterId);
++    if (pit != id2ResidualBlock_Multimap_.end()) {
++      pit->second.erase(residualBlockId);
++      if (pit->second.empty()) id2ResidualBlock_Multimap_.erase(pit);
+     }
+   }
+ 
+@@ -476,8 +471,7 @@
+ 
+   // update ResidualBlock pointers on involved ParameterBlocks
+   for (uint64_t parameter_id = 0; parameter_id < parameterBlockCollection.size(); ++parameter_id) {
+-    id2ResidualBlock_Multimap_.insert(
+-        std::pair<uint64_t, ResidualBlockSpec>(parameterBlockCollection[parameter_id].first, spec));
++    id2ResidualBlock_Multimap_[parameterBlockCollection[parameter_id].first][residualBlockId] = spec;
+   }
+ }
+ 
+@@ -492,16 +486,10 @@
+   for (ParameterBlockCollection::iterator parameter_it = it->second.begin(); parameter_it != it->second.end();
+        ++parameter_it) {
+     uint64_t parameterId = parameter_it->second->id();
+-    std::pair<Id2ResidualBlock_Multimap::iterator, Id2ResidualBlock_Multimap::iterator> range =
+-        id2ResidualBlock_Multimap_.equal_range(parameterId);
+-    OKVIS_ASSERT_FALSE_DBG(Exception, range.first == id2ResidualBlock_Multimap_.end(), "book-keeping is broken");
+-
+-    for (Id2ResidualBlock_Multimap::iterator it2 = range.first; it2 != range.second;) {
+-      if (residualBlockId == it2->second.residualBlockId) {
+-        it2 = id2ResidualBlock_Multimap_.erase(it2);  // remove book-keeping
+-      } else {
+-        it2++;
+-      }
++    auto pit = id2ResidualBlock_Multimap_.find(parameterId);
++    if (pit != id2ResidualBlock_Multimap_.end()) {
++      pit->second.erase(residualBlockId);
++      if (pit->second.empty()) id2ResidualBlock_Multimap_.erase(pit);
+     }
+   }
+   residualBlockId2ParameterBlockCollection_Map_.erase(it);        // remove book-keeping
+@@ -592,15 +580,11 @@
+ 
+ // Get the residual blocks of a parameter block.
+ Map::ResidualBlockCollection Map::residuals(uint64_t parameterBlockId) const {
+-  // get the residual blocks of a parameter block
+   Id2ResidualBlock_Multimap::const_iterator it1 = id2ResidualBlock_Multimap_.find(parameterBlockId);
+-  if (it1 == id2ResidualBlock_Multimap_.end()) return Map::ResidualBlockCollection();  // empty
++  if (it1 == id2ResidualBlock_Multimap_.end()) return Map::ResidualBlockCollection();
+   ResidualBlockCollection returnResiduals;
+-  std::pair<Id2ResidualBlock_Multimap::const_iterator, Id2ResidualBlock_Multimap::const_iterator> range =
+-      id2ResidualBlock_Multimap_.equal_range(parameterBlockId);
+-  for (Id2ResidualBlock_Multimap::const_iterator it = range.first; it != range.second; ++it) {
+-    returnResiduals.push_back(it->second);
+-  }
++  returnResiduals.reserve(it1->second.size());
++  for (const auto& kv : it1->second) returnResiduals.push_back(kv.second);
+   return returnResiduals;
+ }
+ 
