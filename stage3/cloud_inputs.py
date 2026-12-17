@@ -69,11 +69,14 @@ class Inputs(Node):
             extrinsics.append(transform(BODY, f'bluerov2/camera_{side}', FLIP.apply(mount.position), FLIP * mount.rotation))
         self.sync = TimeSynchronizer(source, queue_size=8)
         self.sync.registerCallback(self.stereo)
-        p, r = sonar_mount(scene)
-        extrinsics.append(transform(BODY, BEAM_FRAME, FLIP.apply(p), FLIP * Rotation.from_matrix(r)))
-        self.static.sendTransform(extrinsics)
-        self.sonar_out = self.create_publisher(PointCloud2, '/stage3/sonar/points', 16)
-        self.create_subscription(LaserScan, MSIS, self.beam, qos_profile_sensor_data)
+        if ET.parse(scene).find(".//sensor[@name='msis'][@type='msis']") is not None:
+            p, r = sonar_mount(scene)
+            extrinsics.append(transform(BODY, BEAM_FRAME, FLIP.apply(p), FLIP * Rotation.from_matrix(r)))
+            self.static.sendTransform(extrinsics)
+            self.sonar_out = self.create_publisher(PointCloud2, '/stage3/sonar/points', 16)
+            self.create_subscription(LaserScan, MSIS, self.beam, qos_profile_sensor_data)
+        else:
+            self.static.sendTransform(extrinsics)
         if with_odom:
             self.setup_odom(publish_tf=True)
         self.get_logger().info(f'Original-stamp inputs, scene baseline={self.baseline:.9f} m, provisional_odom={with_odom}')

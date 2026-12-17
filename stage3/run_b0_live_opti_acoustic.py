@@ -10,6 +10,7 @@ from pathlib import Path
 import shutil
 import sys
 from xml.etree import ElementTree as ET
+from wait_camera import wrap as wait_camera_wrap
 
 import yaml
 
@@ -326,6 +327,8 @@ def main():
                 env['STAGE4_SIM_WALL_PACE']=f'{wall_pace:.3f}'
             capture_mode = 'raw observation graph' if raw_only else 'mapping graph'
             print(f'Live Stonefish and {capture_mode} started in {output}',flush=True)
+        if label == 'svin2':
+            argv = wait_camera_wrap(argv, ROOT)
         return spawn(log,processes,label,argv,env)
 
     runner.spawn=launch

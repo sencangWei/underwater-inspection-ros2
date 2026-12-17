@@ -10,6 +10,7 @@ import re
 import shutil
 import sys
 from types import ModuleType
+from wait_camera import wrap as wait_camera_wrap
 from xml.etree import ElementTree as ET
 
 from contour_survey_reference import CONTACTS, PHASE2, ROOT
@@ -1476,6 +1477,8 @@ def main():
             # the existing runtime's patched SDL path after the verified core.
             env = {**(env or {}), 'SDL_VIDEODRIVER':'offscreen',
                    'LD_LIBRARY_PATH':f'{offscreen_core.parent}:{os.environ["LD_LIBRARY_PATH"]}'}
+        if label == 'svin2':
+            cmd = wait_camera_wrap(cmd, ROOT)
         return spawn_original(log, processes, label, placed_command(label, cmd), env)
 
     runner.spawn, runner.config_snapshot = spawn, config_snapshot

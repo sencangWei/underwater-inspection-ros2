@@ -7,6 +7,7 @@ from pathlib import Path
 import shutil
 import sys
 import threading
+from wait_camera import wrap as wait_camera_wrap
 import time
 from types import ModuleType
 
@@ -184,6 +185,8 @@ def main():
         # controller and estimator intentionally keep their existing library paths.
         if label=='bag':
             env={**runtime_environment(runtime),**(env or {})}
+        if label=='svin2':
+            argv=wait_camera_wrap(argv, ROOT)
         p=spawn_original(log,processes,label,argv,env)
         if label=='stonefish':
             monitor=threading.Thread(target=sample_resources,args=(out/'resources.jsonl',processes,stop),daemon=True)
