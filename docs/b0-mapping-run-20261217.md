@@ -151,3 +151,10 @@
 - 任务结束后的 5 秒零推力记录尾巴中，走廊检查发现 z 相对锚点 -0.902 m（下限 -0.9 m），触发 `survey_corridor_exceeded`，pilot 退出码 2，因此被 runner 标成 failed。
 - 修正：`task_finished` 之后只记录不判走廊中止；长跑 08 重跑以取得 `completed=true` 干净记录。
 - 注意：`MemoryThr=100` 时，RTAB-Map 发布的 `/stage3/map/octomap_grid` 只反映当前工作内存窗口（约最近 100 节点），不是完整 30 分钟累计栅格；完整节点/回环在 `rtabmap.db` 中。若在线规划需要完整地图，应使用数据库导出或放宽 WM/另建全图。
+
+### 长跑 08（绕主柱 + 全部修复，30 min）— 通过
+- `completed=true`，所有进程退出 0；`task_reference_completed=true`，任务源时间从 3207.02 s 到 5007.31 s = **1800.29 s（30.005 分钟）**；`run_finished` 正常结束。
+- 仅 1 次 tracking_loss 并恢复；FLS 安全防护 43 次记录（均未触发 active）；无碰撞、无走廊中止、无时钟看门狗。
+- 建图：3442 节点，连接 `type0=6810, type1=5286, type2=12934`；`wrong loop closure` 拒绝 135 次；inlier 不足拒绝 59 次；`map frames=3408 nonempty=3408`；`rtabmap.db` 约 930 MB；WM 最大 110，`Maps update` 最大 1.18 s，`delay` 最大 0.62 s。
+- 最终融合地图已导出到 `evidence/phase3/B0_live_opti_long_30min_08/export/final_fused_map.npz`（声呐 70,795 点 + 光学 1,082 点）。
+- 结论：30 分钟原速长跑在最终配置下通过：绕主柱相机/FLS 正对纹理主柱取得回环与近场安全，RTAB 位姿校正反馈控制，FLS 近场防护兜底，WMs/CPU 隔离消除地图更新卡顿，任务尾部不再误触发走廊中止。
