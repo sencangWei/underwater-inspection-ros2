@@ -3,8 +3,8 @@
 按共享服务器《stonfish仿真验证SVln2》§5.3 先核对双目和逐束声呐。现有 B0 #15 录包以原速回放，无需启动 Stonefish 或飞控。此处没有地图控制权限、没有替换既有 A* 地图，也没有将 T2 水平候选当成三维位姿。
 
 - `cloud_inputs.py` 严格同步左右图与 CameraInfo。仿真图已平行校正，原右目 CameraInfo Tx 为 0，按当次机器人快照里光轴与 0.120 m 基线恢复 `Tx=-fx·B`，原始录包不改。实机必须提供自身标定，不使用该仿真适配。
-- 双目以 Humble `stereo_image_proc` 生成 `/stage3/stereo/points2`。声呐向 `/stage3/sonar/points` 独立发布每束有效回波，保留采样时刻。它是垂直扇面中心投影，不可据此估计高度、清空空间或当作完整 3D 点。不同时间的束不得使用最后一帧位姿批量落图。
-- `--mapping` 是 **B0 回放接线冒烟**。原始 `/tf`、真值里程计、控制指令不放进 ROS 图。只将同源时间且状态为全状态有效的 SVIn2 反馈变换为隔离的 Z-up / FLU `stage3_odom → stage3_base_link`，保留原戳、旋转协方差、不插值跨缺口。该局部帧不宣称地理 ENU。RTAB-Map 从修正后的双目图 + 同戳外部里程计生成点云和内置 OctoMap 投影。声呐目前只发布给审核，不将单束回波送入与图像同步的 RTAB-Map 组合回调。
+- 双目以 Humble `stereo_image_proc` 生成 `/stage3/stereo/points2`。本段 `--mapping` 回放用的是旧的 **MSIS 单波束声呐**（`/bluerov2/msis/last_beam`）：向 `/stage3/sonar/points` 独立发布每束有效回波，保留采样时刻；单波束扫描是垂直扇面中心投影，不观测高度或自由空间，不能当作完整 3D 点，不同时间的束不得使用最后一帧位姿批量落图。当前 B0 试验使用的 128 束 `optical_acoustic_fls`（`stage3/fls_profile.py`，128 beams × 256 bins、90° 垂直扇面、安装俯角 60°）有已知 3D 束向，回波 `ray × range` 包含高度；见 `stage3/live_opti_acoustic_cloud.py`、`stage3/fls_native_measurement.py` 与 `stage3/native_fls/`。它同样不进入图像同步回调，按各自采样时刻与位姿单独落图。
+- `--mapping` 是 **B0 回放接线冒烟**。原始 `/tf`、真值里程计、控制指令不放进 ROS 图。只将同源时间且状态为全状态有效的 SVIn2 反馈变换为隔离的 Z-up / FLU `stage3_odom → stage3_base_link`，保留原戳、旋转协方差、不插值跨缺口。该局部帧不宣称地理 ENU。RTAB-Map 从修正后的双目图 + 同戳外部里程计生成点云和内置 OctoMap 投影。声呐（MSIS 单波束或 native FLS）目前只发布给审核/独立落图，不将回波送入与图像同步的 RTAB-Map 组合回调：FLS 20 Hz 与双目 10 Hz 不同步，数据格式也不是立体图像对；FLS 3D 回波应沿自己的采样时刻与位姿单独插入地图。
 - `score_b0_clouds.py` 单独从磁盘读取真值配准到场景坐标，只用于诊断静止和慢速段轮廓。它不启动 ROS 节点，不将真值送入实时建图或定位。
 
 依赖 ROS 2 Humble、stereo_image_proc、rtabmap_slam 及依赖，Python 使用已有 NumPy、SciPy、Matplotlib、psutil。此次缺失的 25 个包根据 APT 元数据下载并解包到 `.local/stage3-humble/root`，未改系统包，实测版本随证据归档。若使用另一主机，可传 `--runtime` 指定同布局的本地前缀，或在系统安装对应包后使用该节点组。
@@ -21,7 +21,7 @@ python3 stage3/score_b0_clouds.py evidence/phase3/B0_svin2_stereo_msis_NEW
 
 ## 侧扫三维表面与按采样顺序的地图预览
 
-三维面来自通过左右匹配和跨视角验证的深度。新帧只和已经到达的相机位置互证，不能用后续帧提前显示表面。通过复核的相邻有效像素才可形成三角网格，不补未观测区域。声呐回波另外用原始采样时刻落到局部坐标系，提供水平结构证据，不提供高度。
+三维面来自通过左右匹配和跨视角验证的深度。新帧只和已经到达的相机位置互证，不能用后续帧提前显示表面。通过复核的相邻有效像素才可形成三角网格，不补未观测区域。声呐回波另外用原始采样时刻落到局部坐标系，提供水平结构证据，不提供高度（此处指旧 MSIS 单波束；当前 native FLS 的 3D 束向包含高度）。
 
 ```bash
 source /opt/ros/humble/setup.bash
@@ -122,7 +122,7 @@ python3 stage3/t2_planar_sonar_map.py \
   evidence/phase3/T2_svin2_planar_map_NEW
 ```
 
-按已通过质量检查的声学包恢复逐束去畸变几何，只用原戳水平 `x/y/yaw` 和同一有效回馈分段的两锚点定位置。T2 为 8 Hz 双目，最多接受 140 ms 括窗，不跨失效、不外推。更晚但无法准入的整对扫描保存在单独的局部视图。没有使用真值或读取水压来造高度，也不输出空闲区。
+按已通过质量检查的声学包恢复逐束去畸变几何，只用原戳水平 `x/y/yaw` 和同一有效回馈分段的两锚点定位置。T2 为 8 Hz 双目，最多接受 140 ms 括窗，不跨失效、不外推。更晚但无法准入的整对扫描保存在单独的局部视图。没有使用真值或读取水压来造高度，也不输出空闲区（本段同样针对旧 MSIS 单波束；当前 128 束 native FLS 的 3D 束向包含高度）。
 
 `measured_xy.csv` 中 `supporting_packets` 是同段互为最近点且局部法向相容的**不重叠声学包**数，包含该点自己的包。同一包的两次扫过不算两张独立票。默认 15 cm，在 `--repeat-distance-m .10` 的同源对照中仍得到几乎相同的重复结构。点位的 `pose_only_sigma_m` 只传播锚点水平位姿的协方差，不含声学拟合的不确定性，也不是绝对精度或占据概率。源 SVIn2 已用了声学约束，留出的角度格只检验局部拟合外的重复观测，不能把结果当作独立定位测量。空白保持未知，地图继续离线审查，不接 Nav2。
 
