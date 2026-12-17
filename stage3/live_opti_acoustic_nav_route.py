@@ -16,7 +16,8 @@ PATH_FILE = os.environ['STAGE3_LIVE_NAV_PATH']
 SPEED_MPS = float(os.environ.get('STAGE3_LIVE_NAV_SPEED', '0.12'))
 DOWN_M = float(os.environ.get('STAGE3_LIVE_NAV_DOWN', '-0.40'))
 HOLD_S = 4.0
-REPLAN_ENABLED = os.environ.get('STAGE3_LIVE_NAV_REPLAN') == '1'
+PLANNER_MODE = os.environ.get('STAGE3_LIVE_NAV_PLANNER', 'astar')
+REPLAN_ENABLED = os.environ.get('STAGE3_LIVE_NAV_REPLAN') == '1' or PLANNER_MODE == 'nav2'
 BASE_MAP_FILE = os.environ.get('STAGE3_LIVE_NAV_BASE_MAP')
 CLEARANCE_M = float(os.environ.get('STAGE3_LIVE_NAV_CLEARANCE', '0.30'))
 LOOKAHEAD_M = 0.25
@@ -56,9 +57,44 @@ RECOVERY_DEADLINE_S = int(TASK_SECONDS + 20.)
 
 
 def configure(node):
-    """Attach the live RTAB-Map 2-D grid and current pose hook (MAP_FEEDBACK-aware)."""
+    """Attach live map/path inputs and current pose hook (MAP_FEEDBACK-aware)."""
     global NODE
     NODE = node
+    from nav_msgs.msg import Path
+    original = node.admitted
+
+    def admitted():
+        global CURRENT_STAGE
+        sample = original()
+        if sample is not None:
+            p = sample[0]
+            CURRENT_STAGE = (float(p[0]), -float(p[1]))
+        return sample
+
+    node.admitted = admitted
+    if PLANNER_MODE == 'nav2':
+        last_sig = {'sig': None}
+        def on_path(msg):
+            global PLAN_STAGE, NO_PATH
+            pts = [(float(p.pose.position.x), float(p.pose.position.y)) for p in msg.poses]
+            if len(pts) >= 2:
+                sig = (len(pts), round(pts[0][0], 3), round(pts[0][1], 3),
+                       round(pts[-1][0], 3), round(pts[-1][1], 3),
+                       round(pts[len(pts)//2][0], 3), round(pts[len(pts)//2][1], 3))
+                if sig != last_sig['sig']:
+                    last_sig['sig'] = sig
+                    PLAN_STAGE = pts
+                    NO_PATH = False
+                    if NODE is not None:
+                        NODE.report('nav_plan_received', points=len(pts),
+                                    start=list(pts[0]), goal=list(pts[-1]))
+            else:
+                if not NO_PATH and NODE is not None:
+                    NODE.report('nav_plan_stop', reason='empty_path')
+                PLAN_STAGE = []
+                NO_PATH = True
+        node.create_subscription(Path, '/stage3/nav/plan_path', on_path, 10)
+        return
     from nav_msgs.msg import OccupancyGrid
     from rclpy.qos import qos_profile_sensor_data
 
@@ -74,17 +110,6 @@ def configure(node):
 
     node.create_subscription(OccupancyGrid, '/stage3/map/octomap_grid', on_grid,
                              qos_profile_sensor_data)
-    original = node.admitted
-
-    def admitted():
-        global CURRENT_STAGE
-        sample = original()
-        if sample is not None:
-            p = sample[0]
-            CURRENT_STAGE = (float(p[0]), -float(p[1]))
-        return sample
-
-    node.admitted = admitted
 
 
 def _stage_world_to_cell(x, y):
@@ -277,7 +302,11 @@ def reference(anchor, elapsed):
     global START_LOCAL
     z = float(anchor[2]) + DOWN_M
     if REPLAN_ENABLED and CURRENT_STAGE is not None:
-        _replan_if_needed(elapsed)
+        if PLANNER_MODE != 'nav2':
+            _replan_if_needed(elapsed)
+        else:
+            # Trim path points already passed so lookahead follows the remote Nav2 path.
+            pass
         cur_l = (CURRENT_STAGE[0], -CURRENT_STAGE[1])
         if NO_PATH:
             return np.array([cur_l[0], cur_l[1], z, float(anchor[3])])

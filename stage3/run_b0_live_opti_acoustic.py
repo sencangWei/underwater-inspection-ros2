@@ -104,6 +104,8 @@ def main():
     ap.add_argument('--nav-replan', action='store_true', help='replan the nav path online from live RTAB grid + base map')
     ap.add_argument('--nav-base-map', type=Path, default=None, help='base stitched_octomap_grid.npz for live nav replanning')
     ap.add_argument('--nav-seconds', type=float, default=None, help='override navigation task duration seconds')
+    ap.add_argument('--nav-online', action='store_true', help='use an online Nav2 planner loop for live replanning')
+    ap.add_argument('--nav-online-period', type=float, default=0.0, help='periodic online Nav2 replan interval seconds (0=only on block)')
     routes.add_argument('--box-corner-revisit', action='store_true',help='opt-in three-depth cross-corner B0 revisits')
     routes.add_argument('--box-focus-revisit', action='store_true',help='raw-only middle/lower corner revisits')
     routes.add_argument('--box-two-face-revisit', action='store_true',help='raw-only two-depth stop-and-scan views')
@@ -193,7 +195,12 @@ def main():
     os.environ['STAGE3_LONG_LOOP_CENTER'] = 'pillar' if options.long_loop_pillar else 'box'
     nav_route = None
     os.environ['STAGE3_LIVE_NAV_ROUTE'] = '1' if options.nav_path is not None else '0'
+    if options.nav_online:
+        if options.nav_path is None or options.nav_base_map is None:
+            ap.error('--nav-online requires --nav-path and --nav-base-map')
+        options.nav_replan = True
     os.environ['STAGE3_LIVE_NAV_REPLAN'] = '1' if options.nav_replan else '0'
+    os.environ['STAGE3_LIVE_NAV_PLANNER'] = 'nav2' if options.nav_online else 'astar'
     if options.nav_base_map is not None:
         os.environ['STAGE3_LIVE_NAV_BASE_MAP'] = str(options.nav_base_map.resolve())
     if options.nav_seconds is not None:
@@ -219,10 +226,24 @@ def main():
         if raw_only:
             return {'stage3_inputs':[sys.executable,str(HERE/'cloud_inputs.py'),
                                     '--scene',str(snapshot/'robot.scn'),'--odom-only']}
-        return {**mapping_jobs(result,snapshot),
+        jobs_out = {**mapping_jobs(result,snapshot),
                 'opti_acoustic':[sys.executable,str(HERE/'live_opti_acoustic_cloud.py'),
                                  '--scene',str(snapshot/'robot.scn'),'--acoustic-voxel-m',str(voxel_m),
                                  '--ros-args','-p','use_sim_time:=true',*PRIVATE_TF]}
+        if options.nav_online:
+            jobs_out.update({
+                'nav2_planner': ['ros2','run','nav2_planner','planner_server','--ros-args',
+                                 '--params-file',str(snapshot/'nav2.yaml'),*PRIVATE_TF],
+                'nav2_lifecycle': ['ros2','run','nav2_lifecycle_manager','lifecycle_manager',
+                                   '--ros-args','-r','__node:=stage3_nav2_lifecycle',
+                                   '-p','autostart:=true','-p','node_names:=[planner_server]'],
+                'nav2_replanner': [sys.executable,str(HERE/'live_nav2_replanner.py'),
+                                   '--base-map',str(options.nav_base_map.resolve()),
+                                   '--initial-path',str(options.nav_path.resolve()),
+                                   '--output',str(result/'nav2_replan.jsonl'),
+                                   '--clearance','0.30',
+                                   '--replan-period',str(options.nav_online_period)]})
+        return jobs_out
 
     def snapshot(directory):
         install_sonar(directory/'robot.scn')
@@ -247,6 +268,28 @@ def main():
                 params['RGBD/OptimizeMaxError'] = str(options.loop_optimize_max_error)
             config['/**']['ros__parameters'].update(params)
             (directory/'rtabmap.yaml').write_text(yaml.safe_dump(config))
+            if options.nav_online:
+                nav2_cfg = {
+                    'planner_server': {'ros__parameters': {
+                        'use_sim_time': True, 'planner_plugins': ['GridBased'],
+                        'GridBased': {'plugin': 'nav2_smac_planner/SmacPlanner2D', 'tolerance': 0.0,
+                                      'allow_unknown': False, 'downsample_costmap': False,
+                                      'smoother': {'max_iterations': 0}}}},
+                    'global_costmap': {'global_costmap': {'ros__parameters': {
+                        'use_sim_time': True, 'global_frame': 'stage3_map',
+                        'robot_base_frame': 'stage3_base_link', 'transform_tolerance': 0.5,
+                        'rolling_window': False, 'resolution': 0.06, 'robot_radius': 0.20,
+                        'track_unknown_space': True, 'update_frequency': 5.0, 'publish_frequency': 5.0,
+                        'plugins': ['static_layer', 'inflation'],
+                        'static_layer': {'plugin': 'nav2_costmap_2d::StaticLayer',
+                                         'map_topic': '/stage3/nav/live_map',
+                                         'map_subscribe_transient_local': True,
+                                         'subscribe_to_updates': False, 'footprint_clearing_enabled': False},
+                        'inflation': {'plugin': 'nav2_costmap_2d::InflationLayer',
+                                      'inflation_radius': 0.40, 'cost_scaling_factor': 3.0,
+                                      'inflate_unknown': False}}}}}
+                (directory/'nav2.yaml').write_text(yaml.safe_dump(nav2_cfg))
+                shutil.copy2(HERE/'live_nav2_replanner.py', directory/'live_nav2_replanner.py')
             (output/'stage3_observer').mkdir()
         (directory/'live_jobs.json').write_text(json.dumps(jobs(output,directory),indent=2)+'\n')
         route_name = ('B0 two-face survey entry prefix with native traces' if entry_trace else 'middle/lower stops at two distinct faces' if two_face else 'middle/lower short two-view revisits' if focus else 'three-depth box corner revisits' if corner else '30-minute continuous box orbit' if long_loop else 'Nav2 path tracking' if nav_route else 'two-depth closed box loops'
@@ -362,7 +405,7 @@ def main():
             shutil.copy2(options.x_hold_replay_build,directory/'x-hold-replay-build.json')
             (directory/'x-hold-replay-settings.json').write_text(json.dumps(X_HOLD_REPLAY_SETTINGS,indent=2)+'\n')
 
-    cpu_groups = {'pilot':'0,1', 'router':'0,1', 'svin2':'2-11', 'rtabmap':'14-19', 'bag':'12,13', 'stonefish':'12,13', 'graph':'12,13', 'opti_acoustic':'12,13', 'stage3_inputs':'12,13', 'stage3_observer':'12,13', 'allocator':'12,13', 'clock':'12,13'}
+    cpu_groups = {'pilot':'0,1', 'router':'0,1', 'svin2':'2-11', 'rtabmap':'14-19', 'bag':'12,13', 'stonefish':'12,13', 'graph':'12,13', 'opti_acoustic':'12,13', 'stage3_inputs':'12,13', 'stage3_observer':'12,13', 'allocator':'12,13', 'clock':'12,13', 'nav2_planner':'12,13', 'nav2_lifecycle':'12,13', 'nav2_replanner':'12,13'}
 
     def pin_cpus(label, argv):
         if not options.cpu_isolate:
@@ -387,6 +430,7 @@ def main():
             if options.nav_path is not None:
                 env['STAGE3_LIVE_NAV_PATH']=str(options.nav_path.resolve())
             env['STAGE3_LIVE_NAV_REPLAN']='1' if options.nav_replan else '0'
+            env['STAGE3_LIVE_NAV_PLANNER']='nav2' if options.nav_online else 'astar'
             if options.nav_base_map is not None:
                 env['STAGE3_LIVE_NAV_BASE_MAP']=str(options.nav_base_map.resolve())
             if options.nav_seconds is not None:

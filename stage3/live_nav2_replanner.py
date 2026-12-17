@@ -1,0 +1,293 @@
+"""Online Nav2 replanner for the live B0 map (base grid + live RTAB obstacles)."""
+import argparse
+import json
+import math
+import time
+from pathlib import Path
+
+import numpy as np
+import rclpy
+from rclpy.node import Node
+from rclpy.qos import QoSProfile, DurabilityPolicy, ReliabilityPolicy, qos_profile_sensor_data
+from rclpy.action import ActionClient
+from nav_msgs.msg import OccupancyGrid, Path as NavPath
+from geometry_msgs.msg import PoseStamped
+from tf2_msgs.msg import TFMessage
+from nav2_msgs.action import ComputePathToPose
+from scipy.spatial.transform import Rotation
+from scipy.ndimage import distance_transform_edt
+
+
+def safe_mask(g, res, clearance):
+    free = g == 0
+    dist = distance_transform_edt(np.pad(free, 1), sampling=res)[1:-1, 1:-1]
+    return free & (dist > clearance + math.sqrt(2) * res / 2)
+
+
+class LiveNav2Replanner(Node):
+    def __init__(self, args):
+        super().__init__('b0_live_nav2_replanner')
+        self.args = args
+        self.log_path = Path(args.output)
+        self.log_path.parent.mkdir(parents=True, exist_ok=True)
+        b = np.load(args.base_map)
+        self.base = np.asarray(b['grid'], dtype=np.int8)
+        self.res = float(b['resolution'])
+        self.origin = np.asarray(b['origin'][:2], dtype=float)
+        doc = json.loads(Path(args.initial_path).read_text())
+        self.current_path = [(float(x), float(y)) for x, y in doc.get('path_xy', [])]
+        self.goal = self.current_path[-1] if self.current_path else None
+        self.live = None; self.live_wall = 0.
+        self.tf_mo = None; self.tf_ob = None; self.pose_wall = 0.; self.pose = None
+        self.goal_future = None; self.result_future = None
+        self.pending_start = None; self.pending_goal = None
+        self.last_request = 0.; self.want_since = None
+        self.last_periodic = 0.
+        self.pending_was_valid = False
+        self.last_map_pub = 0.; self.last_path_pub = 0.; self.last_logged = None
+        map_qos = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL,
+                             reliability=ReliabilityPolicy.RELIABLE)
+        self.map_pub = self.create_publisher(OccupancyGrid, '/stage3/nav/live_map', map_qos)
+        self.path_pub = self.create_publisher(NavPath, '/stage3/nav/plan_path', 10)
+        self.create_subscription(OccupancyGrid, '/stage3/map/octomap_grid', self.on_grid,
+                                 qos_profile_sensor_data)
+        self.create_subscription(TFMessage, '/stage3/live_tf', self.on_tf,
+                                 qos_profile_sensor_data)
+        self.client = ActionClient(self, ComputePathToPose, '/compute_path_to_pose')
+        self.timer = self.create_timer(0.1, self.tick)
+        self._event('replanner_started', initial_points=len(self.current_path),
+                    goal=list(self.goal) if self.goal else None)
+
+    def _event(self, name, **data):
+        rec = dict(event=name, wall=time.time(), **data)
+        with self.log_path.open('a') as f:
+            f.write(json.dumps(rec) + '\n')
+
+    def on_grid(self, msg):
+        if msg.header.frame_id != 'stage3_map' or not msg.info.width * msg.info.height:
+            return
+        vals = np.frombuffer(bytes(msg.data), dtype=np.int8).reshape(
+            msg.info.height, msg.info.width).copy()
+        self.live = (msg.info.origin.position.x, msg.info.origin.position.y,
+                     float(msg.info.resolution), vals)
+        self.live_wall = time.monotonic()
+
+    def on_tf(self, msg):
+        for tf in msg.transforms:
+            key = (tf.header.frame_id, tf.child_frame_id)
+            if key not in (('stage3_map', 'stage3_odom'), ('stage3_odom', 'stage3_base_link')):
+                continue
+            t = tf.transform.translation; q = tf.transform.rotation
+            tr = np.array([t.x, t.y, t.z], dtype=float)
+            R = Rotation.from_quat([q.x, q.y, q.z, q.w])
+            if key == ('stage3_map', 'stage3_odom'):
+                self.tf_mo = (R, tr)
+            else:
+                self.tf_ob = (R, tr)
+        if self.tf_mo and self.tf_ob:
+            R, t = self.tf_mo
+            R2, t2 = self.tf_ob
+            self.pose = tuple((R.apply(t2) + t)[:2])
+            self.pose_wall = time.monotonic()
+
+    def combined(self):
+        g = self.base.copy()
+        if self.live is not None and time.monotonic() - self.live_wall <= 2.0:
+            ox, oy, r, vals = self.live
+            ys, xs = np.nonzero(vals >= 50)
+            if len(xs):
+                wx = ox + (xs + .5) * r; wy = oy + (ys + .5) * r
+                ix = np.floor((wx - self.origin[0]) / self.res).astype(int)
+                iy = np.floor((wy - self.origin[1]) / self.res).astype(int)
+                ok = (ix >= 0) & (ix < g.shape[1]) & (iy >= 0) & (iy < g.shape[0])
+                g[iy[ok], ix[ok]] = 100
+        return g
+
+    def publish_map(self, g):
+        m = OccupancyGrid()
+        m.header.frame_id = 'stage3_map'
+        m.header.stamp = self.get_clock().now().to_msg()
+        m.info.resolution = self.res
+        m.info.width, m.info.height = int(g.shape[1]), int(g.shape[0])
+        m.info.origin.position.x, m.info.origin.position.y = map(float, self.origin)
+        m.info.origin.orientation.w = 1.
+        m.data = g.ravel().tolist()
+        self.map_pub.publish(m)
+
+    def publish_path(self):
+        m = NavPath()
+        m.header.frame_id = 'stage3_map'
+        m.header.stamp = self.get_clock().now().to_msg()
+        for x, y in self.current_path:
+            p = PoseStamped()
+            p.header.frame_id = 'stage3_map'
+            p.pose.position.x, p.pose.position.y = float(x), float(y)
+            p.pose.orientation.w = 1.
+            m.poses.append(p)
+        self.path_pub.publish(m)
+
+    def point_safe(self, safe, p):
+        ix = int(math.floor((p[0] - self.origin[0]) / self.res))
+        iy = int(math.floor((p[1] - self.origin[1]) / self.res))
+        return 0 <= iy < safe.shape[0] and 0 <= ix < safe.shape[1] and bool(safe[iy, ix])
+
+    def plan_valid(self, safe, path):
+        if len(path) < 2:
+            return False
+        if self.pose is not None:
+            cur = self.pose
+            best = None
+            for i, (a, b) in enumerate(zip(path, path[1:])):
+                dx, dy = b[0] - a[0], b[1] - a[1]
+                den = dx * dx + dy * dy
+                t = 0.0 if den <= 1e-12 else max(0.0, min(1.0, ((cur[0] - a[0]) * dx +
+                                                                  (cur[1] - a[1]) * dy) / den))
+                proj = (a[0] + t * dx, a[1] + t * dy)
+                d = math.dist(cur, proj)
+                if best is None or d < best[0]:
+                    best = (d, i, t, proj)
+            if best is None or best[0] > 0.90:
+                return False
+            _, idx, t, proj = best
+            a, b = path[idx], path[idx + 1]
+            checks = []
+            if t < 1.0:
+                checks.append((proj, b))
+            checks.extend(zip(path[idx + 1:], path[idx + 1:][1:]))
+            if not checks:
+                checks = [(path[-2], path[-1])]
+            for p0, p1 in checks:
+                n = max(1, int(math.ceil(math.dist(p0, p1) / (self.res / 2))))
+                if not all(self.point_safe(safe, (p0[0] + (p1[0] - p0[0]) * k / n,
+                                                  p0[1] + (p1[1] - p0[1]) * k / n))
+                           for k in range(n + 1)):
+                    return False
+            return True
+        if not all(self.point_safe(safe, p) for p in path):
+            return False
+        for a, b in zip(path, path[1:]):
+            n = max(1, int(math.ceil(math.dist(a, b) / (self.res / 2))))
+            if not all(self.point_safe(safe, (a[0] + (b[0] - a[0]) * k / n,
+                                              a[1] + (b[1] - a[1]) * k / n))
+                       for k in range(n + 1)):
+                return False
+        return True
+
+    def send_request(self, start, path_valid):
+        self.pending_start, self.pending_goal = start, self.goal
+        self.pending_was_valid = path_valid
+        goal = ComputePathToPose.Goal()
+        s = PoseStamped(); s.header.frame_id = 'stage3_map'
+        s.pose.position.x, s.pose.position.y = start[0], start[1]; s.pose.orientation.w = 1.
+        e = PoseStamped(); e.header.frame_id = 'stage3_map'
+        e.pose.position.x, e.pose.position.y = self.goal[0], self.goal[1]; e.pose.orientation.w = 1.
+        goal.start, goal.goal = s, e
+        goal.use_start, goal.planner_id = True, 'GridBased'
+        self.goal_future = self.client.send_goal_async(goal)
+        self.last_request = time.monotonic()
+        self._event('nav2_goal_sent', start=list(start), goal=list(self.goal),
+                    path_valid=path_valid, path_points=len(self.current_path))
+
+    def tick(self):
+        now = time.monotonic()
+        g = self.combined()
+        safe = safe_mask(g, self.res, self.args.clearance)
+        if now - self.last_map_pub >= 0.15:
+            self.publish_map(g)
+            self.last_map_pub = now
+        if now - self.last_path_pub >= 0.5:
+            self.publish_path()
+            self.last_path_pub = now
+        # Poll pending action futures non-blocking.
+        if self.goal_future is not None and self.goal_future.done():
+            handle = self.goal_future.result()
+            self.goal_future = None
+            if handle and handle.accepted:
+                self.result_future = handle.get_result_async()
+                self._event('nav2_goal_accepted', start=list(self.pending_start),
+                            goal=list(self.pending_goal))
+            else:
+                self._event('nav2_goal_rejected', start=list(self.pending_start),
+                            goal=list(self.pending_goal))
+                self.current_path = []
+        if self.result_future is not None and self.result_future.done():
+            res = self.result_future.result()
+            self.result_future = None
+            status = int(res.status)
+            pts = [(float(p.pose.position.x), float(p.pose.position.y))
+                   for p in res.result.path.poses] if res.result else []
+            if status == 4 and len(pts) >= 2:
+                self.current_path = pts
+                self.want_since = None
+                self._event('nav2_replan_ok', status=status, points=len(pts),
+                            length_m=round(sum(math.dist(a, b) for a, b in zip(pts, pts[1:])), 3),
+                            start=list(pts[0]), goal=list(pts[-1]))
+                self.publish_path()
+            else:
+                self._event('nav2_replan_failed', status=status, points=len(pts),
+                            kept_path=bool(self.pending_was_valid and self.current_path))
+                if not self.pending_was_valid:
+                    self.current_path = []
+                    self.publish_path()
+        pose_fresh = (self.pose is not None and time.monotonic() - self.pose_wall <= 0.6)
+        if not (self.client.server_is_ready() and pose_fresh and self.goal is not None):
+            return
+        if self.goal_future is not None or self.result_future is not None:
+            return
+        nav_safe = safe_mask(g, self.res, 0.20)
+        if not self.point_safe(nav_safe, self.pose):
+            # Outside the mapped navigable area (e.g. still on the entry apron);
+            # keep following the initial path until the robot enters the map.
+            self.want_since = None
+            return
+        start = (float(self.pose[0]), float(self.pose[1]))
+        if (self.args.replan_period > 0 and self.current_path
+                and now - self.last_periodic >= max(0.8, self.args.replan_period)):
+            self.last_periodic = now
+            self.publish_map(g); self.last_map_pub = now
+            self._event('nav2_periodic_replan', start=list(start), path_points=len(self.current_path))
+            self.send_request(start, True)
+            return
+        valid = self.plan_valid(safe, self.current_path) if self.current_path else False
+        if valid:
+            self.want_since = None
+            return
+        if now - self.last_request < 0.5:
+            return
+        if self.want_since is None:
+            self.want_since = now
+            self.publish_map(g)
+            self.last_map_pub = now
+            return
+        if now - self.want_since < 0.25:
+            return
+        self.publish_map(g)
+        self.last_map_pub = now
+        self.want_since = None
+        self.send_request(start, valid)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--base-map', required=True)
+    ap.add_argument('--initial-path', required=True)
+    ap.add_argument('--output', required=True)
+    ap.add_argument('--clearance', type=float, default=.30)
+    ap.add_argument('--replan-period', type=float, default=0.0)
+    args = ap.parse_args()
+    rclpy.init()
+    node = LiveNav2Replanner(args)
+    try:
+        rclpy.spin(node)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        node.destroy_node()
+        try:
+            rclpy.shutdown()
+        except Exception:
+            pass
+
+
+if __name__ == '__main__':
+    main()

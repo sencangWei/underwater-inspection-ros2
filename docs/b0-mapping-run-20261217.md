@@ -168,3 +168,12 @@
   - action 状态 4（SUCCEEDED），返回 **22 个路径点、1.434 m**。
   - 结果文件：`evidence/phase3/B0_live_opti_long_30min_08/nav2_probe/result.json`。
 - 说明：这是静态地图上的 Nav2 规划接口验证，尚未接入闭环控制/动态重规划；0.55 m 净空在 2D 投影图上无足够安全栅格，本次探针使用 0.30 m 机器人半径/0.55 m 膨胀参数。
+
+### 在线 Nav2 规划循环（2026-12-17）
+- 新增 `stage3/live_nav2_replanner.py`：模块内加载基础拼接地图，订阅实时 `/stage3/map/octomap_grid` 叠加新障碍，发布 `/stage3/nav/live_map` 给 Nav2 Costmap；订阅 `/stage3/live_tf` 获取当前位姿；通过 `/compute_path_to_pose` 动作在线请求 Nav2 SmacPlanner2D 路径并发布 `/stage3/nav/plan_path` 给 pilot。
+- `run_b0_live_opti_acoustic.py --nav-online` 会自动启动 `nav2_planner`、`nav2_lifecycle_manager` 和 `live_nav2_replanner` 三个在线进程；pilot 通过 `/stage3/nav/plan_path` 接收最新规划路径并闭环跟踪。
+- 周期在线重规划验证（`B0_live_opti_nav_online_07`，`--nav-online --nav-online-period 2.0`）：
+  - `completed=true`，所有进程退出 0，任务约 30.3 s，1 次 tracking_loss 恢复；
+  - Nav2 共收到 23 次 `ComputePathToPose` 请求，23 次 accepted，22 次 `SUCCEEDED` 返回路径；
+  - pilot 收到 17 次路径更新并持续跟踪到目标（终点 [1.83, -0.09]）。
+- 说明：当前动态移动障碍场景下若实时地图显示路径被堵且没有安全替代路径，Nav2 返回 ABORTED（status 6），replanner 会发布空路径让 pilot 安全保持/停让；要实际绕行需要更大可通行空间或更完整的 3D/自由空间地图。
