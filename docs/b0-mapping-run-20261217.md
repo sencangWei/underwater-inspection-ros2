@@ -158,3 +158,13 @@
 - 建图：3442 节点，连接 `type0=6810, type1=5286, type2=12934`；`wrong loop closure` 拒绝 135 次；inlier 不足拒绝 59 次；`map frames=3408 nonempty=3408`；`rtabmap.db` 约 930 MB；WM 最大 110，`Maps update` 最大 1.18 s，`delay` 最大 0.62 s。
 - 最终融合地图已导出到 `evidence/phase3/B0_live_opti_long_30min_08/export/final_fused_map.npz`（声呐 70,795 点 + 光学 1,082 点）。
 - 结论：30 分钟原速长跑在最终配置下通过：绕主柱相机/FLS 正对纹理主柱取得回环与近场安全，RTAB 位姿校正反馈控制，FLS 近场防护兜底，WMs/CPU 隔离消除地图更新卡顿，任务尾部不再误触发走廊中止。
+
+### 地图定位精度与 Nav2 静态规划验证（长跑 08 导出）
+- 真值对齐（任务前 120 s 刚体对齐，18,019 个采样）：
+  - 原始 SVIn2：xy RMSE 12.1 cm / P95 18.8 cm / 最大 20.2 cm / 结束 18.0 cm；z RMSE 7.9 cm / P95 15.6 cm / 结束 17.3 cm；3D RMSE 14.4 cm / 结束 25.0 cm。
+  - 地图校正后 pilot 位姿：xy RMSE 11.3 cm / P95 18.4 cm / 最大 31.8 cm / 结束 19.3 cm；z RMSE 5.5 cm / P95 10.9 cm / 结束 11.3 cm；3D RMSE 12.6 cm / 结束 22.4 cm。
+- 用 `stage3/run_live_map_nav2_probe.py` 在 `/stage3/rviz/ogm`（拼接 0.06 m 占用栅格）上启动 Nav2 `planner_server` + `SmacPlanner2D`（allow_unknown=false）：
+  - 查询 start=(0.81,0.57) → goal=(1.83,-0.09)（`stage3_map` 坐标，robot_radius=0.30 m, inflation_radius=0.55 m）
+  - action 状态 4（SUCCEEDED），返回 **22 个路径点、1.434 m**。
+  - 结果文件：`evidence/phase3/B0_live_opti_long_30min_08/nav2_probe/result.json`。
+- 说明：这是静态地图上的 Nav2 规划接口验证，尚未接入闭环控制/动态重规划；0.55 m 净空在 2D 投影图上无足够安全栅格，本次探针使用 0.30 m 机器人半径/0.55 m 膨胀参数。
