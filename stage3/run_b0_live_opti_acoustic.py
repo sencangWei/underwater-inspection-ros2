@@ -583,7 +583,7 @@ def main():
     extra_topics=tuple(t for t in record if t not in sonar_topics)+tuple('/inspection/contact/'+x for x in CONTACTS)
     if options.moving_obstacle:
         extra_topics += ('/stage3/evaluation/moving_obstacle',)
-    if options.wide_survey:
+    if not raw_only:
         extra_topics += ('/stage3/map/octomap_full',)
     result = runner.main(args,output_dir=output,pilot_script=HERE/'live_opti_acoustic_survey_reference.py',
                        extra_topics=extra_topics,

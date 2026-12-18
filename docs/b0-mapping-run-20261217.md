@@ -448,8 +448,8 @@
 ### Echo + Omniscan 3D 双声纳仿真配置（新分支）
 - 分支：`feat/b0-echo-omniscan3d-sonar`；所有修改前文件备份在 `.local/backups/b0-echo-omniscan3d-20261218/`。
 - 新增 `stage3/sonar_hardware.py`，集中定义两套声纳布局，`run_b0_live_opti_acoustic.py` 新增 `--sonar-profile {echo_omniscan3d,legacy}`，**默认 `echo_omniscan3d`**：
-  - `optical_acoustic_fls`（前向 Echo）：256 束 / 水平 120° / 量程 0.2–30 m / 25 Hz，水平扇面挂载在 `xyz=(0.24, 0, 0.04)`、`rpy=(90°, 0, 90°)`，频段与硬件 Echo 700 kHz 模式对齐（范围分辨率受 Stonefish FLS 计算着色器限制，仿真用 256 个距离 bin、高程扇面厚度 2°；硬件规格 20° 记录在 `sensor-profile.json` 的 `hardware_vertical_fov_deg` 中）。
-  - `omniscan3d_port` / `omniscan3d_stbd`（Omniscan 3D 450 SS 双舷侧扫近似）：每个 128 束 / 90° 垂直扇面 / 0.8° 沿航迹厚度 / 0.5–30 m / 20 Hz；两个扇面共用一个车头中下安装点 `xyz=(0.28, 0, 0.08)`，向左右舷并向下倾斜 12°（`rpy=(0, ±78°, -90°)`）。
+  - `optical_acoustic_fls`（前向 Echo）：256 束 / 水平 120° / 量程 0.2–30 m，水平扇面挂载在 `xyz=(0.24, 0, 0.04)`、`rpy=(90°, 0, 90°)`，频段与硬件 Echo 700 kHz 模式对齐；硬件 25 Hz、垂直扇面 20°，仿真为保持 1× 实时使用 256 个距离 bin、高程扇面厚度 1°、更新率 10 Hz，硬件值分别记录在 `sensor-profile.json` 的 `hardware_vertical_fov_deg` / `hardware_rate_hz` 中。
+  - `omniscan3d_port` / `omniscan3d_stbd`（Omniscan 3D 450 SS 双舷侧扫近似）：每个 128 束 / 90° 垂直扇面 / 0.8° 沿航迹厚度 / 0.5–30 m；硬件 20 Hz，仿真更新率 10 Hz 并记录 `hardware_rate_hz`；两个扇面共用一个车头中下安装点 `xyz=(0.28, 0, 0.08)`，向左右舷并向下倾斜 12°（`rpy=(0, ±78°, -90°)`）。
   - 录制话题新增 `/bluerov2/omniscan3d/port/image`、`/bluerov2/omniscan3d/stbd/image`，与 `/bluerov2/optical_acoustic_fls/image` 一起记录。
 - 配套修改：
   - `live_opti_acoustic_cloud.py`：按场景布局解析 FLS 参数；Echo 作为主声纳生成 acoustic map；两个 Omniscan 3D 侧扫扇面也投影成 3D 端点，发布 `/stage3/omniscan3d/cloud_map` 并并入 fused cloud（source=3）；
@@ -464,3 +464,26 @@
     - fused cloud 发布 313 次；RTAB-Map 地图帧 308 帧非空；双目 1985/1985 提交完成；tracking_loss 16 次均恢复；任务完成。
   - 失败路径保留记录：首次 3D 配置使用 1024 bins / 20° 扇面时 Stonefish FLS 计算着色器过重导致首帧相机超时，改为 256 bins / 2° 高程扇面后可实时运行；之后修复 Omniscan 图像 `frame_id`（Stonefish 使用 `bluerov2/<sensor_name>` 而非话题路径）后处理成功。
 - 结论：双声纳配置已写入仿真并可完整跑通，Echo 前向宽扇面和 Omniscan 3D 侧扫 3D 端点都已进入在线点云。当前 Omniscan 3D 是“两个侧扫扇面 + 运动累积”的近似，不是官方 16 通道干涉成像；其 3D 前端几何/高程精度与真实 Sonoptix/Cerulean API 仍需实机/离线数据校验。仿真为了保持 1× 实时，对 Echo 高程扇面厚度和距离 bin 数做了近似，指标对比时需注意这一点。
+
+
+### Echo + Omniscan 3D 三步接入与 A/B（宽域巡检）
+- 目标：① Echo 自由空间重新生成 3D planning volume 与 2D safe-union；② Omniscan 3D 接入 planning volume 占据层；③ 同路线/同时长比较 legacy 与新配置的定位漂移、地图覆盖。
+- 新增/修改：
+  - `stage3/fuse_omniscan3d_volume.py`：回放 raw bag 中 `omniscan3d/port|stbd` 图像、`/stage3/provisional/odometry`、`/stage3/live_tf`，将强回波端点投影到 `local_ned`，累计独立帧票数；只有票数 ≥ `--min-votes`（默认 2）的体素写入 planning volume 的 `OCCUPIED` 层，不扩展 free/unknown；输出 `planning_volume.npz`、`omniscan3d_votes.npz`、`summary.json`。
+  - `run_b0_live_opti_acoustic.py`：非 raw 运行始终录制 `/stage3/map/octomap_full`，便于离线解出 native 3D planning volume。
+  - 仿真声纳参数：Echo/Omniscan 更新率均降到 10 Hz（硬件参数分别保留 25/20 Hz 于 `sensor-profile.json`），Echo 高程厚度 2°→1°，以减少 Stonefish FLS 渲染对双目采集的干扰。
+- 宽域 A/B 结果（同 `--wide-survey --octomap-raytracing --record-truth`，原速 1×）：
+  - `B0_live_opti_echo_omniscan3d_wide_03`（新配置）：`completed=true`，tracking_loss **32** 次（全部恢复），双目 2236/2236 完成、not_ready 364，Echo 2334 帧 / 267,359 endpoints，Omni port 925 帧 / 17,692 endpoints、stbd 734 帧 / 17,985 endpoints；真值对齐原始 xy RMSE **9.9 cm**、最大 23.9 cm、结束 23.9 cm，z RMSE 1.8 cm；地图校正后 xy RMSE **7.2 cm**、最大 28.3 cm、z 1.9 cm；native 3D 地图 free 161,450 / occupied 9,316 / unknown 495,438。
+  - `B0_live_opti_legacy_ab_wide_01`（legacy 对照）：`completed=true`，tracking_loss **1** 次，双目 2260/2260 完成、not_ready 2，Echo 1357 帧 / 78,175 endpoints；真值对齐原始 xy RMSE **5.8 cm**、最大 11.4 cm、结束 10.7 cm，z RMSE 0.9 cm；地图校正后 xy RMSE **5.8 cm**、最大 22.8 cm、z 1.5 cm；native 3D 地图 free 158,574 / occupied 10,007 / unknown 426,013。
+- Echo 自由空间融合与纯 FLS（`fuse_fls_free_space.py`）：
+  - 新配置：`fls_frames=2334`、`fls_with_free=2305`、`free_rays=253,575`、`free_voxels_visited=1,187,573`；certified 3,039→**3,199**，free 161,450→**170,113**，safe-union **299** 格（原 281，单连通）。
+  - legacy：`fls_frames=1357`、`fls_with_free=813`、`free_rays=73,816`、`free_voxels_visited=636,546`；certified 1,831→**1,873**，free 158,574→**193,722**，safe-union 356 格（不变，单连通）。
+- Omniscan 3D 占据层融合（`fuse_omniscan3d_volume.py`，min_votes=2，max_range=12 m）：
+  - `images=4676`、`with_pose=4616`、`with_return=1659`、`endpoints=35,677`、`inside_volume=12,778`、`voxels_with_vote=1010`、confirmed **857**；
+  - occupied 新增：unknown→occupied **398**、free→occupied **387**、already occupied 72；总 occupied 9,316→**10,101**；certified 保持 3,199，safe-union 保持 299；
+  - 结果目录：`evidence/phase3/B0_live_opti_echo_omniscan3d_wide_03_fused/`，safe-union 在 `..._safe_union/`，硬走廊 m12 在 `..._hard_corridor_m12/`（299 格，移除 0，单连通）。
+- 结论（诚实评估）：
+  - 三步链路已接通：Echo 自由空间生成新 planning volume / safe-union，Omniscan 3D 端点写入同一 planning volume 的占据层，且宽域 A/B 完成；
+  - 定位（SVIn2/OKVIS）仍未改，也不使用声纳；新配置的声学端点明显更多（Echo 267k vs 78k；Omni 35.7k inside volume），但**当前仿真里新声纳渲染负载导致双目 not_ready 和 tracking_loss 显著增加（364/32 vs 2/1），宽域漂移反而变差（raw 9.9 cm vs 5.8 cm；mapcorr 7.2 cm vs 5.8 cm）**，safe-union 299 格也少于 legacy 356 格；
+  - 因此目前不能宣称“新双声纳让定位建图更好”；增益在声学数据量与 3D 端点，代价是仿真渲染/定位稳定性。下一步应优先降低仿真 FLS 渲染对双目/时钟的影响（进一步简化 FLS 仿真或分离渲染线程/GPU），再重跑同路线 A/B；动态避障闭环尚未用新底图验证（新 safe-union 仅 299 格，覆盖不足以替代 fused_03 的南侧分支）。
+  - 补充小范围 box-loop A/B：新 `B0_live_opti_echo_omniscan3d_02`（tracking_loss 7、raw xy RMSE 6.2 cm、z 1.8 cm）对 legacy `B0_live_opti_legacy_ab_01`（tracking_loss 1、raw xy RMSE 7.7 cm、z 6.6 cm），小窗口下新配置 xy/z 漂移更好，但原生地图 certified/safe-union 很小（137→135 / 41→40），仅作补充。

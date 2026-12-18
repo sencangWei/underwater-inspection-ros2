@@ -53,6 +53,7 @@ class FlsSpec:
     neighbor_bins: int = 3
     hardware_range_max_m: float | None = None
     hardware_vertical_fov_deg: float | None = None
+    hardware_rate_hz: float | None = None
 
     @property
     def frame(self):
@@ -75,6 +76,7 @@ class FlsSpec:
                     range_min_m=self.range_min, range_max_m=self.range_max,
                     hardware_range_max_m=self.hardware_range_max_m,
                     hardware_vertical_fov_deg=self.hardware_vertical_fov_deg,
+                    hardware_rate_hz=self.hardware_rate_hz,
                     rate_hz=self.rate_hz, xyz_base_frd_m=list(self.xyz),
                     rpy_base_frd_deg=[round(v * 180. / pi, 6) for v in self.rpy],
                     gain=self.gain,
@@ -101,8 +103,9 @@ class SonarLayout:
                     sensors=[spec.as_dict() for spec in self.sensors],
                     note='Stonefish FLS is an acoustic range/intensity fan; '
                          'Omniscan 3D dual side-scan is approximated by two vertical fans. '
-                         'Echo uses a 2 deg simulation elevation thickness (20 deg hardware) and 256 range bins '
-                         'to keep the Stonefish FLS compute shader real-time.')
+                         'Echo uses a 1 deg simulation elevation thickness (20 deg hardware), 256 range bins and a '
+                         '10 Hz simulation update cap (25 Hz Echo / 20 Hz Omniscan hardware) to keep the '
+                         'Stonefish GPU pipeline and stereo camera real-time.')
 
 
 def _legacy(rate_hz=6.0):
@@ -134,20 +137,21 @@ def _omniscan_side_rpy(side):
 def _echo_omniscan3d():
     echo = FlsSpec(
         name='optical_acoustic_fls', topic=FLS_TOPIC, role='forward_echo',
-        beams=256, bins=256, horizontal_fov=120., vertical_fov=2.,
-        range_min=.2, range_max=30., rate_hz=25.,
+        beams=256, bins=256, horizontal_fov=120., vertical_fov=1.,
+        range_min=.2, range_max=30., rate_hz=10.,
         xyz=(.24, 0., .04), rpy=(pi / 2., 0., pi / 2.),
         gain=1.1, noise_multiplicative=.01, noise_additive=.005,
-        neighbor_bins=2, hardware_range_max_m=30., hardware_vertical_fov_deg=20.)
+        neighbor_bins=2, hardware_range_max_m=30., hardware_vertical_fov_deg=20.,
+        hardware_rate_hz=25.)
     omni = []
     for side, topic in zip(('port', 'stbd'), OMNISCAN3D_TOPICS):
         omni.append(FlsSpec(
             name=f'omniscan3d_{side}', topic=topic, role=f'omniscan3d_{side}_side_scan',
             beams=128, bins=256, horizontal_fov=90., vertical_fov=.8,
-            range_min=.5, range_max=30., rate_hz=20.,
+            range_min=.5, range_max=30., rate_hz=10.,
             xyz=(.28, 0., .08), rpy=_omniscan_side_rpy(side),
             gain=1.1, noise_multiplicative=.01, noise_additive=.005,
-            neighbor_bins=2, hardware_range_max_m=150.))
+            neighbor_bins=2, hardware_range_max_m=150., hardware_rate_hz=20.))
     return SonarLayout('echo_omniscan3d', echo, tuple(omni))
 
 

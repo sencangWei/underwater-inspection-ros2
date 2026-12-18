@@ -40,12 +40,12 @@ def test_echo_omniscan3d_layout_installs_both_sonars(tmp_path):
     assert echo.frame == 'bluerov2/optical_acoustic_fls'
     assert [spec.frame for spec in loaded.omniscan] == [
         'bluerov2/omniscan3d_port', 'bluerov2/omniscan3d_stbd']
-    assert (echo.beams, echo.bins, echo.horizontal_fov, echo.vertical_fov) == (256, 256, 120., 2.)
-    assert (echo.range_min, echo.range_max, echo.rate_hz) == (.2, 30., 25.)
+    assert (echo.beams, echo.bins, echo.horizontal_fov, echo.vertical_fov) == (256, 256, 120., 1.)
+    assert (echo.range_min, echo.range_max, echo.rate_hz, echo.hardware_rate_hz) == (.2, 30., 10., 25.)
     assert len(loaded.omniscan) == 2
     for spec in loaded.omniscan:
         assert (spec.beams, spec.bins, spec.horizontal_fov, spec.vertical_fov) == (128, 256, 90., .8)
-        assert (spec.range_min, spec.range_max, spec.rate_hz) == (.5, 30., 20.)
+        assert (spec.range_min, spec.range_max, spec.rate_hz, spec.hardware_rate_hz) == (.5, 30., 10., 20.)
         assert spec.xyz == (.28, 0., .08)
     assert ET.parse(path).findall(".//sensor[@type='msis']") == []
     assert len(ET.parse(path).findall(".//sensor[@type='fls']")) == 3
@@ -115,7 +115,7 @@ def test_prepare_accepts_echo_omniscan3d_snapshot(tmp_path):
     profile.prepare(tmp_path, topics, profile='echo_omniscan3d')
     manifest = json.loads((tmp_path / 'sensor-profile.json').read_text())
     assert manifest['sonar_profile'] == 'echo_omniscan3d'
-    assert manifest['rate_hz'] == 25.
+    assert manifest['rate_hz'] == 10.
     assert manifest['sonar_layout']['profile'] == 'echo_omniscan3d'
     assert len(manifest['sonar_layout']['sensors']) == 3
     assert 'sonar_params' not in cfg.read_text()
