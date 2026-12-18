@@ -3,14 +3,18 @@
 an obstacle closer than a safe threshold. Read-only with respect to map/state.
 """
 import math
+import os
 import time
 
 import numpy as np
 from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import Image
 
-BEAMS, BINS = 128, 256
-MIN_RANGE, MAX_RANGE, MIN_PEAK = .3, 6., 18
+BEAMS = int(os.environ.get('STAGE3_FLS_BEAMS', 128))
+BINS = int(os.environ.get('STAGE3_FLS_BINS', 256))
+MIN_RANGE = float(os.environ.get('STAGE3_FLS_MIN_RANGE', .3))
+MAX_RANGE = float(os.environ.get('STAGE3_FLS_MAX_RANGE', 6.))
+MIN_PEAK = int(os.environ.get('STAGE3_FLS_MIN_PEAK', 18))
 TOPIC = '/bluerov2/optical_acoustic_fls/image'
 
 

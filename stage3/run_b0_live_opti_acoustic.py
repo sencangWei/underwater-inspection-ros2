@@ -16,6 +16,7 @@ import yaml
 
 from fls_profile import FLS_TOPIC, remove_inherited_sensors, prepare, native_command, recording, finish, validate_topics
 import industrial_imu
+import sonar_hardware
 from contour_survey_reference import CONTACTS, ROOT
 from live_opti_acoustic_survey_reference import RECOVERY_DEADLINE_S
 from run_b0_contour_survey import PROFILE, SOURCE
@@ -91,6 +92,8 @@ def main():
     ap.add_argument('--fls-safety-trigger', type=float, default=None, help='override FLS safety trigger distance m')
     ap.add_argument('--fls-safety-clear', type=float, default=None, help='override FLS safety clear distance m')
     ap.add_argument('--imu-profile', choices=('industrial', 'legacy'), default='industrial', help='simulated IMU profile: industrial ADIS16495-class (default) or legacy generic white-noise IMU')
+    ap.add_argument('--sonar-profile', choices=sonar_hardware.PROFILES, default='echo_omniscan3d',
+                    help='simulated sonar layout: echo_omniscan3d (Echo forward + Omniscan 3D dual side-scan, default) or legacy vertical FLS')
     ap.add_argument('--rtab-pose-feedback', action='store_true', help='feed RTAB-Map map->odom correction back into pilot pose')
     ap.add_argument('--rtabmap-memory-thr', type=int, default=100, help='RTAB-Map Rtabmap/MemoryThr: max working-memory nodes (0=unlimited; default 100)')
     ap.add_argument('--rtabmap-time-thr', type=float, default=150.0, help='RTAB-Map Rtabmap/TimeThr ms: max map update time before moving nodes to LTM (0=unlimited)')
@@ -196,6 +199,9 @@ def main():
         if optimized_native.is_file():
             runner.NATIVE = optimized_native
             print(f'native SVIn2 optimized: {optimized_native}', flush=True)
+    sonar_layout = sonar_hardware.layout_for(options.sonar_profile)
+    sonar_topics = sonar_layout.recording_topics
+    safety_min_peak = 18
     if not raw_only and not (RUNTIME/'opt/ros/humble/lib/rtabmap_slam/rtabmap').is_file():
         ap.error('the versioned RTAB-Map runtime is unavailable')
     paced = verified_paced_simulator(options.pace_build,FLS_LANE/'bridge-install/lib/stonefish_ros2/stonefish_simulator') if options.pace_build else None
@@ -292,8 +298,11 @@ def main():
         return jobs_out
 
     def snapshot(directory):
-        install_sonar(directory/'robot.scn')
-        prepare(directory,[*runner.TOPICS,*extra_topics])
+        if options.sonar_profile == 'legacy':
+            install_sonar(directory/'robot.scn')
+        else:
+            sonar_hardware.install(directory/'robot.scn', options.sonar_profile)
+        prepare(directory,[*runner.TOPICS,*extra_topics],profile=options.sonar_profile)
         if options.imu_profile == 'industrial' and not raw_only:
             industrial_imu.configure(directory)
         if options.crate_texture_control:
@@ -342,10 +351,14 @@ def main():
         (directory/'live_jobs.json').write_text(json.dumps(jobs(output,directory),indent=2)+'\n')
         route_name = ('B0 two-face survey entry prefix with native traces' if entry_trace else 'middle/lower stops at two distinct faces' if two_face else 'middle/lower short two-view revisits' if focus else 'three-depth box corner revisits' if corner else 'wide-area multi-target survey loop' if wide_route else '30-minute continuous box orbit' if long_loop else 'Nav2 path tracking' if nav_route else 'two-depth closed box loops'
                       if loop else 'existing box-facing multiview')
+        mount_note = ('forward downward vertical fan diagnostic' if options.sonar_profile == 'legacy' else
+                      'Echo forward 120x20 deg 256-beam horizontal fan + Omniscan3D dual 90 deg side-scan fans, '
+                      'front-centre below nose, 12 deg down tilt')
         mode = dict(route=route_name, imu_profile=options.imu_profile,
                     isolated_recovery_deadline_s=route.RECOVERY_DEADLINE_S if route else RECOVERY_DEADLINE_S,
                     individual_loss_timeout_s=2, acoustic_voxel_m=voxel_m, truth_odom_for_postrun_scoring=bool(route),
-                    simulated_fls_mount='forward downward vertical fan diagnostic')
+                    sonar_profile=options.sonar_profile, sonar_layout=sonar_layout.as_dict(),
+                    simulated_fls_mount=mount_note)
         if loop:
             mode.update(upper_lap_s=[loop.UPPER_START_S,loop.UPPER_END_S],lower_lap_s=[loop.LOWER_START_S,loop.LOWER_END_S],
                         task_seconds=loop.TASK_SECONDS)
@@ -446,7 +459,8 @@ def main():
         if options.rtab_pose_feedback:
             shutil.copy2(HERE/'live_opti_acoustic_map_feedback.py',directory/'live_opti_acoustic_map_feedback.py')
         (directory/'live_route.json').write_text(json.dumps(mode,indent=2)+'\n')
-        for name in ('run_b0_live_opti_acoustic.py','live_opti_acoustic_cloud.py','live_opti_acoustic_survey_reference.py',
+        for name in ('run_b0_live_opti_acoustic.py','live_opti_acoustic_cloud.py','sonar_hardware.py',
+                     'live_opti_acoustic_survey_reference.py',
                      'contour_multiview_reference.py','contour_survey_reference.py'):
             shutil.copy2(HERE/name, directory/name)
         if options.pace_build:
@@ -472,10 +486,16 @@ def main():
         if label=='svin2':
             argv=native_command(argv,output/'config_snapshot')
         if label=='bag':
-            validate_topics(argv[argv.index('-o')+2:])
+            validate_topics(argv[argv.index('-o')+2:], profile=options.sonar_profile)
             env={**optical_env,**env}
         if label=='pilot':
             env.update(side_env)
+            env['STAGE3_SONAR_PROFILE']=options.sonar_profile
+            env['STAGE3_FLS_BEAMS']=str(sonar_layout.fls.beams)
+            env['STAGE3_FLS_BINS']=str(sonar_layout.fls.bins)
+            env['STAGE3_FLS_MIN_RANGE']=str(sonar_layout.fls.range_min)
+            env['STAGE3_FLS_MAX_RANGE']=str(sonar_layout.fls.range_max)
+            env['STAGE3_FLS_MIN_PEAK']=str(safety_min_peak)
             env['STAGE3_LIVE_BOX_LOOP']='1' if loop else '0'
             env['STAGE3_LIVE_LONG_LOOP']='1' if long_loop else '0'
             env['STAGE3_LIVE_WIDE_SURVEY']='1' if wide_route is not None else '0'
@@ -556,9 +576,11 @@ def main():
         timeout=max(timeout, int(470*.60/wall_pace))
     if entry_trace:
         timeout=int(120/wall_pace)
-    record = (FLS_TOPIC,'/stage3/provisional/odometry') if raw_only else (*DERIVED,*RECORD)
-    runner.TOPICS=recording(runner.TOPICS)
-    extra_topics=tuple(t for t in record if t!=FLS_TOPIC)+tuple('/inspection/contact/'+x for x in CONTACTS)
+    profile_topics=tuple(t for t in sonar_topics if t!=FLS_TOPIC)
+    record = ((FLS_TOPIC,*profile_topics,'/stage3/provisional/odometry') if raw_only
+              else (*DERIVED,*RECORD,*profile_topics))
+    runner.TOPICS=recording(runner.TOPICS,profile=options.sonar_profile)
+    extra_topics=tuple(t for t in record if t not in sonar_topics)+tuple('/inspection/contact/'+x for x in CONTACTS)
     if options.moving_obstacle:
         extra_topics += ('/stage3/evaluation/moving_obstacle',)
     if options.wide_survey:

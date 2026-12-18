@@ -444,3 +444,23 @@
   - `B0_live_opti_nav_imu_ab_industrial_45`：`completed=true`，Nav2 32/32 SUCCEEDED，任务 45.22 s，tracking_loss 1 次恢复；真值对齐漂移 raw xy RMSE **1.7 cm**、最大 **3.1 cm**、结束 1.9 cm，z RMSE **0.8 cm**、结束 0.4 cm；地图校正后 xy RMSE 1.7 cm、最大 2.8 cm，z RMSE 0.8 cm；
   - `B0_live_opti_nav_imu_ab_legacy_45`：`completed=true`，Nav2 30/30 SUCCEEDED，任务 45.23 s，tracking_loss 1 次恢复；raw xy RMSE **2.4 cm**、最大 **6.3 cm**、结束 1.9 cm，z RMSE **2.2 cm**、结束 3.6 cm；地图校正后 xy RMSE 1.7 cm、最大 4.2 cm，z RMSE 2.1 cm。
 - 对比结论：在相同路线/时长/底图下，工业 IMU 的原始估计 xy RMSE 降低约 29%（2.4→1.7 cm），最大误差降低约 51%（6.3→3.1 cm），z RMSE 降低约 64%（2.2→0.8 cm）；地图校正后 xy RMSE 持平（均 1.7 cm），但最大 xy 误差更低（4.2→2.8 cm）、z 误差更低。**工业 IMU 方向正确、没有变坏，静态导航精度有可见改善。**
+
+### Echo + Omniscan 3D 双声纳仿真配置（新分支）
+- 分支：`feat/b0-echo-omniscan3d-sonar`；所有修改前文件备份在 `.local/backups/b0-echo-omniscan3d-20261218/`。
+- 新增 `stage3/sonar_hardware.py`，集中定义两套声纳布局，`run_b0_live_opti_acoustic.py` 新增 `--sonar-profile {echo_omniscan3d,legacy}`，**默认 `echo_omniscan3d`**：
+  - `optical_acoustic_fls`（前向 Echo）：256 束 / 水平 120° / 量程 0.2–30 m / 25 Hz，水平扇面挂载在 `xyz=(0.24, 0, 0.04)`、`rpy=(90°, 0, 90°)`，频段与硬件 Echo 700 kHz 模式对齐（范围分辨率受 Stonefish FLS 计算着色器限制，仿真用 256 个距离 bin、高程扇面厚度 2°；硬件规格 20° 记录在 `sensor-profile.json` 的 `hardware_vertical_fov_deg` 中）。
+  - `omniscan3d_port` / `omniscan3d_stbd`（Omniscan 3D 450 SS 双舷侧扫近似）：每个 128 束 / 90° 垂直扇面 / 0.8° 沿航迹厚度 / 0.5–30 m / 20 Hz；两个扇面共用一个车头中下安装点 `xyz=(0.28, 0, 0.08)`，向左右舷并向下倾斜 12°（`rpy=(0, ±78°, -90°)`）。
+  - 录制话题新增 `/bluerov2/omniscan3d/port/image`、`/bluerov2/omniscan3d/stbd/image`，与 `/bluerov2/optical_acoustic_fls/image` 一起记录。
+- 配套修改：
+  - `live_opti_acoustic_cloud.py`：按场景布局解析 FLS 参数；Echo 作为主声纳生成 acoustic map；两个 Omniscan 3D 侧扫扇面也投影成 3D 端点，发布 `/stage3/omniscan3d/cloud_map` 并并入 fused cloud（source=3）；
+  - `fls_free.py` / `fuse_fls_free_space.py`：自由空间计算支持任意 bins/beams/range/neighbor_bins，保持 legacy 默认行为不变；
+  - `fls_profile.py`：验证/录制/快照 manifest 按布局区分，`sensor-profile.json` 记录 `sonar_profile` 与完整 `sonar_layout`；
+  - `live_opti_acoustic_safety.py`：FLS 近场保护从 pilot 环境读取新几何参数。
+- 验证：
+  - 相关单测 61 项全部通过（含新增 `test_sonar_hardware.py`）；
+  - 原速 1× 完整 `--box-loop --octomap-raytracing` 仿真：`B0_live_opti_echo_omniscan3d_01`，**`completed=true`**，所有进程正常退出；
+    - Echo：`fls_received=2265`、`fls_integrated=2156`、`fls_endpoints=271,992`、`fls_no_return=88`；
+    - Omniscan 3D port：`received=2273`、`integrated=533`、`endpoints=17,779`；stbd：`received=2363`、`integrated=803`、`endpoints=34,729`；
+    - fused cloud 发布 313 次；RTAB-Map 地图帧 308 帧非空；双目 1985/1985 提交完成；tracking_loss 16 次均恢复；任务完成。
+  - 失败路径保留记录：首次 3D 配置使用 1024 bins / 20° 扇面时 Stonefish FLS 计算着色器过重导致首帧相机超时，改为 256 bins / 2° 高程扇面后可实时运行；之后修复 Omniscan 图像 `frame_id`（Stonefish 使用 `bluerov2/<sensor_name>` 而非话题路径）后处理成功。
+- 结论：双声纳配置已写入仿真并可完整跑通，Echo 前向宽扇面和 Omniscan 3D 侧扫 3D 端点都已进入在线点云。当前 Omniscan 3D 是“两个侧扫扇面 + 运动累积”的近似，不是官方 16 通道干涉成像；其 3D 前端几何/高程精度与真实 Sonoptix/Cerulean API 仍需实机/离线数据校验。仿真为了保持 1× 实时，对 Echo 高程扇面厚度和距离 bin 数做了近似，指标对比时需注意这一点。

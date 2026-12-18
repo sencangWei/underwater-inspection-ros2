@@ -22,10 +22,9 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / 'stage4'))
 
-from fls_free import MARGIN_M, MIN_RANGE_M, SUSPECT, free_ranges
-from live_opti_acoustic_cloud import (
-    BEAMS, BINS, DIRECTIONS, FLS, pose_at, pose_values, sonar_mount, source_ns,
-)
+import sonar_hardware
+from fls_free import MARGIN_M, free_ranges
+from live_opti_acoustic_cloud import fan_directions, pose_at, pose_values, source_ns
 from local_mapping_odom import BODY, ODOM
 from volume_planner import CertifiedSpace, FREE, OCCUPIED, UNKNOWN, Volume
 
@@ -60,25 +59,25 @@ def read_rows(database, topics):
         con.close()
 
 
-def extract_fls_image(msg):
+def extract_fls_image(msg, spec):
     tick = source_ns(msg.header.stamp)
-    if (msg.header.frame_id != FLS or tick <= 0
+    if (msg.header.frame_id != spec.frame or tick <= 0
             or msg.encoding not in ('mono8', '8UC1')
-            or (msg.width, msg.height) != (BEAMS, BINS)
-            or msg.step < BEAMS or len(msg.data) != BINS * msg.step):
+            or (msg.width, msg.height) != (spec.beams, spec.bins)
+            or msg.step < spec.beams or len(msg.data) != spec.bins * msg.step):
         raise ValueError('invalid original-stamp FLS header or layout')
-    return tick, np.frombuffer(msg.data, dtype=np.uint8).reshape(BINS, msg.step)[:, :BEAMS]
+    return tick, np.frombuffer(msg.data, dtype=np.uint8).reshape(spec.bins, msg.step)[:, :spec.beams]
 
 
-def no_return_limits(image, max_range):
+def no_return_limits(image, max_range, spec):
     # Beams with no echo above the suspect threshold are treated as free only
     # up to a conservative short range. This keeps unknown water beyond that
     # range, while close-range no-return rays can still fill the traversed tube.
     near_first = image[::-1]
     no_echo = (near_first < SUSPECT).all(axis=0)
-    limits = np.zeros(BEAMS, dtype=float)
+    limits = np.zeros(spec.beams, dtype=float)
     limit = max_range - MARGIN_M
-    if limit > MIN_RANGE_M:
+    if limit > spec.range_min:
         limits[1:-1] = np.where(no_echo[1:-1], limit, 0.)
     return limits
 
@@ -91,13 +90,13 @@ def lookup_transform(times, transforms, stamp):
     return translation, rotation, True
 
 
-def carve_frame(origin_ned, directions_ned, limits, volume, sample_step, free_votes_flat):
+def carve_frame(origin_ned, directions_ned, limits, volume, sample_step, free_votes_flat, min_range):
     if not len(limits):
         return 0, 0
-    max_s = int(np.ceil((float(limits.max()) - MIN_RANGE_M) / sample_step))
+    max_s = int(np.ceil((float(limits.max()) - min_range) / sample_step))
     if max_s <= 0:
         return 0, 0
-    s = MIN_RANGE_M + np.arange(max_s, dtype=float) * sample_step
+    s = min_range + np.arange(max_s, dtype=float) * sample_step
     points = origin_ned[None, None, :] + directions_ned[:, None, :] * s[None, :, None]
     cells = np.floor((points - volume.origin) / volume.step).astype(np.int64)
     valid = s[None, :] < limits[:, None]
@@ -165,9 +164,12 @@ def main():
     if sample_step <= 0:
         raise ValueError('sample step must be positive')
 
-    sonar_p, sonar_r = sonar_mount(args.scene)
+    layout = sonar_hardware.read_layout(args.scene)
+    spec = layout.fls
+    sonar_p, sonar_r = sonar_hardware.mount(spec)
+    directions = fan_directions(spec.beams, spec.horizontal_fov)
     database = bag_database(args.bag)
-    topics = ('/bluerov2/optical_acoustic_fls/image',
+    topics = (spec.topic,
               '/stage3/provisional/odometry', '/stage3/live_tf')
     rows = read_rows(database, topics)
 
@@ -211,7 +213,7 @@ def main():
                   free_voxels_visited=0)
     for bag_stamp, msg in fls:
         try:
-            tick, image = extract_fls_image(msg)
+            tick, image = extract_fls_image(msg, spec)
         except ValueError:
             count = counts.get('fls_rejected', 0) + 1
             counts['fls_rejected'] = count
@@ -227,21 +229,23 @@ def main():
         p_map = t_mo + r_mo.apply(p_odom)
         r_map = r_mo * r_odom
         origin_map = p_map + r_map.apply(sonar_p)
-        directions_map = r_map.apply(sonar_r.apply(DIRECTIONS))
+        directions_map = r_map.apply(sonar_r.apply(directions))
         origin_ned = origin_map * FLIP_NED
         directions_ned = directions_map * FLIP_NED
-        limits = free_ranges(image)
+        limits = free_ranges(image, shape=(spec.bins, spec.beams),
+                             min_range=spec.range_min, max_range=spec.range_max,
+                             neighbor_bins=spec.neighbor_bins)
         if args.no_return_range > 0:
-            no_ret = no_return_limits(image, args.no_return_range)
+            no_ret = no_return_limits(image, args.no_return_range, spec)
             counts['no_return_rays'] += int((no_ret > limits).sum())
             limits = np.maximum(limits, no_ret)
-        keep = limits > MIN_RANGE_M
+        keep = limits > spec.range_min
         if not keep.any():
             continue
         counts['fls_with_free'] += 1
         counts['free_rays'] += int(keep.sum())
         valid, visited = carve_frame(origin_ned, directions_ned[keep], limits[keep],
-                                     volume, sample_step, free_votes_flat)
+                                     volume, sample_step, free_votes_flat, spec.range_min)
         counts['ray_samples'] += valid
         counts['free_voxels_visited'] += visited
 
@@ -272,7 +276,8 @@ def main():
                    sample_step_m=sample_step, no_return_range_m=args.no_return_range,
                    clearance_m=args.clearance,
                    min_depth_m=args.min_depth, max_depth_m=args.max_depth,
-                   min_votes=args.min_votes, counts=counts, base=base_metrics,
+                   min_votes=args.min_votes, sonar_profile=layout.profile,
+                   sonar=spec.as_dict(), counts=counts, base=base_metrics,
                    ablation=ablation, chosen=ablation[str(args.min_votes)],
                    output_volume=str(args.out / 'planning_volume.npz'))
     (args.out / 'summary.json').write_text(json.dumps(summary, indent=2, allow_nan=False) + '\n')
