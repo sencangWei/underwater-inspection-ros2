@@ -437,3 +437,10 @@
   - 对照 `B0_live_opti_nav_imu_legacy_01_failed`（同路线 legacy IMU）：50.4 s 后接近目标时走廊中止；该短窗口内 xy RMSE 2.3 cm、最大 5.5 cm；
   - 说明：单次对比还不足以严格分离 IMU 与路线/控制随机性（窗口长度与是否完成不同）；但工业 IMU 配置已成功加载并完成完整静态在线导航，漂移保持厘米级。
 - 另：多轮融合扩展 `B0_live_opti_wide_branch_fused_03`（纳入 branch_02/03 与 scan_01）得到 certified **38,275**、safe-union **3,902** 格（单连通）；硬走廊余量 0.40 m 下离线 Nav2 探测仍成功（104 点、7.77 m）。
+
+### 工业 IMU vs legacy IMU 严格 A/B 对比
+- 对比条件完全相同（除 `--imu-profile`）：原速 1×；同一 `fused_03` 硬走廊（余量 0.40 m）底图与 3D volume、同一初始路径、静态在线 Nav2（无移动障碍、无实时 3D slab 叠加）、`--nav-online-period 2.0 --nav-no-live-overlay`、固定 `--nav-seconds 45`。
+- 结果：
+  - `B0_live_opti_nav_imu_ab_industrial_45`：`completed=true`，Nav2 32/32 SUCCEEDED，任务 45.22 s，tracking_loss 1 次恢复；真值对齐漂移 raw xy RMSE **1.7 cm**、最大 **3.1 cm**、结束 1.9 cm，z RMSE **0.8 cm**、结束 0.4 cm；地图校正后 xy RMSE 1.7 cm、最大 2.8 cm，z RMSE 0.8 cm；
+  - `B0_live_opti_nav_imu_ab_legacy_45`：`completed=true`，Nav2 30/30 SUCCEEDED，任务 45.23 s，tracking_loss 1 次恢复；raw xy RMSE **2.4 cm**、最大 **6.3 cm**、结束 1.9 cm，z RMSE **2.2 cm**、结束 3.6 cm；地图校正后 xy RMSE 1.7 cm、最大 4.2 cm，z RMSE 2.1 cm。
+- 对比结论：在相同路线/时长/底图下，工业 IMU 的原始估计 xy RMSE 降低约 29%（2.4→1.7 cm），最大误差降低约 51%（6.3→3.1 cm），z RMSE 降低约 64%（2.2→0.8 cm）；地图校正后 xy RMSE 持平（均 1.7 cm），但最大 xy 误差更低（4.2→2.8 cm）、z 误差更低。**工业 IMU 方向正确、没有变坏，静态导航精度有可见改善。**
