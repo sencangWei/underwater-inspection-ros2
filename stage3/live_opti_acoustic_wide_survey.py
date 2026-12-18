@@ -47,6 +47,8 @@ if os.environ.get('STAGE3_WIDE_DENSE') == '1':
     WAYPOINTS_LOCAL = WAYPOINTS_LOCAL + inner[1:] + [(0.0, 0.0)]
 SPEED_MPS = float(os.environ.get('STAGE3_WIDE_SPEED', '0.14'))
 DOWN_M = float(os.environ.get('STAGE3_WIDE_DOWN', '-0.40'))
+MULTIDEPTH = os.environ.get('STAGE3_WIDE_MULTIDEPTH') == '1'
+MULTIANGLE = os.environ.get('STAGE3_WIDE_MULTIANGLE') == '1'
 PANEL = (10.65, 0.0)
 LOOK_TARGET = (3.85, -1.0)  # keep textured concrete cluster/pillars in view
 HOLD_S = 4.0
@@ -90,8 +92,13 @@ def reference(anchor, elapsed):
             y = a[1] + frac * (b[1] - a[1])
             break
         acc += seg
+    down = DOWN_M
+    if MULTIDEPTH:
+        down = DOWN_M + 0.25 * (0.5 - 0.5 * math.cos(2 * math.pi * float(elapsed) / 80.0))
     yaw = math.atan2(LOOK_TARGET[1] - y, LOOK_TARGET[0] - x)
-    return in_anchor_frame(anchor, (x, y, DOWN_M, yaw))
+    if MULTIANGLE:
+        yaw += 0.15 * math.sin(2 * math.pi * float(elapsed) / 55.0)
+    return in_anchor_frame(anchor, (x, y, down, yaw))
 
 
 def within_corridor(anchor, pose):
