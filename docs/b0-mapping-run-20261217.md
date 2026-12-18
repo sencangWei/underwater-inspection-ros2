@@ -211,3 +211,13 @@
   - 固定深度切片（z=2.49 m，最大安全层）两端点查询返回 **STOP**（该层自由体素不连通；说明需要允许 3D 深度变化，单定深切片不足以通过）
   - 目标选在 UNKNOWN 体素时返回 **STOP**（未知空间保持不可走）
 - 结果文件：`evidence/phase3/B0_live_opti_wide_04_native3d/planning_validation.json`
+
+### wide_04 3D 地图接入在线 Nav2 规划循环
+- 新增 `stage3/project_native_volume_to_nav2.py`：将 `planning_volume.npz` 按操作深度切片投影为 Nav2 可用的 2D OccupancyGrid npz（`depth=2.20 m, half_height=0.40 m`，stage3_map 坐标系）。
+- wide_04 投影底图：`evidence/phase3/B0_live_opti_wide_04/nav2_base/stitched_octomap_grid.npz`，107×144（0.06 m），free 6,273、occupied 812、unknown 8,323；`nav2_probe_wide3d_b` 静态 Nav2 查询（(1.29,0.03)→(3.75,-1.65)）返回 **42 点、3.156 m**。
+- 在线循环：`B0_live_opti_nav_w3d_online_02`（`--nav-online --nav-online-period 2.0 --nav-no-live-overlay --nav-base-map <wide_04 nav2_base>`）：
+  - `completed=true`，所有进程退出 0；
+  - 30 次 Nav2 `ComputePathToPose` 请求，30 次 accepted，**29 次 SUCCEEDED** 返回路径；
+  - pilot 接收 **29 次路径更新**并闭环跟踪到目标 `[3.75,-1.65]`；
+  - 说明：在线阶段使用 wide_04 3D 投影底图，关闭实时 2D 栅格叠加（live 2D 栅格是全高度投影，与定深 3D 切片语义不一致，会把其他深度障碍误标到航道）。动态障碍实时叠加需要后续改为投影实时 3D OctoMap 后再叠加。
+- `--nav-no-live-overlay` 用于上述 3D 切片底图模式；默认在线模式仍保留实时 2D 栅格叠加。

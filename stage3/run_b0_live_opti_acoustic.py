@@ -107,6 +107,7 @@ def main():
     ap.add_argument('--nav-online', action='store_true', help='use an online Nav2 planner loop for live replanning')
     ap.add_argument('--wide-survey', action='store_true', help='wide-area multi-target survey loop')
     ap.add_argument('--nav-online-period', type=float, default=0.0, help='periodic online Nav2 replan interval seconds (0=only on block)')
+    ap.add_argument('--nav-no-live-overlay', action='store_true', help='online Nav2: use base map only, without live 2D obstacle overlay')
     routes.add_argument('--box-corner-revisit', action='store_true',help='opt-in three-depth cross-corner B0 revisits')
     routes.add_argument('--box-focus-revisit', action='store_true',help='raw-only middle/lower corner revisits')
     routes.add_argument('--box-two-face-revisit', action='store_true',help='raw-only two-depth stop-and-scan views')
@@ -247,7 +248,8 @@ def main():
                                    '--initial-path',str(options.nav_path.resolve()),
                                    '--output',str(result/'nav2_replan.jsonl'),
                                    '--clearance','0.30',
-                                   '--replan-period',str(options.nav_online_period)]})
+                                   '--replan-period',str(options.nav_online_period),
+                                   *(['--no-live-overlay'] if options.nav_no_live_overlay else [])]})
         return jobs_out
 
     def snapshot(directory):

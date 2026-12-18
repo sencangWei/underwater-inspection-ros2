@@ -92,7 +92,7 @@ class LiveNav2Replanner(Node):
 
     def combined(self):
         g = self.base.copy()
-        if self.live is not None and time.monotonic() - self.live_wall <= 2.0:
+        if not self.args.no_live_overlay and self.live is not None and time.monotonic() - self.live_wall <= 2.0:
             ox, oy, r, vals = self.live
             ys, xs = np.nonzero(vals >= 50)
             if len(xs):
@@ -274,6 +274,7 @@ def main():
     ap.add_argument('--output', required=True)
     ap.add_argument('--clearance', type=float, default=.30)
     ap.add_argument('--replan-period', type=float, default=0.0)
+    ap.add_argument('--no-live-overlay', action='store_true', help='do not overlay live 2D RTAB grid on the base map')
     args = ap.parse_args()
     rclpy.init()
     node = LiveNav2Replanner(args)
