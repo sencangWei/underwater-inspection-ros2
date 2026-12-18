@@ -15,6 +15,7 @@ from wait_camera import wrap as wait_camera_wrap
 import yaml
 
 from fls_profile import FLS_TOPIC, remove_inherited_sensors, prepare, native_command, recording, finish, validate_topics
+import industrial_imu
 from contour_survey_reference import CONTACTS, ROOT
 from live_opti_acoustic_survey_reference import RECOVERY_DEADLINE_S
 from run_b0_contour_survey import PROFILE, SOURCE
@@ -89,6 +90,7 @@ def main():
     ap.add_argument('--fls-safety', action='store_true', help='reactive FLS proximity guard: back off when nearest echo is too close')
     ap.add_argument('--fls-safety-trigger', type=float, default=None, help='override FLS safety trigger distance m')
     ap.add_argument('--fls-safety-clear', type=float, default=None, help='override FLS safety clear distance m')
+    ap.add_argument('--imu-profile', choices=('industrial', 'legacy'), default='industrial', help='simulated IMU profile: industrial ADIS16495-class (default) or legacy generic white-noise IMU')
     ap.add_argument('--rtab-pose-feedback', action='store_true', help='feed RTAB-Map map->odom correction back into pilot pose')
     ap.add_argument('--rtabmap-memory-thr', type=int, default=100, help='RTAB-Map Rtabmap/MemoryThr: max working-memory nodes (0=unlimited; default 100)')
     ap.add_argument('--rtabmap-time-thr', type=float, default=150.0, help='RTAB-Map Rtabmap/TimeThr ms: max map update time before moving nodes to LTM (0=unlimited)')
@@ -292,6 +294,8 @@ def main():
     def snapshot(directory):
         install_sonar(directory/'robot.scn')
         prepare(directory,[*runner.TOPICS,*extra_topics])
+        if options.imu_profile == 'industrial' and not raw_only:
+            industrial_imu.configure(directory)
         if options.crate_texture_control:
             from loop_survey_reference import add_crate_texture
             add_crate_texture(directory/'world.scn', directory)
@@ -338,7 +342,7 @@ def main():
         (directory/'live_jobs.json').write_text(json.dumps(jobs(output,directory),indent=2)+'\n')
         route_name = ('B0 two-face survey entry prefix with native traces' if entry_trace else 'middle/lower stops at two distinct faces' if two_face else 'middle/lower short two-view revisits' if focus else 'three-depth box corner revisits' if corner else 'wide-area multi-target survey loop' if wide_route else '30-minute continuous box orbit' if long_loop else 'Nav2 path tracking' if nav_route else 'two-depth closed box loops'
                       if loop else 'existing box-facing multiview')
-        mode = dict(route=route_name,
+        mode = dict(route=route_name, imu_profile=options.imu_profile,
                     isolated_recovery_deadline_s=route.RECOVERY_DEADLINE_S if route else RECOVERY_DEADLINE_S,
                     individual_loss_timeout_s=2, acoustic_voxel_m=voxel_m, truth_odom_for_postrun_scoring=bool(route),
                     simulated_fls_mount='forward downward vertical fan diagnostic')

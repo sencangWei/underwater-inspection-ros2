@@ -422,3 +422,18 @@
   - `B0_live_opti_nav_dynamic_corridor_01_failed`：Nav2 14/14 成功，但在约 14.5 s 发生 `scene_contact: collision_pillar_main`；该轮估计器相对真值 xy RMSE 约 26 cm、最大约 48 cm，反馈估计路径距主柱 1.32 m 而真值位置距主柱仅约 1.06 m，撞上主柱；说明仅靠名义硬走廊投影无法抵消较大 VIO 漂移；
   - `B0_live_opti_nav_dynamic_corridor_02_failed`：Nav2 34 次成功 / 8 次 ABORTED，接近目标处出现空路径后走廊中止；仍存在间歇性 slab/障碍误挡。
 - 结论：硬安全走廊投影离线有效（路径明显离开主柱边界），但闭环验证仍未稳定通过；需要同时加宽南侧分支安全区（使更大余量可用）、改善/反馈定位漂移，并继续完善实时 3D slab 过滤，才能把动态绕行成功率提高。
+
+### 仿真 IMU 澄清与工业级 IMU 替换
+- 澄清当前仿真 IMU：不是相机 IMU，也不是 D455/BMX055 等器件；是 Stonefish 独立的 `<sensor name="imu" type="imu">`，挂在 `base_link`（xyz=0, rpy=0），旧配置为 50 Hz 通用白噪声：
+  - `angle=0.002 rad`、`angular_velocity=0.001 rad/s`、`linear_acceleration=0.005 m/s²`；
+  - SVIn2 旧参数：`sigma_g_c=1.414e-4 rad/s/√Hz`（约 0.0081°/s/√Hz）、`sigma_a_c=7.071e-4 m/s²/√Hz`（约 72 µg/√Hz）、偏置先验 `sigma_bg=0.03`、`sigma_ba=0.1`。
+- 新增 `stage3/industrial_imu.py`，`run_b0_live_opti_acoustic.py` 默认 `--imu-profile industrial`（可选 `legacy`）：
+  - ADIS16495 级工业 IMU 仿真配置（非硬件标定）：100 Hz（与 100 Hz 物理步长一致）；
+  - 陀螺噪声密度 `0.0022°/s/√Hz`（`3.84e-5 rad/s/√Hz`），加速度计 `4e-5 m/s²/√Hz`；
+  - 偏置先验收紧：`sigma_bg=2e-4`、`sigma_ba=2e-3`、`sigma_gw_c=4e-7`、`sigma_aw_c=4e-6`、`tau=3600`；
+  - 自动写入每次运行 `config_snapshot/robot.scn` 和 `svin2-application.yaml`，并在 `sensor-profile.json` 记录 `imu_profile/imu_hz/imu_noise/imu_params`。
+- 验证：
+  - `B0_live_opti_nav_imu_industrial_01`（工业 IMU，fused_03/hard_corridor_m40 底图，静态在线导航，无移动障碍）：**`completed=true`**，全部进程 0，Nav2 **38/38 SUCCEEDED**，任务 79.75 s；真值对齐漂移：xy RMSE **4.8 cm**、最大 11.8 cm、结束 6.3 cm，z RMSE 1.0 cm；
+  - 对照 `B0_live_opti_nav_imu_legacy_01_failed`（同路线 legacy IMU）：50.4 s 后接近目标时走廊中止；该短窗口内 xy RMSE 2.3 cm、最大 5.5 cm；
+  - 说明：单次对比还不足以严格分离 IMU 与路线/控制随机性（窗口长度与是否完成不同）；但工业 IMU 配置已成功加载并完成完整静态在线导航，漂移保持厘米级。
+- 另：多轮融合扩展 `B0_live_opti_wide_branch_fused_03`（纳入 branch_02/03 与 scan_01）得到 certified **38,275**、safe-union **3,902** 格（单连通）；硬走廊余量 0.40 m 下离线 Nav2 探测仍成功（104 点、7.77 m）。
