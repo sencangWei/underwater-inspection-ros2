@@ -377,3 +377,11 @@
   - 轨迹显示实际走了南侧绕行分支：规划起点 y 从 `(1.83,-0.03)` 逐步转向 `(3.15,-1.11)`、`(3.39,-1.29)`、`(3.93,-1.29)`、`(5.31,-0.81)`、`(5.97,-0.39)` 后回到目标，最终 `task_finished target_local=[7.47,-0.27,2.13]`，**到达目标**；
   - 对比：此前的 `dynamic_06` 与 `dynamic_flsfree_01` 在障碍处分别有 3 次/1 次 ABORTED，随后停让漂移触发走廊中止；本次多轮融合后完成完整绕行闭环。
 - 说明/安全边界：`--no-return-range` 默认 0（关闭）；本次仅用于 `scan_02` 的 2.0 m 短程无回波补充，超过该距离仍为 `unknown`；多轮融合保留底图观测状态，只在 `unknown` 区域填入其他轮次观测；1 体素闭运算仅补 6 cm 级单个体素间隙，`occupied` 始终不被改写；所有认证仍使用 0.55 m 净空。
+
+### 正式地图导出（`.ot` / `.bt` / `.ply`）
+- 新增 `stage3/export_planning_volume_map.py` 与 `stage3/export_octomap_volume.cpp`：将 `B0_live_opti_wide_branch_fused_02/planning_volume.npz` 的保守 `local_ned` 体素转换为 `stage3_map`（Z-up；`map=(north,-east,-depth)`）并导出：
+  - `final_fused_map.ot`：6,961,524 B；observed 745,402 leaves（free 720,227 / occupied 25,175），分辨率 0.06 m；范围 x 0.06–10.74、y -5.16–4.20、z -4.50–0.36 m；`.ot` 回读体素计数一致；
+  - `final_fused_map.bt`：86,465 B；压缩为 174,132 leaves；回读后按叶节点体积展开的自由/占据体素数与原 745,402 / 25,175 一致；
+  - `final_fused_map_occupied.ply`：1,162,196 B；25,175 个占据体素中心（RGB 210/145/70）；
+  - `summary.json`：含源文件、分辨率、范围、计数和三个文件的 SHA256。
+- 输出目录：`evidence/phase3/B0_live_opti_wide_branch_fused_02/map_export/`。
