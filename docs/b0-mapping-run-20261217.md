@@ -243,3 +243,15 @@
   - `completed=true`，所有进程退出 0；
   - Nav2 请求 16 次，**16 次 SUCCEEDED**；pilot 收到 16 次路径更新并到达目标 `[7.47,-0.27]`。
 - 说明：safe-union 通过允许路径上的 2D 栅格单元在不同深度选择安全体素来扩大连通区域；实际飞行的定深控制与深度剖面联动仍需后续接入（当前 pilot 保持固定深度）。
+
+### 深度剖面与 3D 路径点送入控制器
+- `live_nav2_replanner.py` 新增 `--volume`（wide_04 `planning_volume.npz`）及 `--clearance-3d 0.55`、`--min-depth 1.5`、`--max-depth 3.5`、`--preferred-depth 2.1`、`--max-depth-slope 1.0`：
+  - 每条 Nav2 2D 路径在发布前，基于 3D 认证安全体素做动态规划选出一条**光滑深度剖面**（相邻点深度变化受坡度约束、优先 2.1 m 深度）；
+  - `/stage3/nav/plan_path` 的 `PoseStamped.pose.position.z` 写入 `stage3_map` 的 `z=-depth_ned`。
+- `live_opti_acoustic_nav_route.py` 订阅路径时解析 `pose.position.z`，沿路径插值得到目标深度并返回给 pilot 控制器（不再固定使用 `DOWN_M` 常数）；空路径保持时保留最后深度。
+- 验证 `B0_live_opti_nav_depth_01`（wide_04 safe-union 底图 + 3D 路径深度剖面）：
+  - `completed=true`，所有进程退出 0；
+  - Nav2 请求 17 次，**17 次 SUCCEEDED**，pilot 收到 18 次路径更新；
+  - 每条返回路径 `depth_profile=true`，剖面深度范围 **2.13–3.33 m**，终点目标深度 **2.25 m**（不再固定 2.10 m）；
+  - 任务正常到达目标 `[7.47, -0.27]`。
+- 说明：深度剖面基于 wide_04 3D 认证安全体素生成，route 按路径 z 动态下发目标深度；该验证为 safe-union 连通区域上的 3D 深度执行。

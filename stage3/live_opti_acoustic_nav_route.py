@@ -29,6 +29,8 @@ _stage_xy = _doc.get('path_xy') or []
 if len(_stage_xy) < 2:
     raise ValueError('navigation path needs at least two points')
 PLAN_STAGE = [(float(x), float(y)) for x, y in _stage_xy]
+PLAN_Z_STAGE = None
+LAST_LOCAL_Z = None
 GOAL_STAGE = PLAN_STAGE[-1]
 WAYPOINTS = [(x, -y) for x, y in PLAN_STAGE]   # local NED for initial route
 
@@ -75,23 +77,31 @@ def configure(node):
     if PLANNER_MODE == 'nav2':
         last_sig = {'sig': None}
         def on_path(msg):
-            global PLAN_STAGE, NO_PATH
+            global PLAN_STAGE, PLAN_Z_STAGE, NO_PATH
             pts = [(float(p.pose.position.x), float(p.pose.position.y)) for p in msg.poses]
+            zs = [float(p.pose.position.z) for p in msg.poses]
             if len(pts) >= 2:
+                has_z = len(zs) == len(pts) and any(abs(z) > 1e-6 for z in zs)
                 sig = (len(pts), round(pts[0][0], 3), round(pts[0][1], 3),
                        round(pts[-1][0], 3), round(pts[-1][1], 3),
-                       round(pts[len(pts)//2][0], 3), round(pts[len(pts)//2][1], 3))
+                       round(pts[len(pts)//2][0], 3), round(pts[len(pts)//2][1], 3),
+                       round(min(zs), 3) if has_z else 0.0, round(max(zs), 3) if has_z else 0.0)
                 if sig != last_sig['sig']:
                     last_sig['sig'] = sig
                     PLAN_STAGE = pts
+                    PLAN_Z_STAGE = zs if has_z else None
                     NO_PATH = False
                     if NODE is not None:
                         NODE.report('nav_plan_received', points=len(pts),
+                                    depth_profile=bool(PLAN_Z_STAGE),
+                                    depth_min=round(min(zs), 3) if PLAN_Z_STAGE else None,
+                                    depth_max=round(max(zs), 3) if PLAN_Z_STAGE else None,
                                     start=list(pts[0]), goal=list(pts[-1]))
             else:
                 if not NO_PATH and NODE is not None:
                     NODE.report('nav_plan_stop', reason='empty_path')
                 PLAN_STAGE = []
+                PLAN_Z_STAGE = None
                 NO_PATH = True
         node.create_subscription(Path, '/stage3/nav/plan_path', on_path, 10)
         return
@@ -257,10 +267,17 @@ def _replan_if_needed(elapsed):
         globals()['STOP_REPORTED'] = True
 
 
+def _z_lerp(idx, frac):
+    if not PLAN_Z_STAGE or len(PLAN_Z_STAGE) != len(PLAN_STAGE):
+        return None
+    i0 = max(0, min(idx, len(PLAN_Z_STAGE) - 1))
+    i1 = max(0, min(idx + 1, len(PLAN_Z_STAGE) - 1))
+    return PLAN_Z_STAGE[i0] + frac * (PLAN_Z_STAGE[i1] - PLAN_Z_STAGE[i0])
+
+
 def _lookahead_target(current_stage):
     if NO_PATH or len(PLAN_STAGE) < 2:
-        return current_stage, current_stage
-    # project current point onto the plan, find closest point ahead
+        return current_stage, current_stage, None
     best = None
     for i, (a, b) in enumerate(zip(PLAN_STAGE, PLAN_STAGE[1:])):
         dx, dy = b[0] - a[0], b[1] - a[1]
@@ -272,26 +289,25 @@ def _lookahead_target(current_stage):
         if best is None or d < best[0]:
             best = (d, i, t)
     if best is None or best[0] > 1.2:
-        # off route: aim at the next waypoint from current
-        return PLAN_STAGE[0], (PLAN_STAGE[0] if len(PLAN_STAGE) > 1 else PLAN_STAGE[-1])
+        return PLAN_STAGE[0], PLAN_STAGE[0], _z_lerp(0, 0.0)
     _, idx, t = best
     a, b = PLAN_STAGE[idx], PLAN_STAGE[idx + 1]
-    seg_remaining = math.dist(a, b) * (1 - t)
+    seg_len = math.dist(a, b)
+    seg_remaining = seg_len * (1 - t)
     need = LOOKAHEAD_M
     if seg_remaining >= need:
-        frac = (math.dist(a, b) * t + need) / max(1e-12, math.dist(a, b))
-        frac = min(1.0, frac)
+        frac = min(1.0, (seg_len * t + need) / max(1e-12, seg_len))
         target = (a[0] + frac * (b[0] - a[0]), a[1] + frac * (b[1] - a[1]))
-        return PLAN_STAGE[-1], target
+        return PLAN_STAGE[-1], target, _z_lerp(idx, frac)
     need -= seg_remaining
     for j in range(idx + 1, len(PLAN_STAGE) - 1):
         seg = math.dist(PLAN_STAGE[j], PLAN_STAGE[j + 1])
         if seg >= need:
             frac = need / max(1e-12, seg)
             p, q = PLAN_STAGE[j], PLAN_STAGE[j + 1]
-            return PLAN_STAGE[-1], (p[0] + frac * (q[0] - p[0]), p[1] + frac * (q[1] - p[1]))
+            return PLAN_STAGE[-1], (p[0] + frac * (q[0] - p[0]), p[1] + frac * (q[1] - p[1])), _z_lerp(j, frac)
         need -= seg
-    return PLAN_STAGE[-1], PLAN_STAGE[-1]
+    return PLAN_STAGE[-1], PLAN_STAGE[-1], _z_lerp(len(PLAN_STAGE) - 2, 1.0)
 
 
 def _yaw_toward(a, b):
@@ -302,20 +318,23 @@ def reference(anchor, elapsed):
     global START_LOCAL
     z = float(anchor[2]) + DOWN_M
     if REPLAN_ENABLED and CURRENT_STAGE is not None:
+        global LAST_LOCAL_Z
         if PLANNER_MODE != 'nav2':
             _replan_if_needed(elapsed)
-        else:
-            # Trim path points already passed so lookahead follows the remote Nav2 path.
-            pass
         cur_l = (CURRENT_STAGE[0], -CURRENT_STAGE[1])
         if NO_PATH:
-            return np.array([cur_l[0], cur_l[1], z, float(anchor[3])])
-        goal, target = _lookahead_target(CURRENT_STAGE)
+            zhold = LAST_LOCAL_Z if LAST_LOCAL_Z is not None else z
+            return np.array([cur_l[0], cur_l[1], zhold, float(anchor[3])])
+        goal, target, z_stage = _lookahead_target(CURRENT_STAGE)
         tl = (target[0], -target[1])  # local NED x,y
         if math.dist(tl, cur_l) < 0.08:
             tl = (GOAL_STAGE[0], -GOAL_STAGE[1])
+            if PLAN_STAGE and PLAN_Z_STAGE:
+                z_stage = PLAN_Z_STAGE[-1]
+        z_local = -z_stage if z_stage is not None else z
+        LAST_LOCAL_Z = float(z_local)
         yaw = _yaw_toward(cur_l, tl) if math.dist(tl, cur_l) > 1e-6 else float(anchor[3])
-        return np.array([tl[0], tl[1], z, yaw])
+        return np.array([tl[0], tl[1], float(z_local), yaw])
     if START_LOCAL is None:
         START_LOCAL = (float(anchor[0]), float(anchor[1]))
     pts = [START_LOCAL, *WAYPOINTS]

@@ -3,6 +3,7 @@ import argparse
 import json
 import math
 import subprocess
+import sys
 import tempfile
 import time
 from pathlib import Path
@@ -39,6 +40,18 @@ class LiveNav2Replanner(Node):
         doc = json.loads(Path(args.initial_path).read_text())
         self.current_path = [(float(x), float(y)) for x, y in doc.get('path_xy', [])]
         self.goal = self.current_path[-1] if self.current_path else None
+        self.volume = None; self.cert_safe = None
+        self.zlo = self.zhi = 0; self.zvals = None
+        if getattr(args, 'volume', None):
+            sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'stage4'))
+            from volume_planner import Volume, CertifiedSpace
+            self.volume = Volume.read(Path(args.volume))
+            self.cert_safe = CertifiedSpace(self.volume, args.clearance_3d).safe
+            res = self.volume.step
+            self.zlo = max(0, int(round((args.min_depth - self.volume.origin[2]) / res)))
+            self.zhi = min(self.volume.voxels.shape[2], int(round((args.max_depth - self.volume.origin[2]) / res)))
+            self.zvals = self.volume.origin[2] + (np.arange(self.zlo, self.zhi) + .5) * res
+        self.current_path_z = self.depth_profile(self.current_path) if self.volume is not None else None
         self.live = None; self.live_wall = 0.
         self.raw_octo = None; self.raw_octo_wall = 0.
         self.slab = None; self.slab_wall = 0.; self.slab_last_proc = 0.
@@ -164,6 +177,58 @@ class LiveNav2Replanner(Node):
                 g[iy[ok], ix[ok]] = 100
         return g
 
+    def depth_profile(self, path):
+        if self.volume is None or self.cert_safe is None or len(path) < 2:
+            return None
+        res = self.volume.step; org = self.volume.origin
+        shape = self.volume.voxels.shape
+        L = self.zhi - self.zlo
+        if L <= 0:
+            return None
+        zvals = self.zvals
+        cells = []
+        for x, y in path:
+            ix = int(math.floor((x - org[0]) / res))
+            iy = int(math.floor((-y - org[1]) / res))
+            if not (0 <= ix < shape[0] and 0 <= iy < shape[1]):
+                return None
+            srow = self.cert_safe[ix, iy, self.zlo:self.zhi]
+            if not srow.any():
+                return None
+            cells.append(srow)
+        n = len(path)
+        INF = 1e9
+        pref = float(self.args.preferred_depth)
+        for slope in (self.args.max_depth_slope, 2.0, 5.0, 100.0):
+            cost = np.full((n, L), INF); par = np.full((n, L), -1, dtype=int)
+            for j in range(L):
+                if cells[0][j]:
+                    cost[0, j] = abs(zvals[j] - pref)
+            for i in range(1, n):
+                dist = math.hypot(path[i][0] - path[i-1][0], path[i][1] - path[i-1][1])
+                maxdz = slope * dist + 1e-9
+                prev_row = cost[i-1]
+                row = cells[i]
+                for j in range(L):
+                    if not row[j]:
+                        continue
+                    dz = np.abs(zvals - zvals[j])
+                    prev = prev_row + np.where(dz <= maxdz, dz, INF)
+                    k = int(np.argmin(prev))
+                    if prev[k] < INF:
+                        cost[i, j] = prev[k] + abs(zvals[j] - pref)
+                        par[i, j] = k
+            if cost[-1].min() < INF:
+                j = int(np.argmin(cost[-1]))
+                prof = []
+                for i in range(n - 1, -1, -1):
+                    prof.append(float(zvals[j]))
+                    if i > 0:
+                        j = par[i, j]
+                prof.reverse()
+                return prof
+        return None
+
     def publish_map(self, g):
         m = OccupancyGrid()
         m.header.frame_id = 'stage3_map'
@@ -179,10 +244,12 @@ class LiveNav2Replanner(Node):
         m = NavPath()
         m.header.frame_id = 'stage3_map'
         m.header.stamp = self.get_clock().now().to_msg()
-        for x, y in self.current_path:
+        zs = self.current_path_z if self.current_path_z and len(self.current_path_z) == len(self.current_path) else None
+        for k, (x, y) in enumerate(self.current_path):
             p = PoseStamped()
             p.header.frame_id = 'stage3_map'
             p.pose.position.x, p.pose.position.y = float(x), float(y)
+            p.pose.position.z = float(-zs[k]) if zs is not None else 0.0
             p.pose.orientation.w = 1.
             m.poses.append(p)
         self.path_pub.publish(m)
@@ -280,9 +347,13 @@ class LiveNav2Replanner(Node):
                    for p in res.result.path.poses] if res.result else []
             if status == 4 and len(pts) >= 2:
                 self.current_path = pts
+                self.current_path_z = self.depth_profile(pts) if self.volume is not None else None
                 self.want_since = None
                 self._event('nav2_replan_ok', status=status, points=len(pts),
                             length_m=round(sum(math.dist(a, b) for a, b in zip(pts, pts[1:])), 3),
+                            depth_profile=bool(self.current_path_z),
+                            depth_min=round(min(self.current_path_z), 3) if self.current_path_z else None,
+                            depth_max=round(max(self.current_path_z), 3) if self.current_path_z else None,
                             start=list(pts[0]), goal=list(pts[-1]))
                 self.publish_path()
             else:
@@ -290,6 +361,7 @@ class LiveNav2Replanner(Node):
                             kept_path=bool(self.pending_was_valid and self.current_path))
                 if not self.pending_was_valid:
                     self.current_path = []
+                    self.current_path_z = None
                     self.publish_path()
         pose_fresh = (self.pose is not None and time.monotonic() - self.pose_wall <= 0.6)
         if not (self.client.server_is_ready() and pose_fresh and self.goal is not None):
@@ -341,6 +413,12 @@ def main():
     ap.add_argument('--depth', type=float, default=2.20)
     ap.add_argument('--half-height', type=float, default=0.40)
     ap.add_argument('--slab-binary', default=None)
+    ap.add_argument('--volume', default=None, help='wide_04 planning_volume.npz for depth profile')
+    ap.add_argument('--clearance-3d', type=float, default=.55)
+    ap.add_argument('--min-depth', type=float, default=1.5)
+    ap.add_argument('--max-depth', type=float, default=3.5)
+    ap.add_argument('--preferred-depth', type=float, default=2.1)
+    ap.add_argument('--max-depth-slope', type=float, default=1.0)
     args = ap.parse_args()
     rclpy.init()
     node = LiveNav2Replanner(args)
