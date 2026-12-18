@@ -200,3 +200,14 @@
   - 原生 3D ColorOcTree：415,196 节点，observed free leaves **344,195**、occupied leaves **12,804**，三维范围约 8.64×6.42×4.80 m；0.55 m 净空下 certified voxels **17,504**（对比 wide_02 3,249）；
   - RTAB-Map：400 节点，`type1=26, type2=180`，错误回环拒绝 36 次；`map frames=377/377`；WM 最大 377，`Maps update` 最大 2.42 s，`delay` 最大 2.92 s。
   - 导出：`evidence/phase3/B0_live_opti_wide_04/export/`、3D 规划体 `evidence/phase3/B0_live_opti_wide_04_native3d/native_map/planning_volume.npz`。
+
+### wide_04 3D 地图规划验证（0.55 m 净空）
+- 使用 `B0_live_opti_wide_04_native3d/native_map/planning_volume.npz`（完整 3D ColorOcTree 转 local_ned 体素，144×107×80，0.06 m）：
+  - free 344,195、occupied 13,273、UNKNOWN 未知格不可走
+  - 0.55 m 整艇净空下 certified voxels：**17,504**；最大连通分量 17,480 格
+- 3D 规划：在最大 certified 连通域内选两端点 NED `(1.29,-0.03,2.19)` → `(7.47,-0.27,2.25)`：
+  - 结果 **planned**，16 个路径点，长度 **7.788 m**，`all_segments_certified=true`
+- 对照：
+  - 固定深度切片（z=2.49 m，最大安全层）两端点查询返回 **STOP**（该层自由体素不连通；说明需要允许 3D 深度变化，单定深切片不足以通过）
+  - 目标选在 UNKNOWN 体素时返回 **STOP**（未知空间保持不可走）
+- 结果文件：`evidence/phase3/B0_live_opti_wide_04_native3d/planning_validation.json`
