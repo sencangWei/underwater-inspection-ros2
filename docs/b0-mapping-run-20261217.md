@@ -385,3 +385,13 @@
   - `final_fused_map_occupied.ply`：1,162,196 B；25,175 个占据体素中心（RGB 210/145/70）；
   - `summary.json`：含源文件、分辨率、范围、计数和三个文件的 SHA256。
 - 输出目录：`evidence/phase3/B0_live_opti_wide_branch_fused_02/map_export/`。
+
+### 动态障碍绕行闭环重复性测试
+- 为检查 `B0_live_opti_nav_dynamic_fused_01` 的重现性，用同一融合地图 `B0_live_opti_wide_branch_fused_02` 和同一参数追加 3 次原速 1× 运行：
+  - `B0_live_opti_nav_dynamic_fused_02_failed`（默认 `--static-filter-voxels 2`）：Nav2 15 次成功、4 次 ABORTED（status 6），在南侧分支 `x≈4.4–5.5, y≈-1.2`（stage3_map）出现空路径后停让偏移，最终 `survey_corridor_exceeded`；
+  - `B0_live_opti_nav_dynamic_fused_03`（增加 `--static-filter-voxels 5`，将实时 3D slab 中距底图静态占据 5 体素以内的叶子过滤掉）：**`completed=true`**，全部进程 0，tracking_loss 1 次恢复；3D slab 更新 78 次，Nav2 请求 **47/47 SUCCEEDED**，pilot 收到 45 次带深度剖面路径更新（2.13–3.45 m），规划起点 y 最低到 **-1.35**，走南侧分支并到达目标附近 `[7.43,-0.23,2.13]`；
+  - `B0_live_opti_nav_dynamic_fused_04_failed`（同样 `--static-filter-voxels 5`）：Nav2 21 次成功、2 次 ABORTED，在 `x≈5.2, y≈-1.05` 空路径后走廊中止。
+- 结论：
+  - 融合地图的南侧第二条分支和动态绕行闭环**可成功执行**（`fused_01`、`fused_03` 两次成功），但当前在线 3D slab 仍存在偶发的瞬时/离群占据叶子，且南侧桥段较窄，会间歇把 Nav2 的南侧替代路径堵死（`fused_02`、`fused_04` 失败）；
+  - 增加静态占据过滤半径能通过一次（`fused_03`），但未消除全部偶发失败；下一步需要给实时 3D slab 增加时间一致性/多帧确认过滤，或继续加宽南侧桥段安全区，才能提高重复成功率；
+  - `--nav-static-filter-voxels` 默认 2（保持原行为），仅作为诊断/鲁棒性实验参数。

@@ -125,6 +125,7 @@ def main():
     ap.add_argument('--nav-robot-radius', type=float, default=0.20, help='online Nav2 costmap robot_radius')
     ap.add_argument('--nav-inflation-radius', type=float, default=0.40, help='online Nav2 inflation radius')
     ap.add_argument('--nav-replanner-clearance', type=float, default=0.30, help='replanner map clearance check m')
+    ap.add_argument('--nav-static-filter-voxels', type=int, default=2, help='online Nav2 3D slab static filter dilation in voxels')
     routes.add_argument('--box-corner-revisit', action='store_true',help='opt-in three-depth cross-corner B0 revisits')
     routes.add_argument('--box-focus-revisit', action='store_true',help='raw-only middle/lower corner revisits')
     routes.add_argument('--box-two-face-revisit', action='store_true',help='raw-only two-depth stop-and-scan views')
@@ -280,7 +281,8 @@ def main():
                                    '--replan-period',str(options.nav_online_period),
                                    *(['--no-live-overlay'] if options.nav_no_live_overlay else []),
                                    *(['--live-3d-slab'] if options.nav_live_3d_slab else []),
-                                   *(['--volume', str(options.nav_volume.resolve())] if options.nav_volume is not None else [])]})
+                                   *(['--volume', str(options.nav_volume.resolve())] if options.nav_volume is not None else []),
+                                   '--static-filter-voxels', str(options.nav_static_filter_voxels)]})
         return jobs_out
 
     def snapshot(directory):

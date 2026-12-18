@@ -52,7 +52,11 @@ class LiveNav2Replanner(Node):
             self.zhi = min(self.volume.voxels.shape[2], int(round((args.max_depth - self.volume.origin[2]) / res)))
             self.zvals = self.volume.origin[2] + (np.arange(self.zlo, self.zhi) + .5) * res
         self.current_path_z = self.depth_profile(self.current_path) if self.volume is not None else None
-        self.vol_occ_dilated = binary_dilation(self.volume.voxels == 1, iterations=2) if self.volume is not None else None
+        static_filter = int(getattr(args, 'static_filter_voxels', 2))
+        if static_filter < 0:
+            raise ValueError('static filter voxels cannot be negative')
+        self.vol_occ_dilated = (binary_dilation(self.volume.voxels == 1, iterations=static_filter)
+                                if self.volume is not None else None)
         self.live = None; self.live_wall = 0.
         self.raw_octo = None; self.raw_octo_wall = 0.
         self.slab = None; self.slab_wall = 0.; self.slab_last_proc = 0.
@@ -428,6 +432,8 @@ def main():
     ap.add_argument('--slab-binary', default=None)
     ap.add_argument('--volume', default=None, help='wide_04 planning_volume.npz for depth profile')
     ap.add_argument('--clearance-3d', type=float, default=.55)
+    ap.add_argument('--static-filter-voxels', type=int, default=2,
+                    help='dilate static occupied volume to filter live slab leaves near static structures')
     ap.add_argument('--min-depth', type=float, default=1.5)
     ap.add_argument('--max-depth', type=float, default=3.5)
     ap.add_argument('--preferred-depth', type=float, default=2.1)
