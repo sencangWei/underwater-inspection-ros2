@@ -231,3 +231,15 @@
 - 动态障碍测试 `B0_live_opti_nav_w3d_live3d_02`（`--moving-obstacle`）：
   - 3D slab 更新 17 次；前面 10 次 Nav2 重规划成功，障碍进入切片后连续 7 次 `ComputePathToPose` 返回 ABORTED（status 6），replanner 发布空路径让 pilot 停让，未发生碰撞；
   - 当前 wide_04 连通安全区仍较窄，障碍堵路后尚无安全绕行分支；随后 pilot 因停让偏移触发走廊中止。
+
+### 更大的连通安全区域：wide_04 认证 3D 安全体投影（safe-union）
+- 新增 `stage3/project_native_volume_safe_union.py`：把 `CertifiedSpace(volume, 0.55)` 在深度带 `[1.5, 3.5] m` 内任一层认证安全的三维体素投影到同一 2D 栅格（stage3_map），得到一张**单一连通**的 2D 安全图：
+  - 尺寸 107×144（0.06 m），free **1,608** 格，unknown 13,800；
+  - 连通分量 **1 个**（1,608 格全部连通），此前 wide_04 固定深度切片在 0.55 m 下只有 2 个分量（852 格）。
+- 文件：`evidence/phase3/B0_live_opti_wide_04/nav2_base_safe_union/stitched_octomap_grid.npz`。
+- Nav2 静态验证（SmacPlanner2D，起点 (1.29,0.03) → 终点 (7.47,0.27)）：
+  - **planned**，104 个路径点，长度 **7.472 m**（此前 fixed-depth 切片无法连接这两个点）。
+- 在线闭环验证 `B0_live_opti_nav_safe_union_01`：
+  - `completed=true`，所有进程退出 0；
+  - Nav2 请求 16 次，**16 次 SUCCEEDED**；pilot 收到 16 次路径更新并到达目标 `[7.47,-0.27]`。
+- 说明：safe-union 通过允许路径上的 2D 栅格单元在不同深度选择安全体素来扩大连通区域；实际飞行的定深控制与深度剖面联动仍需后续接入（当前 pilot 保持固定深度）。
