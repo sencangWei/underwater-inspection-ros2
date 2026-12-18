@@ -300,3 +300,80 @@
   - 2D 拼接 free 4,956；
   - 但 0.55 m certified 体素仅 **3,058**，safe-union 768 格（最大连通 428）——远低于 wide_04 的 17,504 / 1,608。
 - 结论：增加航带/空间覆盖位置后整体 free leaves/点云变大，但观察多为远距离稀疏视线、自由体素厚度不足，0.55 m 净空认证体积反而变小；目前 **wide_04 仍是认证连通安全区最优的巡检图**。
+
+### FLS 自由空间射线填充（离线融合验证）
+- 新增 `stage3/fuse_fls_free_space.py`：
+  - 复用 `fls_free.free_ranges` 的保守自由边界（3 束相邻回波一致性、强/弱回波阈值、0.3 m 盲区、0.12 m + `sqrt(3)*0.05` 余量）；
+  - 从 raw bag 回放原始时间戳 FLS、`/stage3/provisional/odometry` 和 `/stage3/live_tf`：按 FLS bag 时间取最近的 `stage3_map -> stage3_odom` 校正，将每束自由区间 `[0.3 m, limit)` 按 0.02 m 步长（体素/3）沿射线投影到 `local_ned` 的 `planning_volume.npz` 同分辨率体素；
+  - 保守合并规则：只把 `UNKNOWN` 改为 `FREE`，不覆盖 `OCCUPIED`；若射线遇到 RTAB 已占据体素则在该处停止；同一帧内体素去重，再按独立帧投票阈值（`--min-votes`）合并。
+- 验证 `wide_04`（base 17,504 certified / 1,608 safe-union 单连通）：
+  - FLS 1,363 帧，1,346 帧有 pose，858 帧有自由射线，76,853 条自由射线；
+  - votes≥2（默认）：unknown→free 15,364 格；certified **18,183**（+3.9%）；safe-union **1,645** 格（+2.3%，单连通）；
+  - votes≥1：18,326 / 1,647；votes≥3：17,963 / 1,629；
+  - 输出：`evidence/phase3/B0_live_opti_wide_04_fls_free/`（`planning_volume.npz`、`fls_free_votes.npz`、`summary.json`、`safe_union/stitched_octomap_grid.npz`）。
+- 验证 `wide_15`（base 3,058 / 768，5 个分量，最大 428）：
+  - votes≥2（默认）：unknown→free 26,627 格；certified **3,778**（+23.5%）；safe-union **817** 格（最大 457）；
+  - votes≥1：4,262 / 832（最大 527）；votes≥3：3,470 / 793；
+  - 输出：`evidence/phase3/B0_live_opti_wide_15_fls_free/`。
+- 回波对齐核查：用同一回放逻辑把 FLS 强回波终点投影到 RTAB occupied 体素（wide_04，81,411 点）：
+  - 时间变化 `map -> odom`：57.4% 在 0.06 m 内、70.1% 在 0.12 m 内，中位最近距离 4.7 cm；
+  - 固定使用最终 `map -> odom`：49.4% / 66.8%，中位 6.1 cm；
+  - 因此采用按观测时间变化的 TF 校正。
+- 结论：FLS 自由射线填充可以保守增加未知→自由体素和 0.55 m 认证安全空间；`wide_15` 提升更明显（votes≥2 时 certified +23.5%，votes≥1 时 +39.4%），但绝对覆盖仍是 `wide_04` 最高（18,183 / 1,645）。当前为离线融合；后续在线导航需使用融合后的 `planning_volume.npz` 重新投影 safe-union 并接入。
+
+### FLS 融合地图重新生成 safe-union 并接入在线导航验证
+- 使用 `evidence/phase3/B0_live_opti_wide_04_fls_free/planning_volume.npz` 重新运行 `stage3/project_native_volume_safe_union.py`：
+  - 0.55 m certified 3D 体素 **18,183**；
+  - 深度带 `[1.5, 3.5] m` 的 safe-union 为 **1,645 格、1 个连通分量**（wide_04 原图 1,608 格单连通）；
+  - 输出：`evidence/phase3/B0_live_opti_wide_04_fls_free/safe_union/stitched_octomap_grid.npz`。
+- 离线 Nav2 探测（SmacPlanner2D，起点 `(1.29, 0.03)` → 终点 `(7.47, 0.27)`，`robot_radius=0.05`、`inflation_radius=0.10`）：
+  - `action_status=4`（成功），路径 **104 点、7.472 m**；
+  - 输出：`evidence/phase3/B0_live_opti_wide_04_fls_free/nav2_probe_safe_union/result.json`。
+- 在线导航仿真验证 `B0_live_opti_nav_flsfree_01`（原速 1×，未调速；`--nav-online --nav-online-period 2.0 --nav-no-live-overlay --nav-replanner-clearance 0.30`；`nav2_replanner` 的 `--base-map` 和 `--volume` 均指向 FLS 融合产物）：
+  - `completed=true`，全部进程退出码 0；`tracking_loss` 1 次并恢复；
+  - Nav2 在线请求 **17 次，17/17 SUCCEEDED**（status 4），0 次 ABORTED；pilot 收到 18 次路径更新；
+  - 每条返回路径 `depth_profile=true`，深度范围 **2.13–3.33 m**，route 按路径深度执行；
+  - 任务过程中曾到达目标约 **1.0 cm** 内（约 t=154 s）；任务结束（`task_finished`）时 `target_local≈(7.29, -0.21, 2.19)`，正常完成并安全结束，未发生碰撞或走廊中止。
+- 对照 `B0_live_opti_nav_depth_01`（wide_04 原安全图 + 原 `planning_volume.npz`）：同为 17/17 SUCCEEDED、`completed=true`；本次验证说明 FLS 自由空间融合后的地图可直接接入 safe-union、深度剖面和在线 Nav2 闭环流程。
+
+### 动态障碍绕行闭环（FLS 融合地图）
+- 运行 `B0_live_opti_nav_dynamic_flsfree_01`（未完成，结果目录为 `_failed`）：
+  - 原速 1×；`--octomap-raytracing --moving-obstacle --fls-safety --fls-safety-trigger 0.30 --fls-safety-clear 0.42`；
+  - 在线 Nav2：`--nav-online --nav-online-period 2.0 --nav-live-3d-slab --nav-robot-radius 0.05 --nav-inflation-radius 0.10 --nav-replanner-clearance 0.05`；
+  - `--nav-base-map`、`--nav-volume`、`--nav-path` 均指向 `B0_live_opti_wide_04_fls_free` 融合产物。
+- 结果：
+  - 运行约 83 s 后 pilot 以 `survey_corridor_exceeded` 失败（`pilot=2`，其余进程 0），失败位置 local `(2.27, 0.37, 2.54)`；无碰撞、无 `scene_contact`；1 次 tracking_loss 并恢复；
+  - 实时 3D OctoMap slab 更新 11 次（最新 1,357 leaves）；
+  - Nav2 在线请求 6 次：**5 次 SUCCEEDED，1 次 status 6 ABORTED**（移动障碍进入走廊后无安全替代路径）；replanner 发布空路径，pilot 安全停让；
+  - 安全停让后仍发生位置偏移，触发走廊中止。
+- 对比 `B0_live_opti_nav_dynamic_06`（原 wide_04 安全图）：5 次 SUCCEEDED / 3 次 status 6，同样在障碍穿越处走廊中止。
+- 诊断：
+  - FLS 融合 safe-union 仅比原图多 37 格，障碍穿越位置附近仍为单一窄通道，没有可绕行分支；
+  - 障碍尺寸 0.5×0.5×0.7 m，叠加 `inflation=0.1 m` 和 `robot_radius=0.05 m` 后占据通道横截面；Nav2 返回 ABORTED 属于几何上无替代路径，而非规划器故障；
+  - 当前停让策略（空路径保持当前位置）在障碍持续阻挡时仍会偏移并触发 `survey_corridor_exceeded`。
+- 结论：FLS 自由空间融合没有在 wide_04 安全区上产生可见的动态绕行替代分支，动态绕行闭环仍未成功；后续需要把 FLS 融合扩展到具备多分支的更大安全区（或采用更稳健的等待/停让保持策略），才能完成真正的动态绕行。
+
+### 扩大 FLS 融合与第二条可通行分支（多轮融合 + 动态绕行闭环）
+- 新增/扩展代码：
+  - `stage3/live_opti_acoustic_wide_survey.py`：新增 `--wide-second-branch`（主柱南侧环线）与 `--wide-full-scan`（沿途站点 360° 慢速原地扫描）两种巡检模式，新增对应 `FULL_SCAN_WAYPOINTS`、`SECOND_BRANCH_WAYPOINTS`；
+  - `stage3/run_b0_live_opti_acoustic.py`：新增 `--wide-second-branch`、`--wide-full-scan` 参数并向下传递；
+  - `stage3/fuse_fls_free_space.py`：新增 `--no-return-range`，对无回波且无强/可疑回波的 FLS 波束，仅在保守短程内（超过即保持 unknown）按自由空间计入；
+  - 新增 `stage3/fuse_multi_run_volume.py`：以 `wide_04` 为信任底图，将多轮 FLS 融合体素按占据体素配准平移后融合；只把底图 `UNKNOWN` 用其他轮次观测填充，不覆盖底图 `FREE/OCCUPIED`；可选 1 体素（6 cm）6 邻域自由空间闭运算，仅补单个体素射线间隙且绝不改写 `OCCUPIED`；最终仍按 0.55 m 净空认证。
+- 巡检/融合迭代：
+  - `B0_live_opti_wide_branch_01_failed`：新南侧路线首版，在返回主柱附近追踪误差使最近距离小于 1.20 m，触发 `survey_corridor_exceeded`；随后把路线在主柱/箱体附近的余量加大；
+  - `B0_live_opti_wide_branch_02`（南侧环线单圈）、`branch_03`（分段小角度）、`branch_04`（小角度分段并改看侧柱）陆续提升单轮地图：`branch_04` 原生 certified 4,763，FLS 融合后 5,205，形成南侧单带安全区但尚未接东侧安全区；
+  - `B0_live_opti_wide_scan_01/02`：站点 360° 扫描，用于补足南侧-东侧连接桥；`scan_02` 使用 40 s 慢转并在 FLS 融合时启用 `--no-return-range 2.0`（无回波短程自由证据），单独 certified 77 / safe-union 29（仅作补充观测源）。
+- 多轮可信融合结果 `B0_live_opti_wide_branch_fused_02`（底图 `wide_04_fls_free` + `branch_04_fls_free` + `scan_02_fls_free_nr20`，`--close-voxels 1`）：
+  - 对齐：`branch_04` 相对底图体素平移 `(2,-3,-2)`，`scan_02` 平移 `(-1,-3,-6)`（以占据体素 `<0.08 m` 最近邻数最多、平均距离最小为准）；
+  - 闭运算前：certified **25,591**、safe-union **2,618** 格（最大连通 2,599）；闭运算 1 体素补入 28,428 个未知自由体素；
+  - 最终：certified **31,008**、safe-union **3,309** 格（最大连通 **3,307**，2 个分量中含 2 格孤立点）；
+  - 2D 拓扑验证：在主障碍穿越处人为屏蔽 `x∈[1.6,2.4], y∈[-0.45,1.55]`（含障碍尺寸与膨胀）后，仍存在从 `(1.29,0.03)` 到 `(7.47,0.27)` 的绕行路径（108 格，路径最小 y 约 -2.07），**南侧第二条分支已连通**；
+  - 离线 Nav2 探测：`action_status=4`，路径 104 点、**7.323 m**；
+  - 文件：`evidence/phase3/B0_live_opti_wide_branch_fused_02/`（`planning_volume.npz`、`summary.json`、`safe_union/stitched_octomap_grid.npz`、`nav2_probe_safe_union/result.json`）。
+- 动态障碍绕行闭环验证 `B0_live_opti_nav_dynamic_fused_01`（原速 1×，未调速）：
+  - 配置：`--octomap-raytracing --moving-obstacle --fls-safety --fls-safety-trigger 0.30 --fls-safety-clear 0.42`，在线 Nav2 `--nav-online --nav-online-period 2.0 --nav-live-3d-slab --nav-robot-radius 0.05 --nav-inflation-radius 0.10 --nav-replanner-clearance 0.05`，底图/volume/初始路径全部指向 `B0_live_opti_wide_branch_fused_02`；
+  - 结果：`completed=true`，全部进程退出码 0，`tracking_loss` 1 次并恢复，无碰撞、无 `survey_corridor_exceeded`；
+  - 实时 3D OctoMap slab 更新 **79** 次；Nav2 在线请求 **25 次，25/25 SUCCEEDED**（status 4），0 次 ABORTED；pilot 收到 25 次路径更新，全部 `depth_profile=true`，深度范围 **2.13–3.45 m**；
+  - 轨迹显示实际走了南侧绕行分支：规划起点 y 从 `(1.83,-0.03)` 逐步转向 `(3.15,-1.11)`、`(3.39,-1.29)`、`(3.93,-1.29)`、`(5.31,-0.81)`、`(5.97,-0.39)` 后回到目标，最终 `task_finished target_local=[7.47,-0.27,2.13]`，**到达目标**；
+  - 对比：此前的 `dynamic_06` 与 `dynamic_flsfree_01` 在障碍处分别有 3 次/1 次 ABORTED，随后停让漂移触发走廊中止；本次多轮融合后完成完整绕行闭环。
+- 说明/安全边界：`--no-return-range` 默认 0（关闭）；本次仅用于 `scan_02` 的 2.0 m 短程无回波补充，超过该距离仍为 `unknown`；多轮融合保留底图观测状态，只在 `unknown` 区域填入其他轮次观测；1 体素闭运算仅补 6 cm 级单个体素间隙，`occupied` 始终不被改写；所有认证仍使用 0.55 m 净空。

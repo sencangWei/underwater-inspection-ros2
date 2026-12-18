@@ -114,6 +114,8 @@ def main():
     ap.add_argument('--wide-multidepth', action='store_true', help='wide survey: smoothly vary depth between two layers')
     ap.add_argument('--wide-multiangle', action='store_true', help='wide survey: sweep camera angle around textured cluster')
     ap.add_argument('--wide-speed', type=float, default=None, help='wide survey speed m/s')
+    ap.add_argument('--wide-second-branch', action='store_true', help='wide survey: add a southern branch around the main pillar')
+    ap.add_argument('--wide-full-scan', action='store_true', help='wide survey: stationary 360-degree station scans along the southern branch')
     ap.add_argument('--wide-segmented', action='store_true', help='wide survey: dwell stationary and sweep small yaw/depth angles')
     ap.add_argument('--wide-depth-sweep', type=float, default=None, help='wide survey segmented depth sweep amplitude m')
     ap.add_argument('--nav-online-period', type=float, default=0.0, help='periodic online Nav2 replan interval seconds (0=only on block)')
@@ -211,6 +213,7 @@ def main():
         os.environ['STAGE3_LONG_LOOP_FACING'] = 'out'
     os.environ['STAGE3_LONG_LOOP_CENTER'] = 'pillar' if options.long_loop_pillar else 'box'
     os.environ['STAGE3_LIVE_WIDE_SURVEY'] = '1' if options.wide_survey else '0'
+    os.environ['STAGE3_WIDE_FULL_SCAN'] = '1' if options.wide_full_scan else '0'
     os.environ['STAGE3_WIDE_DENSE'] = '1' if options.wide_dense else '0'
     os.environ['STAGE3_WIDE_EXPAND'] = '1' if options.wide_expand else '0'
     os.environ['STAGE3_WIDE_LANES'] = '1' if options.wide_lanes else '0'
@@ -218,6 +221,7 @@ def main():
     os.environ['STAGE3_WIDE_MULTIANGLE'] = '1' if options.wide_multiangle else '0'
     if options.wide_speed is not None:
         os.environ['STAGE3_WIDE_SPEED'] = str(options.wide_speed)
+    os.environ['STAGE3_WIDE_SECOND_BRANCH'] = '1' if options.wide_second_branch else '0'
     os.environ['STAGE3_WIDE_SEGMENTED'] = '1' if options.wide_segmented else '0'
     if options.wide_depth_sweep is not None:
         os.environ['STAGE3_WIDE_DEPTH_SWEEP'] = str(options.wide_depth_sweep)
@@ -465,6 +469,8 @@ def main():
             env['STAGE3_LIVE_BOX_LOOP']='1' if loop else '0'
             env['STAGE3_LIVE_LONG_LOOP']='1' if long_loop else '0'
             env['STAGE3_LIVE_WIDE_SURVEY']='1' if wide_route is not None else '0'
+            env['STAGE3_WIDE_FULL_SCAN']='1' if options.wide_full_scan else '0'
+            env['STAGE3_WIDE_SECOND_BRANCH']='1' if options.wide_second_branch else '0'
             env['STAGE3_WIDE_DENSE']='1' if options.wide_dense else '0'
             env['STAGE3_WIDE_EXPAND']='1' if options.wide_expand else '0'
             env['STAGE3_WIDE_LANES']='1' if options.wide_lanes else '0'

@@ -55,16 +55,57 @@ if os.environ.get('STAGE3_WIDE_DENSE') == '1':
         if d > 1e-9:
             inner.append((x + inset * (center[0] - x) / d, y + inset * (center[1] - y) / d))
     WAYPOINTS_LOCAL = WAYPOINTS_LOCAL + inner[1:] + [(0.0, 0.0)]
+SECOND_BRANCH_WAYPOINTS = [
+    (0.0, 0.0),
+    (1.0, 0.0),
+    (1.5, 0.85),
+    (2.2, 1.45),
+    (3.4, 1.65),
+    (4.6, 1.60),
+    (5.6, 1.25),
+    (6.4, 0.50),
+    (7.0, -0.1),
+    (7.45, -0.27),
+    (6.5, -0.75),
+    (5.4, -1.30),
+    (4.3, -1.65),
+    (3.6, -1.68),
+    (2.8, -1.45),
+    (2.0, -1.00),
+    (1.2, -0.10),
+    (0.0, 0.0),
+]
+
+if os.environ.get('STAGE3_WIDE_SECOND_BRANCH') == '1':
+    WAYPOINTS_LOCAL = SECOND_BRANCH_WAYPOINTS
+FULL_SCAN_WAYPOINTS = [
+    (0.0, 0.0),
+    (1.6, 0.90),
+    (2.8, 1.40),
+    (4.0, 1.65),
+    (5.2, 1.45),
+    (5.9, 0.95),
+    (6.5, 0.25),
+    (7.0, -0.10),
+]
+
+if os.environ.get('STAGE3_WIDE_FULL_SCAN') == '1':
+    WAYPOINTS_LOCAL = FULL_SCAN_WAYPOINTS
+
+
 SPEED_MPS = float(os.environ.get('STAGE3_WIDE_SPEED', '0.14'))
 DOWN_M = float(os.environ.get('STAGE3_WIDE_DOWN', '-0.40'))
 MULTIDEPTH = os.environ.get('STAGE3_WIDE_MULTIDEPTH') == '1'
 MULTIANGLE = os.environ.get('STAGE3_WIDE_MULTIANGLE') == '1'
 SEGMENTED = os.environ.get('STAGE3_WIDE_SEGMENTED') == '1'
-DWELL_S = float(os.environ.get('STAGE3_WIDE_DWELL', '7.0'))
+FULL_SCAN = os.environ.get('STAGE3_WIDE_FULL_SCAN') == '1'
+DWELL_S = float(os.environ.get('STAGE3_WIDE_DWELL', '40.0' if FULL_SCAN else '7.0'))
 YAW_SWEEP = float(os.environ.get('STAGE3_WIDE_YAW_SWEEP', '0.25'))
 DEPTH_SWEEP = float(os.environ.get('STAGE3_WIDE_DEPTH_SWEEP', '0.5'))
 PANEL = (10.65, 0.0)
 LOOK_TARGET = (3.85, -1.0)  # keep textured concrete cluster/pillars in view
+if os.environ.get('STAGE3_WIDE_SECOND_BRANCH') == '1':
+    LOOK_TARGET = (6.15, 2.5)  # side pillar as the distant textured target on the south branch
 HOLD_S = 4.0
 
 
@@ -77,7 +118,7 @@ _LENGTHS = _seg_lengths()
 _TOTAL = sum(_LENGTHS)
 _env_sec = float(os.environ.get('STAGE3_WIDE_SECONDS', '0'))
 def _build_schedule():
-    if not SEGMENTED:
+    if not (SEGMENTED or FULL_SCAN):
         return None, 0.0
     events = []
     t = 0.0
@@ -93,7 +134,7 @@ def _build_schedule():
 
 
 _SCHEDULE, _SCHED_TIME = _build_schedule()
-TASK_SECONDS = _env_sec if _env_sec > 0 else (_SCHED_TIME + HOLD_S if SEGMENTED else max(30.0, _TOTAL / max(SPEED_MPS, 1e-3) + HOLD_S))
+TASK_SECONDS = _env_sec if _env_sec > 0 else (_SCHED_TIME + HOLD_S if (SEGMENTED or FULL_SCAN) else max(30.0, _TOTAL / max(SPEED_MPS, 1e-3) + HOLD_S))
 RECOVERY_DEADLINE_S = int(TASK_SECONDS + 20.)
 
 
@@ -128,13 +169,17 @@ def _segmented_reference(anchor, elapsed):
         x, y = pts[idx]
         td = t - ev[0]
         base_yaw = math.atan2(LOOK_TARGET[1] - y, LOOK_TARGET[0] - x)
-        yaw = base_yaw + YAW_SWEEP * math.sin(2 * math.pi * td / max(1.0, DWELL_S * 0.5))
-        down = DOWN_M + DEPTH_SWEEP * (0.5 - 0.5 * math.cos(2 * math.pi * td / max(1.0, DWELL_S)))
+        if FULL_SCAN:
+            yaw = base_yaw + 2 * math.pi * td / max(1.0, DWELL_S)
+            down = DOWN_M
+        else:
+            yaw = base_yaw + YAW_SWEEP * math.sin(2 * math.pi * td / max(1.0, DWELL_S * 0.5))
+            down = DOWN_M + DEPTH_SWEEP * (0.5 - 0.5 * math.cos(2 * math.pi * td / max(1.0, DWELL_S)))
     return in_anchor_frame(anchor, (x, y, down, yaw))
 
 
 def reference(anchor, elapsed):
-    if SEGMENTED:
+    if SEGMENTED or FULL_SCAN:
         return _segmented_reference(anchor, elapsed)
     z = float(anchor[2]) + DOWN_M
     s = max(0.0, float(elapsed)) * SPEED_MPS
