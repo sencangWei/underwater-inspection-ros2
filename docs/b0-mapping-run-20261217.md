@@ -410,3 +410,15 @@
   - `B0_live_opti_nav_dynamic_temporal_02`（static-filter=10 + temporal）：`completed=true`，全部进程 0；78 次 slab 更新，末帧 `mask_cells=1630/confirmed=1641`；Nav2 **39/39 SUCCEEDED**，38 次路径更新，全部深度剖面（2.13–3.45 m），到达目标 `[7.47,-0.27,2.13]`；
   - `B0_live_opti_nav_dynamic_temporal_03_failed`（static-filter=10 + temporal）：Nav2 **16/16 SUCCEEDED**（slab 未再造成 ABORTED），但 pilot 在南侧分支接近主柱处追踪偏移到距离约 1.20 m 边界，触发 `survey_corridor_exceeded`；说明剩余偶发失败主要来自控制走廊对主柱的硬余量与规划路径贴近问题，不是 slab 误挡。
 - 说明：时间一致性过滤以约 2 帧（约 2 s）确认延迟换取抗单帧离群；FLS 近场安全保护（0.30/0.42 m）仍独立即时生效。下一步可把 pilot 的硬安全走廊（主柱 1.20 m、侧柱 1.00 m 等）直接投影到在线规划底图，避免规划路径贴着控制拒绝边界。
+
+### 硬安全走廊投影到规划底图与验证
+- 新增 `stage3/mask_hard_safety_corridor.py`：把 pilot 的硬安全走廊投影到 2D Nav2 底图：
+  - pilot 硬约束（与 `live_opti_acoustic_nav_route.within_corridor` 对齐）：箱体间隙 0.45 m、主柱中心距 1.20 m、侧柱中心距 1.00 m；
+  - 额外规划余量默认 `--margin 0.12 m`；违规的自由格写为 `100`（占据，使 Nav2 膨胀层生效），`--blocked-value` 可改为 `-1`；
+  - 生成 `hard_corridor_union_m12_occ/stitched_octomap_grid.npz`：自由格 3,309 → **3,238**（移除 71 格：箱体 1、主柱 70、侧柱 0），最大连通 3,236；
+  - 离线 Nav2 探测：`action_status=4`，104 点、长度 **7.4723 m**；规划路径到主柱中心最小距离由 1.20 m 提升到 **1.32 m**；
+  - 注：余量 0.15/0.20 m 时 Nav2 探测返回 status 6（当前南侧分支太窄，连通性被切断）。
+- 在线动态重跑（均原速 1×，使用 `hard_corridor_union_m12_occ` + `fused_02/planning_volume.npz` + temporal slab confirm2/window4 + `--nav-static-filter-voxels 10`）：
+  - `B0_live_opti_nav_dynamic_corridor_01_failed`：Nav2 14/14 成功，但在约 14.5 s 发生 `scene_contact: collision_pillar_main`；该轮估计器相对真值 xy RMSE 约 26 cm、最大约 48 cm，反馈估计路径距主柱 1.32 m 而真值位置距主柱仅约 1.06 m，撞上主柱；说明仅靠名义硬走廊投影无法抵消较大 VIO 漂移；
+  - `B0_live_opti_nav_dynamic_corridor_02_failed`：Nav2 34 次成功 / 8 次 ABORTED，接近目标处出现空路径后走廊中止；仍存在间歇性 slab/障碍误挡。
+- 结论：硬安全走廊投影离线有效（路径明显离开主柱边界），但闭环验证仍未稳定通过；需要同时加宽南侧分支安全区（使更大余量可用）、改善/反馈定位漂移，并继续完善实时 3D slab 过滤，才能把动态绕行成功率提高。
