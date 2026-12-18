@@ -110,6 +110,7 @@ def main():
     ap.add_argument('--wide-survey', action='store_true', help='wide-area multi-target survey loop')
     ap.add_argument('--wide-dense', action='store_true', help='wide survey: add an inset second loop for denser coverage')
     ap.add_argument('--wide-expand', action='store_true', help='wide survey: expanded outer perimeter route')
+    ap.add_argument('--wide-lanes', action='store_true', help='wide survey: serpentine lane coverage route')
     ap.add_argument('--wide-multidepth', action='store_true', help='wide survey: smoothly vary depth between two layers')
     ap.add_argument('--wide-multiangle', action='store_true', help='wide survey: sweep camera angle around textured cluster')
     ap.add_argument('--wide-speed', type=float, default=None, help='wide survey speed m/s')
@@ -212,6 +213,7 @@ def main():
     os.environ['STAGE3_LIVE_WIDE_SURVEY'] = '1' if options.wide_survey else '0'
     os.environ['STAGE3_WIDE_DENSE'] = '1' if options.wide_dense else '0'
     os.environ['STAGE3_WIDE_EXPAND'] = '1' if options.wide_expand else '0'
+    os.environ['STAGE3_WIDE_LANES'] = '1' if options.wide_lanes else '0'
     os.environ['STAGE3_WIDE_MULTIDEPTH'] = '1' if options.wide_multidepth else '0'
     os.environ['STAGE3_WIDE_MULTIANGLE'] = '1' if options.wide_multiangle else '0'
     if options.wide_speed is not None:
@@ -465,6 +467,7 @@ def main():
             env['STAGE3_LIVE_WIDE_SURVEY']='1' if wide_route is not None else '0'
             env['STAGE3_WIDE_DENSE']='1' if options.wide_dense else '0'
             env['STAGE3_WIDE_EXPAND']='1' if options.wide_expand else '0'
+            env['STAGE3_WIDE_LANES']='1' if options.wide_lanes else '0'
             env['STAGE3_WIDE_MULTIDEPTH']='1' if options.wide_multidepth else '0'
             env['STAGE3_WIDE_MULTIANGLE']='1' if options.wide_multiangle else '0'
             if options.wide_speed is not None:

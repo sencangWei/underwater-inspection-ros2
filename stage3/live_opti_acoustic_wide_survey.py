@@ -22,6 +22,16 @@ WAYPOINTS_LOCAL = [
     (0.6, -3.6),
     (0.0, 0.0),
 ]
+if os.environ.get('STAGE3_WIDE_LANES') == '1':
+    WAYPOINTS_LOCAL = [
+        (0.0, 0.0),
+        (-0.3, -4.7),
+        (7.8, -4.7),
+        (7.8, -4.1),
+        (-0.3, -4.1),
+        (-0.3, 1.5),
+        (4.0, 1.5),
+    ]
 if os.environ.get('STAGE3_WIDE_EXPAND') == '1':
     WAYPOINTS_LOCAL = [
         (0.0, 0.0),
