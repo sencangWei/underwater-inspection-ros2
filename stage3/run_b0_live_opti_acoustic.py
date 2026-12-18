@@ -87,6 +87,8 @@ def main():
     ap.add_argument('--moving-obstacle', action='store_true', help='enable the animated moving obstacle crossing in front of B0')
     ap.add_argument('--record-truth', action='store_true', help='record /bluerov2/odometry only for offline post-run map scoring')
     ap.add_argument('--fls-safety', action='store_true', help='reactive FLS proximity guard: back off when nearest echo is too close')
+    ap.add_argument('--fls-safety-trigger', type=float, default=None, help='override FLS safety trigger distance m')
+    ap.add_argument('--fls-safety-clear', type=float, default=None, help='override FLS safety clear distance m')
     ap.add_argument('--rtab-pose-feedback', action='store_true', help='feed RTAB-Map map->odom correction back into pilot pose')
     ap.add_argument('--rtabmap-memory-thr', type=int, default=100, help='RTAB-Map Rtabmap/MemoryThr: max working-memory nodes (0=unlimited; default 100)')
     ap.add_argument('--rtabmap-time-thr', type=float, default=150.0, help='RTAB-Map Rtabmap/TimeThr ms: max map update time before moving nodes to LTM (0=unlimited)')
@@ -110,6 +112,9 @@ def main():
     ap.add_argument('--nav-no-live-overlay', action='store_true', help='online Nav2: use base map only, without live 2D obstacle overlay')
     ap.add_argument('--nav-live-3d-slab', action='store_true', help='online Nav2: overlay live 3D OctoMap slab obstacles')
     ap.add_argument('--nav-volume', type=Path, default=None, help='wide_04 3D planning volume for path depth profile')
+    ap.add_argument('--nav-robot-radius', type=float, default=0.20, help='online Nav2 costmap robot_radius')
+    ap.add_argument('--nav-inflation-radius', type=float, default=0.40, help='online Nav2 inflation radius')
+    ap.add_argument('--nav-replanner-clearance', type=float, default=0.30, help='replanner map clearance check m')
     routes.add_argument('--box-corner-revisit', action='store_true',help='opt-in three-depth cross-corner B0 revisits')
     routes.add_argument('--box-focus-revisit', action='store_true',help='raw-only middle/lower corner revisits')
     routes.add_argument('--box-two-face-revisit', action='store_true',help='raw-only two-depth stop-and-scan views')
@@ -249,7 +254,7 @@ def main():
                                    '--base-map',str(options.nav_base_map.resolve()),
                                    '--initial-path',str(options.nav_path.resolve()),
                                    '--output',str(result/'nav2_replan.jsonl'),
-                                   '--clearance','0.30',
+                                   '--clearance',str(options.nav_replanner_clearance),
                                    '--replan-period',str(options.nav_online_period),
                                    *(['--no-live-overlay'] if options.nav_no_live_overlay else []),
                                    *(['--live-3d-slab'] if options.nav_live_3d_slab else []),
@@ -289,7 +294,7 @@ def main():
                     'global_costmap': {'global_costmap': {'ros__parameters': {
                         'use_sim_time': True, 'global_frame': 'stage3_map',
                         'robot_base_frame': 'stage3_base_link', 'transform_tolerance': 0.5,
-                        'rolling_window': False, 'resolution': 0.06, 'robot_radius': 0.20,
+                        'rolling_window': False, 'resolution': 0.06, 'robot_radius': options.nav_robot_radius,
                         'track_unknown_space': True, 'update_frequency': 5.0, 'publish_frequency': 5.0,
                         'plugins': ['static_layer', 'inflation'],
                         'static_layer': {'plugin': 'nav2_costmap_2d::StaticLayer',
@@ -297,7 +302,7 @@ def main():
                                          'map_subscribe_transient_local': True,
                                          'subscribe_to_updates': False, 'footprint_clearing_enabled': False},
                         'inflation': {'plugin': 'nav2_costmap_2d::InflationLayer',
-                                      'inflation_radius': 0.40, 'cost_scaling_factor': 3.0,
+                                      'inflation_radius': options.nav_inflation_radius, 'cost_scaling_factor': 3.0,
                                       'inflate_unknown': False}}}}}
                 (directory/'nav2.yaml').write_text(yaml.safe_dump(nav2_cfg))
                 shutil.copy2(HERE/'live_nav2_replanner.py', directory/'live_nav2_replanner.py')
@@ -454,6 +459,10 @@ def main():
             env['STAGE3_LONG_LOOP_CENTER']='pillar' if options.long_loop_pillar else 'box'
             env['STAGE3_LONG_LOOP_FACING']=os.environ.get('STAGE3_LONG_LOOP_FACING','in')
             env['STAGE3_LIVE_FLS_SAFETY']='1' if options.fls_safety else '0'
+            if options.fls_safety_trigger is not None:
+                env['STAGE3_FLS_SAFETY_TRIGGER_M']=str(options.fls_safety_trigger)
+            if options.fls_safety_clear is not None:
+                env['STAGE3_FLS_SAFETY_CLEAR_M']=str(options.fls_safety_clear)
             env['STAGE3_LIVE_MAP_FEEDBACK']='1' if options.rtab_pose_feedback else '0'
             env['STAGE3_LIVE_BOX_CORNER_REVISIT']='1' if corner else '0'
             env['STAGE3_LIVE_BOX_FOCUS_REVISIT']='1' if focus else '0'

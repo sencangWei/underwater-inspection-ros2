@@ -18,7 +18,7 @@ from geometry_msgs.msg import PoseStamped
 from tf2_msgs.msg import TFMessage
 from nav2_msgs.action import ComputePathToPose
 from scipy.spatial.transform import Rotation
-from scipy.ndimage import distance_transform_edt
+from scipy.ndimage import distance_transform_edt, binary_dilation
 
 
 def safe_mask(g, res, clearance):
@@ -52,6 +52,7 @@ class LiveNav2Replanner(Node):
             self.zhi = min(self.volume.voxels.shape[2], int(round((args.max_depth - self.volume.origin[2]) / res)))
             self.zvals = self.volume.origin[2] + (np.arange(self.zlo, self.zhi) + .5) * res
         self.current_path_z = self.depth_profile(self.current_path) if self.volume is not None else None
+        self.vol_occ_dilated = binary_dilation(self.volume.voxels == 1, iterations=2) if self.volume is not None else None
         self.live = None; self.live_wall = 0.
         self.raw_octo = None; self.raw_octo_wall = 0.
         self.slab = None; self.slab_wall = 0.; self.slab_last_proc = 0.
@@ -155,7 +156,19 @@ class LiveNav2Replanner(Node):
             return g
         if getattr(self.args, 'live_3d_slab', False):
             if self.slab is not None and time.monotonic() - self.slab_wall <= 3.0:
-                for x, y, _z, s in self.slab:
+                vol = self.volume
+                for x, y, z, s in self.slab:
+                    # Ignore leaves that already exist as static occupied volume in
+                    # the wide_04 base 3D map; only genuinely new/dynamic obstacles
+                    # are overlaid on the 2D safe-union map.
+                    if vol is not None:
+                        org = vol.origin; step = vol.step; shape = vol.voxels.shape
+                        vx = int(math.floor((x - org[0]) / step))
+                        vy = int(math.floor((-y - org[1]) / step))
+                        vz = int(math.floor((-z - org[2]) / step))
+                        if (0 <= vx < shape[0] and 0 <= vy < shape[1] and 0 <= vz < shape[2]
+                                and bool(self.vol_occ_dilated[vx, vy, vz])):
+                            continue
                     half = max(s * 0.5, self.res * 0.5)
                     ix0 = int(math.floor((x - half - self.origin[0]) / self.res))
                     ix1 = int(math.ceil((x + half - self.origin[0]) / self.res))
@@ -368,7 +381,7 @@ class LiveNav2Replanner(Node):
             return
         if self.goal_future is not None or self.result_future is not None:
             return
-        nav_safe = safe_mask(g, self.res, 0.20)
+        nav_safe = safe_mask(g, self.res, min(0.20, float(self.args.clearance)))
         if not self.point_safe(nav_safe, self.pose):
             # Outside the mapped navigable area (e.g. still on the entry apron);
             # keep following the initial path until the robot enters the map.

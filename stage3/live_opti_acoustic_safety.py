@@ -30,7 +30,12 @@ def _min_range(msg):
     return float(ranges[valid].min())
 
 
-def configure(node, *, trigger_m=.46, clear_m=.60):
+def configure(node, *, trigger_m=None, clear_m=None):
+    import os
+    if trigger_m is None:
+        trigger_m = float(os.environ.get('STAGE3_FLS_SAFETY_TRIGGER_M', '.46'))
+    if clear_m is None:
+        clear_m = float(os.environ.get('STAGE3_FLS_SAFETY_CLEAR_M', '.60'))
     state = {'range': None, 'wall': 0., 'active': False, 'last_report': 0.}
 
     def on_image(msg):
