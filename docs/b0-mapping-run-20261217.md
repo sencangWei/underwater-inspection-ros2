@@ -395,3 +395,18 @@
   - 融合地图的南侧第二条分支和动态绕行闭环**可成功执行**（`fused_01`、`fused_03` 两次成功），但当前在线 3D slab 仍存在偶发的瞬时/离群占据叶子，且南侧桥段较窄，会间歇把 Nav2 的南侧替代路径堵死（`fused_02`、`fused_04` 失败）；
   - 增加静态占据过滤半径能通过一次（`fused_03`），但未消除全部偶发失败；下一步需要给实时 3D slab 增加时间一致性/多帧确认过滤，或继续加宽南侧桥段安全区，才能提高重复成功率；
   - `--nav-static-filter-voxels` 默认 2（保持原行为），仅作为诊断/鲁棒性实验参数。
+
+### 实时 3D slab 时间一致性过滤
+- `stage3/live_nav2_replanner.py`：
+  - 新增 `--slab-confirm-frames`（默认 2）和 `--slab-window-frames`（默认 4）；
+  - 每帧 slab 先按静态占据体素过滤，再投影到 2D base grid 得到 `mask`；维护最近 `window` 帧 mask 队列，只有最近 `window` 帧中至少出现 `confirm` 次的格子才进入 `slab_confirmed` 并叠加到 Nav2 地图；
+  - 事件日志 `octomap_slab_ready` 增加 `mask_cells`、`confirmed_cells`、`history`；
+  - 单帧离群占据不会立即堵路；持续存在的动态障碍（本场景移动缓慢）经过 2 帧确认后正常阻挡。
+- `stage3/run_b0_live_opti_acoustic.py`：
+  - 新增 `--nav-slab-confirm-frames`、`--nav-slab-window-frames` 并传给 `live_nav2_replanner`；
+  - 保留此前 `--nav-static-filter-voxels`（默认 2）参数。
+- 验证：
+  - `B0_live_opti_nav_dynamic_temporal_01_failed`（static-filter=2 + temporal confirm2/window4）：slab `mask_cells≈2814`、`confirmed≈2716`，大量静态残余仍进入底图；Nav2 13 成功 / 4 ABORTED，随后走廊中止；
+  - `B0_live_opti_nav_dynamic_temporal_02`（static-filter=10 + temporal）：`completed=true`，全部进程 0；78 次 slab 更新，末帧 `mask_cells=1630/confirmed=1641`；Nav2 **39/39 SUCCEEDED**，38 次路径更新，全部深度剖面（2.13–3.45 m），到达目标 `[7.47,-0.27,2.13]`；
+  - `B0_live_opti_nav_dynamic_temporal_03_failed`（static-filter=10 + temporal）：Nav2 **16/16 SUCCEEDED**（slab 未再造成 ABORTED），但 pilot 在南侧分支接近主柱处追踪偏移到距离约 1.20 m 边界，触发 `survey_corridor_exceeded`；说明剩余偶发失败主要来自控制走廊对主柱的硬余量与规划路径贴近问题，不是 slab 误挡。
+- 说明：时间一致性过滤以约 2 帧（约 2 s）确认延迟换取抗单帧离群；FLS 近场安全保护（0.30/0.42 m）仍独立即时生效。下一步可把 pilot 的硬安全走廊（主柱 1.20 m、侧柱 1.00 m 等）直接投影到在线规划底图，避免规划路径贴着控制拒绝边界。

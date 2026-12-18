@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections import deque
 from pathlib import Path
 
 import numpy as np
@@ -60,6 +61,12 @@ class LiveNav2Replanner(Node):
         self.live = None; self.live_wall = 0.
         self.raw_octo = None; self.raw_octo_wall = 0.
         self.slab = None; self.slab_wall = 0.; self.slab_last_proc = 0.
+        self.slab_confirm_frames = int(getattr(args, 'slab_confirm_frames', 2))
+        self.slab_window_frames = int(getattr(args, 'slab_window_frames', 4))
+        if self.slab_confirm_frames < 1 or self.slab_window_frames < self.slab_confirm_frames:
+            raise ValueError('require 1 <= slab_confirm_frames <= slab_window_frames')
+        self.slab_history = deque(maxlen=self.slab_window_frames)
+        self.slab_confirmed = None
         self.slab_binary = getattr(args, 'slab_binary', None) or (
             Path(__file__).resolve().parents[1] / '.local/stage3-humble/root/opt/ros/humble/bin/project_octomap_slab')
         self.slab_error_logged = False
@@ -118,10 +125,39 @@ class LiveNav2Replanner(Node):
             if proc.returncode != 0:
                 raise RuntimeError(proc.stderr.strip()[:200])
             rows = [tuple(map(float, line.split())) for line in proc.stdout.splitlines() if line.strip()]
+            mask = np.zeros(self.base.shape, dtype=bool)
+            vol = self.volume
+            for x, y, z, s in rows:
+                # Ignore leaves that already exist as static occupied volume in
+                # the base 3D map; only genuinely new/dynamic obstacles remain.
+                if vol is not None:
+                    org = vol.origin; step = vol.step; shape = vol.voxels.shape
+                    vx = int(math.floor((x - org[0]) / step))
+                    vy = int(math.floor((-y - org[1]) / step))
+                    vz = int(math.floor((-z - org[2]) / step))
+                    if (0 <= vx < shape[0] and 0 <= vy < shape[1] and 0 <= vz < shape[2]
+                            and bool(self.vol_occ_dilated[vx, vy, vz])):
+                        continue
+                half = max(s * 0.5, self.res * 0.5)
+                ix0 = int(math.floor((x - half - self.origin[0]) / self.res))
+                ix1 = int(math.ceil((x + half - self.origin[0]) / self.res))
+                iy0 = int(math.floor((y - half - self.origin[1]) / self.res))
+                iy1 = int(math.ceil((y + half - self.origin[1]) / self.res))
+                ix0 = max(0, ix0); iy0 = max(0, iy0)
+                ix1 = min(self.base.shape[1], max(ix0 + 1, ix1))
+                iy1 = min(self.base.shape[0], max(iy0 + 1, iy1))
+                if ix0 < ix1 and iy0 < iy1:
+                    mask[iy0:iy1, ix0:ix1] = True
             self.slab = rows
+            self.slab_history.append(mask)
+            votes = np.sum(self.slab_history, axis=0)
+            self.slab_confirmed = votes >= self.slab_confirm_frames
             self.slab_wall = time.monotonic()
             if not self.slab_error_logged:
-                self._event('octomap_slab_ready', leaves=len(rows))
+                self._event('octomap_slab_ready', leaves=len(rows),
+                            mask_cells=int(mask.sum()),
+                            confirmed_cells=int(self.slab_confirmed.sum()),
+                            history=len(self.slab_history))
         except Exception as exc:
             if not self.slab_error_logged:
                 self._event('octomap_slab_error', error=str(exc))
@@ -159,29 +195,8 @@ class LiveNav2Replanner(Node):
         if self.args.no_live_overlay:
             return g
         if getattr(self.args, 'live_3d_slab', False):
-            if self.slab is not None and time.monotonic() - self.slab_wall <= 3.0:
-                vol = self.volume
-                for x, y, z, s in self.slab:
-                    # Ignore leaves that already exist as static occupied volume in
-                    # the wide_04 base 3D map; only genuinely new/dynamic obstacles
-                    # are overlaid on the 2D safe-union map.
-                    if vol is not None:
-                        org = vol.origin; step = vol.step; shape = vol.voxels.shape
-                        vx = int(math.floor((x - org[0]) / step))
-                        vy = int(math.floor((-y - org[1]) / step))
-                        vz = int(math.floor((-z - org[2]) / step))
-                        if (0 <= vx < shape[0] and 0 <= vy < shape[1] and 0 <= vz < shape[2]
-                                and bool(self.vol_occ_dilated[vx, vy, vz])):
-                            continue
-                    half = max(s * 0.5, self.res * 0.5)
-                    ix0 = int(math.floor((x - half - self.origin[0]) / self.res))
-                    ix1 = int(math.ceil((x + half - self.origin[0]) / self.res))
-                    iy0 = int(math.floor((y - half - self.origin[1]) / self.res))
-                    iy1 = int(math.ceil((y + half - self.origin[1]) / self.res))
-                    ix0 = max(0, ix0); iy0 = max(0, iy0)
-                    ix1 = min(g.shape[1], max(ix0 + 1, ix1)); iy1 = min(g.shape[0], max(iy0 + 1, iy1))
-                    if ix0 < ix1 and iy0 < iy1:
-                        g[iy0:iy1, ix0:ix1] = 100
+            if self.slab_confirmed is not None and time.monotonic() - self.slab_wall <= 3.0:
+                g[self.slab_confirmed] = 100
             return g
         if self.live is not None and time.monotonic() - self.live_wall <= 2.0:
             ox, oy, r, vals = self.live
@@ -434,6 +449,10 @@ def main():
     ap.add_argument('--clearance-3d', type=float, default=.55)
     ap.add_argument('--static-filter-voxels', type=int, default=2,
                     help='dilate static occupied volume to filter live slab leaves near static structures')
+    ap.add_argument('--slab-confirm-frames', type=int, default=2,
+                    help='minimum recent slab frames a dynamic cell must appear in before blocking')
+    ap.add_argument('--slab-window-frames', type=int, default=4,
+                    help='number of recent slab frames in temporal consistency window')
     ap.add_argument('--min-depth', type=float, default=1.5)
     ap.add_argument('--max-depth', type=float, default=3.5)
     ap.add_argument('--preferred-depth', type=float, default=2.1)

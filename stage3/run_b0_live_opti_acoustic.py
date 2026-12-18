@@ -126,6 +126,8 @@ def main():
     ap.add_argument('--nav-inflation-radius', type=float, default=0.40, help='online Nav2 inflation radius')
     ap.add_argument('--nav-replanner-clearance', type=float, default=0.30, help='replanner map clearance check m')
     ap.add_argument('--nav-static-filter-voxels', type=int, default=2, help='online Nav2 3D slab static filter dilation in voxels')
+    ap.add_argument('--nav-slab-confirm-frames', type=int, default=2, help='minimum recent slab frames a dynamic cell must appear in before blocking')
+    ap.add_argument('--nav-slab-window-frames', type=int, default=4, help='number of recent slab frames in temporal consistency window')
     routes.add_argument('--box-corner-revisit', action='store_true',help='opt-in three-depth cross-corner B0 revisits')
     routes.add_argument('--box-focus-revisit', action='store_true',help='raw-only middle/lower corner revisits')
     routes.add_argument('--box-two-face-revisit', action='store_true',help='raw-only two-depth stop-and-scan views')
@@ -282,7 +284,9 @@ def main():
                                    *(['--no-live-overlay'] if options.nav_no_live_overlay else []),
                                    *(['--live-3d-slab'] if options.nav_live_3d_slab else []),
                                    *(['--volume', str(options.nav_volume.resolve())] if options.nav_volume is not None else []),
-                                   '--static-filter-voxels', str(options.nav_static_filter_voxels)]})
+                                   '--static-filter-voxels', str(options.nav_static_filter_voxels),
+                                   '--slab-confirm-frames', str(options.nav_slab_confirm_frames),
+                                   '--slab-window-frames', str(options.nav_slab_window_frames)]})
         return jobs_out
 
     def snapshot(directory):
