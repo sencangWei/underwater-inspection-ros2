@@ -108,6 +108,8 @@ def main():
     ap.add_argument('--nav-seconds', type=float, default=None, help='override navigation task duration seconds')
     ap.add_argument('--nav-online', action='store_true', help='use an online Nav2 planner loop for live replanning')
     ap.add_argument('--wide-survey', action='store_true', help='wide-area multi-target survey loop')
+    ap.add_argument('--wide-dense', action='store_true', help='wide survey: add an inset second loop for denser coverage')
+    ap.add_argument('--wide-expand', action='store_true', help='wide survey: expanded outer perimeter route')
     ap.add_argument('--nav-online-period', type=float, default=0.0, help='periodic online Nav2 replan interval seconds (0=only on block)')
     ap.add_argument('--nav-no-live-overlay', action='store_true', help='online Nav2: use base map only, without live 2D obstacle overlay')
     ap.add_argument('--nav-live-3d-slab', action='store_true', help='online Nav2: overlay live 3D OctoMap slab obstacles')
@@ -203,6 +205,8 @@ def main():
         os.environ['STAGE3_LONG_LOOP_FACING'] = 'out'
     os.environ['STAGE3_LONG_LOOP_CENTER'] = 'pillar' if options.long_loop_pillar else 'box'
     os.environ['STAGE3_LIVE_WIDE_SURVEY'] = '1' if options.wide_survey else '0'
+    os.environ['STAGE3_WIDE_DENSE'] = '1' if options.wide_dense else '0'
+    os.environ['STAGE3_WIDE_EXPAND'] = '1' if options.wide_expand else '0'
     wide_route = None
     if options.wide_survey:
         import live_opti_acoustic_wide_survey as wide_route
@@ -447,6 +451,8 @@ def main():
             env['STAGE3_LIVE_BOX_LOOP']='1' if loop else '0'
             env['STAGE3_LIVE_LONG_LOOP']='1' if long_loop else '0'
             env['STAGE3_LIVE_WIDE_SURVEY']='1' if wide_route is not None else '0'
+            env['STAGE3_WIDE_DENSE']='1' if options.wide_dense else '0'
+            env['STAGE3_WIDE_EXPAND']='1' if options.wide_expand else '0'
             env['STAGE3_LIVE_NAV_ROUTE']='1' if nav_route is not None else '0'
             if options.nav_path is not None:
                 env['STAGE3_LIVE_NAV_PATH']=str(options.nav_path.resolve())

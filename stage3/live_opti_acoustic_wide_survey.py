@@ -22,6 +22,29 @@ WAYPOINTS_LOCAL = [
     (0.6, -3.6),
     (0.0, 0.0),
 ]
+if os.environ.get('STAGE3_WIDE_EXPAND') == '1':
+    WAYPOINTS_LOCAL = [
+        (0.0, 0.0),
+        (0.0, -4.8),
+        (4.4, -5.4),
+        (6.8, -2.2),
+        (7.4, 0.6),
+        (9.2, 1.2),
+        (9.0, -2.4),
+        (5.2, -3.8),
+        (2.15, -5.0),
+        (0.0, -4.2),
+        (0.0, 0.0),
+    ]
+if os.environ.get('STAGE3_WIDE_DENSE') == '1':
+    center = (3.85, -1.0)
+    inset = 0.50
+    inner = []
+    for x, y in WAYPOINTS_LOCAL:
+        d = math.hypot(center[0] - x, center[1] - y)
+        if d > 1e-9:
+            inner.append((x + inset * (center[0] - x) / d, y + inset * (center[1] - y) / d))
+    WAYPOINTS_LOCAL = WAYPOINTS_LOCAL + inner[1:] + [(0.0, 0.0)]
 SPEED_MPS = float(os.environ.get('STAGE3_WIDE_SPEED', '0.14'))
 DOWN_M = float(os.environ.get('STAGE3_WIDE_DOWN', '-0.40'))
 PANEL = (10.65, 0.0)
