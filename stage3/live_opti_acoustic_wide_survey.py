@@ -49,6 +49,10 @@ SPEED_MPS = float(os.environ.get('STAGE3_WIDE_SPEED', '0.14'))
 DOWN_M = float(os.environ.get('STAGE3_WIDE_DOWN', '-0.40'))
 MULTIDEPTH = os.environ.get('STAGE3_WIDE_MULTIDEPTH') == '1'
 MULTIANGLE = os.environ.get('STAGE3_WIDE_MULTIANGLE') == '1'
+SEGMENTED = os.environ.get('STAGE3_WIDE_SEGMENTED') == '1'
+DWELL_S = float(os.environ.get('STAGE3_WIDE_DWELL', '7.0'))
+YAW_SWEEP = float(os.environ.get('STAGE3_WIDE_YAW_SWEEP', '0.25'))
+DEPTH_SWEEP = float(os.environ.get('STAGE3_WIDE_DEPTH_SWEEP', '0.5'))
 PANEL = (10.65, 0.0)
 LOOK_TARGET = (3.85, -1.0)  # keep textured concrete cluster/pillars in view
 HOLD_S = 4.0
@@ -62,7 +66,24 @@ def _seg_lengths():
 _LENGTHS = _seg_lengths()
 _TOTAL = sum(_LENGTHS)
 _env_sec = float(os.environ.get('STAGE3_WIDE_SECONDS', '0'))
-TASK_SECONDS = _env_sec if _env_sec > 0 else max(30.0, _TOTAL / max(SPEED_MPS, 1e-3) + HOLD_S)
+def _build_schedule():
+    if not SEGMENTED:
+        return None, 0.0
+    events = []
+    t = 0.0
+    n = len(WAYPOINTS_LOCAL)
+    for i in range(n - 1):
+        dur = _LENGTHS[i] / max(SPEED_MPS, 1e-3)
+        events.append((t, t + dur, 'travel', i))
+        t += dur
+        if i < n - 2:
+            events.append((t, t + DWELL_S, 'dwell', i + 1))
+            t += DWELL_S
+    return events, t
+
+
+_SCHEDULE, _SCHED_TIME = _build_schedule()
+TASK_SECONDS = _env_sec if _env_sec > 0 else (_SCHED_TIME + HOLD_S if SEGMENTED else max(30.0, _TOTAL / max(SPEED_MPS, 1e-3) + HOLD_S))
 RECOVERY_DEADLINE_S = int(TASK_SECONDS + 20.)
 
 
@@ -76,7 +97,35 @@ def _seg_dist(px, py, a, b):
     return math.hypot(px - (ax + t * dx), py - (ay + t * dy))
 
 
+def _segmented_reference(anchor, elapsed):
+    pts = WAYPOINTS_LOCAL
+    t = max(0.0, min(float(elapsed), _SCHED_TIME))
+    ev = _SCHEDULE[-1]
+    for item in _SCHEDULE:
+        if item[0] <= t <= item[1]:
+            ev = item
+            break
+    if ev[2] == 'travel':
+        i = ev[3]
+        a, b = pts[i], pts[i + 1]
+        frac = (t - ev[0]) / max(1e-9, ev[1] - ev[0])
+        x = a[0] + frac * (b[0] - a[0])
+        y = a[1] + frac * (b[1] - a[1])
+        down = DOWN_M
+        yaw = math.atan2(LOOK_TARGET[1] - y, LOOK_TARGET[0] - x)
+    else:
+        idx = ev[3]
+        x, y = pts[idx]
+        td = t - ev[0]
+        base_yaw = math.atan2(LOOK_TARGET[1] - y, LOOK_TARGET[0] - x)
+        yaw = base_yaw + YAW_SWEEP * math.sin(2 * math.pi * td / max(1.0, DWELL_S * 0.5))
+        down = DOWN_M + DEPTH_SWEEP * (0.5 - 0.5 * math.cos(2 * math.pi * td / max(1.0, DWELL_S)))
+    return in_anchor_frame(anchor, (x, y, down, yaw))
+
+
 def reference(anchor, elapsed):
+    if SEGMENTED:
+        return _segmented_reference(anchor, elapsed)
     z = float(anchor[2]) + DOWN_M
     s = max(0.0, float(elapsed)) * SPEED_MPS
     pts = WAYPOINTS_LOCAL
