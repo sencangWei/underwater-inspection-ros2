@@ -108,6 +108,7 @@ def main():
     ap.add_argument('--wide-survey', action='store_true', help='wide-area multi-target survey loop')
     ap.add_argument('--nav-online-period', type=float, default=0.0, help='periodic online Nav2 replan interval seconds (0=only on block)')
     ap.add_argument('--nav-no-live-overlay', action='store_true', help='online Nav2: use base map only, without live 2D obstacle overlay')
+    ap.add_argument('--nav-live-3d-slab', action='store_true', help='online Nav2: overlay live 3D OctoMap slab obstacles')
     routes.add_argument('--box-corner-revisit', action='store_true',help='opt-in three-depth cross-corner B0 revisits')
     routes.add_argument('--box-focus-revisit', action='store_true',help='raw-only middle/lower corner revisits')
     routes.add_argument('--box-two-face-revisit', action='store_true',help='raw-only two-depth stop-and-scan views')
@@ -249,7 +250,8 @@ def main():
                                    '--output',str(result/'nav2_replan.jsonl'),
                                    '--clearance','0.30',
                                    '--replan-period',str(options.nav_online_period),
-                                   *(['--no-live-overlay'] if options.nav_no_live_overlay else [])]})
+                                   *(['--no-live-overlay'] if options.nav_no_live_overlay else []),
+                                   *(['--live-3d-slab'] if options.nav_live_3d_slab else [])]})
         return jobs_out
 
     def snapshot(directory):

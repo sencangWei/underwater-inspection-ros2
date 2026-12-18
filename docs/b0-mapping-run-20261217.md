@@ -221,3 +221,13 @@
   - pilot 接收 **29 次路径更新**并闭环跟踪到目标 `[3.75,-1.65]`；
   - 说明：在线阶段使用 wide_04 3D 投影底图，关闭实时 2D 栅格叠加（live 2D 栅格是全高度投影，与定深 3D 切片语义不一致，会把其他深度障碍误标到航道）。动态障碍实时叠加需要后续改为投影实时 3D OctoMap 后再叠加。
 - `--nav-no-live-overlay` 用于上述 3D 切片底图模式；默认在线模式仍保留实时 2D 栅格叠加。
+
+### 实时 3D 障碍投影接入在线 Nav2
+- 新增 `stage3/project_octomap_slab.cpp`（编译到 `.local/stage3-humble/root/opt/ros/humble/bin/project_octomap_slab`）：解码原生 ColorOcTree，只输出与指定 stage3_map Z 深度切片相交的占据叶子；单次解码约 0.04–0.30 s。
+- `live_nav2_replanner.py` 新增 `--live-3d-slab`、`--depth 2.20`、`--half-height 0.40`：订阅 `/stage3/map/octomap_full`，按 1 Hz 做深度切片投影并叠加到 wide_04 的 2D Nav2 底图（替代全高度 2D `/stage3/map/octomap_grid` 叠加）。
+- 验证 `B0_live_opti_nav_w3d_live3d_01`（wide_04 底图 + 实时 3D slab）：
+  - `completed=true`，所有进程退出 0；
+  - `octomap_slab_ready` 更新 49 次；Nav2 请求 29 次，**29 次 SUCCEEDED**，pilot 收到 28 次路径更新，闭环完成。
+- 动态障碍测试 `B0_live_opti_nav_w3d_live3d_02`（`--moving-obstacle`）：
+  - 3D slab 更新 17 次；前面 10 次 Nav2 重规划成功，障碍进入切片后连续 7 次 `ComputePathToPose` 返回 ABORTED（status 6），replanner 发布空路径让 pilot 停让，未发生碰撞；
+  - 当前 wide_04 连通安全区仍较窄，障碍堵路后尚无安全绕行分支；随后 pilot 因停让偏移触发走廊中止。

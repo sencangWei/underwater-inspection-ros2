@@ -2,6 +2,8 @@
 import argparse
 import json
 import math
+import subprocess
+import tempfile
 import time
 from pathlib import Path
 
@@ -38,6 +40,11 @@ class LiveNav2Replanner(Node):
         self.current_path = [(float(x), float(y)) for x, y in doc.get('path_xy', [])]
         self.goal = self.current_path[-1] if self.current_path else None
         self.live = None; self.live_wall = 0.
+        self.raw_octo = None; self.raw_octo_wall = 0.
+        self.slab = None; self.slab_wall = 0.; self.slab_last_proc = 0.
+        self.slab_binary = getattr(args, 'slab_binary', None) or (
+            Path(__file__).resolve().parents[1] / '.local/stage3-humble/root/opt/ros/humble/bin/project_octomap_slab')
+        self.slab_error_logged = False
         self.tf_mo = None; self.tf_ob = None; self.pose_wall = 0.; self.pose = None
         self.goal_future = None; self.result_future = None
         self.pending_start = None; self.pending_goal = None
@@ -51,6 +58,10 @@ class LiveNav2Replanner(Node):
         self.path_pub = self.create_publisher(NavPath, '/stage3/nav/plan_path', 10)
         self.create_subscription(OccupancyGrid, '/stage3/map/octomap_grid', self.on_grid,
                                  qos_profile_sensor_data)
+        if getattr(args, 'live_3d_slab', False):
+            from octomap_msgs.msg import Octomap
+            self.create_subscription(Octomap, '/stage3/map/octomap_full', self.on_octomap,
+                                     qos_profile_sensor_data)
         self.create_subscription(TFMessage, '/stage3/live_tf', self.on_tf,
                                  qos_profile_sensor_data)
         self.client = ActionClient(self, ComputePathToPose, '/compute_path_to_pose')
@@ -62,6 +73,41 @@ class LiveNav2Replanner(Node):
         rec = dict(event=name, wall=time.time(), **data)
         with self.log_path.open('a') as f:
             f.write(json.dumps(rec) + '\n')
+
+    def on_octomap(self, msg):
+        if (msg.header.frame_id != 'stage3_map' or msg.id != 'ColorOcTree' or msg.binary
+                or not len(msg.data) or not math.isfinite(msg.resolution) or msg.resolution <= 0.):
+            return
+        self.raw_octo = (float(msg.resolution), msg.data.tobytes())
+        self.raw_octo_wall = time.monotonic()
+
+    def process_octomap_slab(self, now):
+        if (not getattr(self.args, 'live_3d_slab', False) or self.raw_octo is None
+                or now - self.raw_octo_wall > 2.5 or now - self.slab_last_proc < 1.0):
+            return
+        self.slab_last_proc = now
+        res, payload = self.raw_octo
+        depth = float(getattr(self.args, 'depth', 2.20))
+        half = float(getattr(self.args, 'half_height', 0.40))
+        try:
+            with tempfile.NamedTemporaryFile(prefix='live-octo-', suffix='.bin', delete=False) as f:
+                f.write(payload)
+                name = f.name
+            proc = subprocess.run([str(self.slab_binary), str(res), name,
+                                   str(-(depth + half)), str(-(depth - half))],
+                                  capture_output=True, text=True, timeout=4.0)
+            Path(name).unlink(missing_ok=True)
+            if proc.returncode != 0:
+                raise RuntimeError(proc.stderr.strip()[:200])
+            rows = [tuple(map(float, line.split())) for line in proc.stdout.splitlines() if line.strip()]
+            self.slab = rows
+            self.slab_wall = time.monotonic()
+            if not self.slab_error_logged:
+                self._event('octomap_slab_ready', leaves=len(rows))
+        except Exception as exc:
+            if not self.slab_error_logged:
+                self._event('octomap_slab_error', error=str(exc))
+                self.slab_error_logged = True
 
     def on_grid(self, msg):
         if msg.header.frame_id != 'stage3_map' or not msg.info.width * msg.info.height:
@@ -92,7 +138,22 @@ class LiveNav2Replanner(Node):
 
     def combined(self):
         g = self.base.copy()
-        if not self.args.no_live_overlay and self.live is not None and time.monotonic() - self.live_wall <= 2.0:
+        if self.args.no_live_overlay:
+            return g
+        if getattr(self.args, 'live_3d_slab', False):
+            if self.slab is not None and time.monotonic() - self.slab_wall <= 3.0:
+                for x, y, _z, s in self.slab:
+                    half = max(s * 0.5, self.res * 0.5)
+                    ix0 = int(math.floor((x - half - self.origin[0]) / self.res))
+                    ix1 = int(math.ceil((x + half - self.origin[0]) / self.res))
+                    iy0 = int(math.floor((y - half - self.origin[1]) / self.res))
+                    iy1 = int(math.ceil((y + half - self.origin[1]) / self.res))
+                    ix0 = max(0, ix0); iy0 = max(0, iy0)
+                    ix1 = min(g.shape[1], max(ix0 + 1, ix1)); iy1 = min(g.shape[0], max(iy0 + 1, iy1))
+                    if ix0 < ix1 and iy0 < iy1:
+                        g[iy0:iy1, ix0:ix1] = 100
+            return g
+        if self.live is not None and time.monotonic() - self.live_wall <= 2.0:
             ox, oy, r, vals = self.live
             ys, xs = np.nonzero(vals >= 50)
             if len(xs):
@@ -190,6 +251,7 @@ class LiveNav2Replanner(Node):
 
     def tick(self):
         now = time.monotonic()
+        self.process_octomap_slab(now)
         g = self.combined()
         safe = safe_mask(g, self.res, self.args.clearance)
         if now - self.last_map_pub >= 0.15:
@@ -275,6 +337,10 @@ def main():
     ap.add_argument('--clearance', type=float, default=.30)
     ap.add_argument('--replan-period', type=float, default=0.0)
     ap.add_argument('--no-live-overlay', action='store_true', help='do not overlay live 2D RTAB grid on the base map')
+    ap.add_argument('--live-3d-slab', action='store_true', help='overlay live 3D OctoMap occupied leaves in a depth slab')
+    ap.add_argument('--depth', type=float, default=2.20)
+    ap.add_argument('--half-height', type=float, default=0.40)
+    ap.add_argument('--slab-binary', default=None)
     args = ap.parse_args()
     rclpy.init()
     node = LiveNav2Replanner(args)
