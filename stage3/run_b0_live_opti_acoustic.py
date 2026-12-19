@@ -94,6 +94,8 @@ def main():
     ap.add_argument('--imu-profile', choices=('industrial', 'legacy'), default='industrial', help='simulated IMU profile: industrial ADIS16495-class (default) or legacy generic white-noise IMU')
     ap.add_argument('--sonar-profile', choices=sonar_hardware.PROFILES, default='echo_omniscan3d',
                     help='simulated sonar layout: echo_omniscan3d (Echo forward + Omniscan 3D dual side-scan, default) or legacy vertical FLS')
+    ap.add_argument('--sonar-factors', choices=('on','off'), default='on',
+                    help='SVIn2 native Echo+Omniscan3D map-plane factors in the native_sonar build (default on; off for A/B)')
     ap.add_argument('--rtab-pose-feedback', action='store_true', help='feed RTAB-Map map->odom correction back into pilot pose')
     ap.add_argument('--rtabmap-memory-thr', type=int, default=100, help='RTAB-Map Rtabmap/MemoryThr: max working-memory nodes (0=unlimited; default 100)')
     ap.add_argument('--rtabmap-time-thr', type=float, default=150.0, help='RTAB-Map Rtabmap/TimeThr ms: max map update time before moving nodes to LTM (0=unlimited)')
@@ -195,8 +197,12 @@ def main():
         runner.NATIVE = candidate
         print(f'native SVIn2 override: {candidate}', flush=True)
     elif options.full_qr_build is None and os.environ.get('B0_BASELINE_ESTIMATOR') != '1':
+        sonar_native = ROOT/'.local/okvis-echo-omni/okvis_node'
         optimized_native = ROOT/'.local/okvis-optimized/install/lib/okvis_ros/okvis_node'
-        if optimized_native.is_file():
+        if options.sonar_profile == 'echo_omniscan3d' and sonar_native.is_file():
+            runner.NATIVE = sonar_native
+            print(f'native SVIn2 sonar-factors: {sonar_native}', flush=True)
+        elif optimized_native.is_file():
             runner.NATIVE = optimized_native
             print(f'native SVIn2 optimized: {optimized_native}', flush=True)
     sonar_layout = sonar_hardware.layout_for(options.sonar_profile)
@@ -354,7 +360,8 @@ def main():
         mount_note = ('forward downward vertical fan diagnostic' if options.sonar_profile == 'legacy' else
                       'Echo forward 120x20 deg 256-beam horizontal fan + Omniscan3D dual 90 deg side-scan fans, '
                       'front-centre below nose, 12 deg down tilt')
-        mode = dict(route=route_name, imu_profile=options.imu_profile,
+        mode = dict(route=route_name, imu_profile=options.imu_profile, sonar_factors=options.sonar_factors,
+                    native_svin2_binary=str(runner.NATIVE) if getattr(runner, 'NATIVE', None) else None,
                     isolated_recovery_deadline_s=route.RECOVERY_DEADLINE_S if route else RECOVERY_DEADLINE_S,
                     individual_loss_timeout_s=2, acoustic_voxel_m=voxel_m, truth_odom_for_postrun_scoring=bool(route),
                     sonar_profile=options.sonar_profile, sonar_layout=sonar_layout.as_dict(),
@@ -546,6 +553,8 @@ def main():
             env['STAGE3_LIVE_ENTRY_OVERLAP_X']='1' if entry_overlap_x else '0'
             env['STAGE3_LIVE_ENTRY_OVERLAP_X_LOCK']='1' if entry_overlap_x_lock else '0'
             env['STAGE3_LIVE_FROZEN_PILOT']=str(output/'config_snapshot/pilot.py')
+        if label=='svin2':
+            env['B0_NATIVE_SONAR']='1' if (options.sonar_profile=='echo_omniscan3d' and options.sonar_factors=='on') else '0'
         if label=='svin2' and entry_trace:
             env.update(STAGE2_VIO_STATE_TRACE='1',STAGE2_VISUAL_ASSOCIATION_TRACE='1')
             if options.x_hold_replay_build:

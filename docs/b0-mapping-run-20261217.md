@@ -487,3 +487,16 @@
   - 定位（SVIn2/OKVIS）仍未改，也不使用声纳；新配置的声学端点明显更多（Echo 267k vs 78k；Omni 35.7k inside volume），但**当前仿真里新声纳渲染负载导致双目 not_ready 和 tracking_loss 显著增加（364/32 vs 2/1），宽域漂移反而变差（raw 9.9 cm vs 5.8 cm；mapcorr 7.2 cm vs 5.8 cm）**，safe-union 299 格也少于 legacy 356 格；
   - 因此目前不能宣称“新双声纳让定位建图更好”；增益在声学数据量与 3D 端点，代价是仿真渲染/定位稳定性。下一步应优先降低仿真 FLS 渲染对双目/时钟的影响（进一步简化 FLS 仿真或分离渲染线程/GPU），再重跑同路线 A/B；动态避障闭环尚未用新底图验证（新 safe-union 仅 299 格，覆盖不足以替代 fused_03 的南侧分支）。
   - 补充小范围 box-loop A/B：新 `B0_live_opti_echo_omniscan3d_02`（tracking_loss 7、raw xy RMSE 6.2 cm、z 1.8 cm）对 legacy `B0_live_opti_legacy_ab_01`（tracking_loss 1、raw xy RMSE 7.7 cm、z 6.6 cm），小窗口下新配置 xy/z 漂移更好，但原生地图 certified/safe-union 很小（137→135 / 41→40），仅作补充。
+
+### SVIn2 × Echo/Omniscan 3D 声纳定位因子（进行中）
+- 现状澄清：当前 stage3 实时建图入口默认关闭 SVIn2 声纳因子（`isSonarUsed: false`，`native_sonar_factors: false`）；实际定位为双目 + 工业 IMU + 压力。
+- 新增 `stage3/native_sonar/`：基于本地 SVIn2/OKVIS 源码和优化构建产物，生成带声纳因子的 `okvis_node`：
+  - `Subscriber.cpp` 订阅 Echo、Omniscan port/stbd 图像；
+  - `Estimator.cpp` 在 Ceres 因子图中加入基于滑动时间窗声纳地图的平面残差；
+  - Echo 使用 2D 水平扇面线拟合，Omniscan 使用 3D 平面拟合（降低权重、限制平面质量）；
+  - 支持环境变量 `B0_NATIVE_SONAR`、`B0_NATIVE_SONAR_MASK`、`B0_NATIVE_SONAR_SIGMA`、`B0_NATIVE_SONAR_OMNI_SIGMA`、`B0_NATIVE_SONAR_MAX_AGE` 等调试开关。
+- 当前稳定性结果（宽域巡检，原速 1×，弱权重 Echo σ=5.0 m / Omniscan σ=10.0 m）：
+  - `B0_live_opti_sonar_all_wide_12`：completed=true，tracking_loss 35 次均恢复；raw xy RMSE 6.7 cm，mapcorr xy RMSE 5.5 cm；
+  - `B0_live_opti_sonar_all_wide_13`：completed=true，tracking_loss 39 次均恢复；raw xy RMSE 12.5 cm，mapcorr xy RMSE 10.5 cm；
+  - 对照 `B0_live_opti_sonar_off_wide_02`（关闭声纳因子）：completed=true，tracking_loss 54 次均恢复；raw xy RMSE 8.3 cm，mapcorr xy RMSE 16.6 cm。
+- 结论：弱权重下 Echo+Omniscan 可稳定完成整轮，精度与关闭因子的对照处于同一水平/部分指标持平或略好，但尚未显著超过纯 VIO 基线；后续继续优化关联筛选、权重和动态场景下的稳定性。
