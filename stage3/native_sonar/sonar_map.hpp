@@ -39,8 +39,8 @@ class SonarMap {
  public:
   SonarMap() {
     voxel_ = env_double("B0_NATIVE_SONAR_VOXEL", 0.12, 0.05, 0.40);
-    sigma_ = env_double("B0_NATIVE_SONAR_SIGMA", 5.0, 0.02, 5.0);
-    omni_sigma_ = env_double("B0_NATIVE_SONAR_OMNI_SIGMA", 10.0, 0.02, 10.0);
+    sigma_ = env_double("B0_NATIVE_SONAR_SIGMA", 2.0, 0.02, 5.0);
+    omni_sigma_ = env_double("B0_NATIVE_SONAR_OMNI_SIGMA", 5.0, 0.02, 10.0);
     gate_ = env_double("B0_NATIVE_SONAR_GATE", 0.25, 0.05, 1.0);
     max_age_ns_ = static_cast<uint64_t>(env_double("B0_NATIVE_SONAR_MAX_AGE", 2.0, 0.2, 60.0) * 1e9);
     max_range_ = env_double("B0_NATIVE_SONAR_MAX_RANGE", 12.0, 1.0, 30.0);

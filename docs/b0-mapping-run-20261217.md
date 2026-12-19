@@ -500,3 +500,9 @@
   - `B0_live_opti_sonar_all_wide_13`：completed=true，tracking_loss 39 次均恢复；raw xy RMSE 12.5 cm，mapcorr xy RMSE 10.5 cm；
   - 对照 `B0_live_opti_sonar_off_wide_02`（关闭声纳因子）：completed=true，tracking_loss 54 次均恢复；raw xy RMSE 8.3 cm，mapcorr xy RMSE 16.6 cm。
 - 结论：弱权重下 Echo+Omniscan 可稳定完成整轮，精度与关闭因子的对照处于同一水平/部分指标持平或略好，但尚未显著超过纯 VIO 基线；后续继续优化关联筛选、权重和动态场景下的稳定性。
+- SVIn2 声纳因子权重调参结果（宽域巡检，Echo + Omniscan 组合）：
+  - Echo σ=5.0 m / Omni σ=10.0 m：`all_wide_12` raw xy RMSE 6.7 cm、mapcorr 5.5 cm；`all_wide_13` raw 12.5 cm、mapcorr 10.5 cm；
+  - Echo σ=2.0 m / Omni σ=5.0 m：`all_wide_14` completed=true、tracking_loss 50 次均恢复，raw xy RMSE 7.2 cm、mapcorr 5.4 cm，z RMSE 2.7/2.2 cm；
+  - Echo σ=1.0 m / Omni σ=2.0 m：`all_wide_15` completed=true、tracking_loss 41 次均恢复，raw xy RMSE 7.8 cm、mapcorr 5.9 cm，z RMSE 1.6/1.2 cm；
+  - 对照 `off_wide_02`（关闭声纳因子）：raw xy RMSE 8.3 cm、mapcorr 16.6 cm；
+  - 当前默认改为 Echo σ=2.0 m / Omniscan σ=5.0 m；组合声纳因子可稳定完成整轮并接近纯 VIO 基线，但尚未明显超越。
