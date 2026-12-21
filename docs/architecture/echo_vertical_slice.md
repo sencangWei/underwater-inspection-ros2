@@ -193,9 +193,33 @@ PYTHONPATH=src python3 -m pytest -q tests/b0
     - raw xy RMSE **9.2 cm**（max 22.7 / end 22.7 cm）、z RMSE 2.6 cm；mapcorr xy RMSE **6.2 cm**（max 19.0 / end 3.9 cm）、z RMSE 2.2 cm。
 - 汇总文件：`evidence/phase4/echo_svin2_scan_migration_20261221.json`。
 
+### SVIn2 Echo 消费端重复 A/B（3 组完整宽域）
+
+- 配对：pair1 = `svin2_ab_image_01c` / `svin2_scan_wide_01`；pair2 = `svin2_ab_image_02b` / `svin2_ab_scan_02`；pair3 = `svin2_ab_image_03` / `svin2_ab_scan_03`；
+- 额外尝试 `image_01`、`image_01b`、`image_02` 因 Stonefish -11 或跟踪恢复超时不计入；
+- 每组均宽域、原速 1×、`echo_scan_source=image`、`sonar_factors=on`，仅切换 `--echo-sonar-source {image,scan}`。
+
+| 指标 | Image 均值 ± 标准差 | SonarScan 均值 ± 标准差 | Scan − Image 配对差均值 ± 标准差 |
+|---|---:|---:|---:|
+| raw xy RMSE | 5.83 ± 1.91 cm | 9.57 ± 3.48 cm | +3.73 ± 4.40 cm |
+| mapcorr xy RMSE | 6.23 ± 0.05 cm | 7.23 ± 2.36 cm | +1.00 ± 2.32 cm |
+| raw z RMSE | 2.23 ± 0.29 cm | 2.20 ± 0.86 cm | −0.03 ± 1.11 cm |
+| mapcorr z RMSE | 1.97 ± 0.54 cm | 2.03 ± 0.70 cm | +0.07 ± 1.18 cm |
+| tracking_loss 次数 | 33.0 ± 11.0 | 42.7 ± 5.8 | +9.7 ± 8.3 |
+
+| 配对 | Image raw/mapcorr xy | Scan raw/mapcorr xy | Image/Scan tracking_loss | Image/Scan 因子日志 |
+|---|---:|---:|---:|---:|
+| pair1 | 3.3 / 6.2 cm | 9.2 / 6.2 cm | 46 / 44 | 700 / 600 |
+| pair2 | 7.9 / 6.2 cm | 5.5 / 5.0 cm | 34 / 49 | 600 / 600 |
+| pair3 | 6.3 / 6.3 cm | 14.0 / 10.5 cm | 19 / 35 | 700 / 500 |
+
+- 功能一致性：每个 scan 臂 publisher 发布帧数均等于 cloud `fls_received`（2377 / 2387 / 2355），解码错误 0、时间戳回归 0；因子日志 500–600 与 image 臂 600–700 同量级。
+- 结论：3 组中 scan 臂 raw xy 均值高约 3.7 cm（配对差标准差 4.4 cm），mapcorr xy 高约 1.0 cm（标准差 2.3 cm），tracking_loss 略多；但单组方向不一致（pair2 scan 更好）。**目前不能认定标准话题路径提升了精度，反而有轻微变差趋势；默认继续保留 `image` 路径，不切换。**
+- 汇总文件：`evidence/phase4/echo_svin2_scan_ab_repeats_20261221.json`。
+
 ## 范围与限制
 
 - 新 subscription 已能真实订阅 Stonefish Echo 图像、调用 `on_scan` hook，并发布 `b0_msgs/SonarScan` 标准内部话题；live shadow 中消费者已验证能收到每一帧；
 - 在线 Echo mapping 节点可选切到标准 `SonarScan` 话题，3 组重复 A/B 功能链已跑通；默认仍是原始 Image 路径，保留回滚；
-- SVIn2 native Echo 消费端已实现标准话题模式，短程与完整宽域均完成验证；默认仍为 `--echo-sonar-source image`；Omni 原生输入仍未迁移；
+- SVIn2 native Echo 消费端已实现标准话题模式，短程与完整宽域均完成验证；3 组宽域重复 A/B 未显示收益，默认仍为 `--echo-sonar-source image`；Omni 原生输入仍未迁移；
 - 新 factor 和 compat 层是 Python 参考/黄金实现，还没有接入 Ceres/SVIn2 在线求解器。

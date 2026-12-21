@@ -1,0 +1,275 @@
+{
+  "purpose": "repeated A/B of SVIn2 native Echo consumer: raw Image vs canonical b0_msgs/SonarScan topic (3 complete pairs)",
+  "pairs": [
+    {
+      "pair": 1,
+      "image": {
+        "run": "B0_live_opti_echo_omniscan3d_svin2_ab_image_01c",
+        "raw_xy_rmse_m": 0.033,
+        "raw_xy_max_m": 0.082,
+        "raw_xy_end_m": 0.039,
+        "raw_z_rmse_m": 0.019,
+        "raw_z_end_m": 0.039,
+        "mapcorr_xy_rmse_m": 0.062,
+        "mapcorr_xy_max_m": 0.228,
+        "mapcorr_xy_end_m": 0.032,
+        "mapcorr_z_rmse_m": 0.014,
+        "mapcorr_z_end_m": 0.005,
+        "tracking_loss_count": 46,
+        "fls_received": 2370,
+        "fls_endpoints": 272217,
+        "sonar_factor_count_logged": 700
+      },
+      "scan": {
+        "run": "B0_live_opti_echo_omniscan3d_svin2_scan_wide_01",
+        "raw_xy_rmse_m": 0.092,
+        "raw_xy_max_m": 0.227,
+        "raw_xy_end_m": 0.227,
+        "raw_z_rmse_m": 0.026,
+        "raw_z_end_m": 0.064,
+        "mapcorr_xy_rmse_m": 0.062,
+        "mapcorr_xy_max_m": 0.19,
+        "mapcorr_xy_end_m": 0.039,
+        "mapcorr_z_rmse_m": 0.022,
+        "mapcorr_z_end_m": 0.02,
+        "tracking_loss_count": 44,
+        "fls_received": 2377,
+        "fls_endpoints": 273834,
+        "sonar_factor_count_logged": 600,
+        "publisher_frames": 2377,
+        "publisher_published": 2377,
+        "publisher_valid_beams": 276184,
+        "publisher_compat_measurements": 34754,
+        "decode_errors": 0
+      }
+    },
+    {
+      "pair": 2,
+      "image": {
+        "run": "B0_live_opti_echo_omniscan3d_svin2_ab_image_02b",
+        "raw_xy_rmse_m": 0.079,
+        "raw_xy_max_m": 0.188,
+        "raw_xy_end_m": 0.184,
+        "raw_z_rmse_m": 0.026,
+        "raw_z_end_m": 0.059,
+        "mapcorr_xy_rmse_m": 0.062,
+        "mapcorr_xy_max_m": 0.189,
+        "mapcorr_xy_end_m": 0.042,
+        "mapcorr_z_rmse_m": 0.027,
+        "mapcorr_z_end_m": 0.043,
+        "tracking_loss_count": 34,
+        "fls_received": 2341,
+        "fls_endpoints": 270118,
+        "sonar_factor_count_logged": 600
+      },
+      "scan": {
+        "run": "B0_live_opti_echo_omniscan3d_svin2_ab_scan_02",
+        "raw_xy_rmse_m": 0.055,
+        "raw_xy_max_m": 0.13,
+        "raw_xy_end_m": 0.115,
+        "raw_z_rmse_m": 0.01,
+        "raw_z_end_m": 0.023,
+        "mapcorr_xy_rmse_m": 0.05,
+        "mapcorr_xy_max_m": 0.158,
+        "mapcorr_xy_end_m": 0.026,
+        "mapcorr_z_rmse_m": 0.011,
+        "mapcorr_z_end_m": 0.015,
+        "tracking_loss_count": 49,
+        "fls_received": 2387,
+        "fls_endpoints": 273023,
+        "sonar_factor_count_logged": 600,
+        "publisher_frames": 2387,
+        "publisher_published": 2387,
+        "publisher_valid_beams": 275964,
+        "publisher_compat_measurements": 34380,
+        "decode_errors": 0
+      }
+    },
+    {
+      "pair": 3,
+      "image": {
+        "run": "B0_live_opti_echo_omniscan3d_svin2_ab_image_03",
+        "raw_xy_rmse_m": 0.063,
+        "raw_xy_max_m": 0.148,
+        "raw_xy_end_m": 0.147,
+        "raw_z_rmse_m": 0.022,
+        "raw_z_end_m": 0.053,
+        "mapcorr_xy_rmse_m": 0.063,
+        "mapcorr_xy_max_m": 0.245,
+        "mapcorr_xy_end_m": 0.042,
+        "mapcorr_z_rmse_m": 0.018,
+        "mapcorr_z_end_m": 0.012,
+        "tracking_loss_count": 19,
+        "fls_received": 2306,
+        "fls_endpoints": 267151,
+        "sonar_factor_count_logged": 700
+      },
+      "scan": {
+        "run": "B0_live_opti_echo_omniscan3d_svin2_ab_scan_03",
+        "raw_xy_rmse_m": 0.14,
+        "raw_xy_max_m": 0.302,
+        "raw_xy_end_m": 0.264,
+        "raw_z_rmse_m": 0.03,
+        "raw_z_end_m": 0.067,
+        "mapcorr_xy_rmse_m": 0.105,
+        "mapcorr_xy_max_m": 0.264,
+        "mapcorr_xy_end_m": 0.038,
+        "mapcorr_z_rmse_m": 0.028,
+        "mapcorr_z_end_m": 0.03,
+        "tracking_loss_count": 35,
+        "fls_received": 2355,
+        "fls_endpoints": 271095,
+        "sonar_factor_count_logged": 500,
+        "publisher_frames": 2355,
+        "publisher_published": 2355,
+        "publisher_valid_beams": 274144,
+        "publisher_compat_measurements": 34281,
+        "decode_errors": 0
+      }
+    }
+  ],
+  "aggregate": {
+    "image": {
+      "raw_xy_rmse_m": {
+        "mean": 0.0583,
+        "std": 0.0191,
+        "values": [
+          0.033,
+          0.079,
+          0.063
+        ]
+      },
+      "mapcorr_xy_rmse_m": {
+        "mean": 0.0623,
+        "std": 0.0005,
+        "values": [
+          0.062,
+          0.062,
+          0.063
+        ]
+      },
+      "raw_z_rmse_m": {
+        "mean": 0.0223,
+        "std": 0.0029,
+        "values": [
+          0.019,
+          0.026,
+          0.022
+        ]
+      },
+      "mapcorr_z_rmse_m": {
+        "mean": 0.0197,
+        "std": 0.0054,
+        "values": [
+          0.014,
+          0.027,
+          0.018
+        ]
+      },
+      "tracking_loss_count": {
+        "mean": 33,
+        "std": 11.0454,
+        "values": [
+          46,
+          34,
+          19
+        ]
+      }
+    },
+    "scan": {
+      "raw_xy_rmse_m": {
+        "mean": 0.0957,
+        "std": 0.0348,
+        "values": [
+          0.092,
+          0.055,
+          0.14
+        ]
+      },
+      "mapcorr_xy_rmse_m": {
+        "mean": 0.0723,
+        "std": 0.0236,
+        "values": [
+          0.062,
+          0.05,
+          0.105
+        ]
+      },
+      "raw_z_rmse_m": {
+        "mean": 0.022,
+        "std": 0.0086,
+        "values": [
+          0.026,
+          0.01,
+          0.03
+        ]
+      },
+      "mapcorr_z_rmse_m": {
+        "mean": 0.0203,
+        "std": 0.007,
+        "values": [
+          0.022,
+          0.011,
+          0.028
+        ]
+      },
+      "tracking_loss_count": {
+        "mean": 42.6667,
+        "std": 5.7927,
+        "values": [
+          44,
+          49,
+          35
+        ]
+      }
+    }
+  },
+  "paired_scan_minus_image": {
+    "raw_xy_rmse_m": {
+      "mean": 0.0373,
+      "std": 0.044,
+      "values": [
+        0.059,
+        -0.024,
+        0.077
+      ]
+    },
+    "mapcorr_xy_rmse_m": {
+      "mean": 0.01,
+      "std": 0.0232,
+      "values": [
+        0.0,
+        -0.012,
+        0.042
+      ]
+    },
+    "raw_z_rmse_m": {
+      "mean": -0.0003,
+      "std": 0.0111,
+      "values": [
+        0.007,
+        -0.016,
+        0.008
+      ]
+    },
+    "mapcorr_z_rmse_m": {
+      "mean": 0.0007,
+      "std": 0.0118,
+      "values": [
+        0.008,
+        -0.016,
+        0.01
+      ]
+    },
+    "tracking_loss_count": {
+      "mean": 9.6667,
+      "std": 8.2597,
+      "values": [
+        -2,
+        15,
+        16
+      ]
+    }
+  },
+  "note": "Additional attempts image_01/image_01b/image_02 failed due Stonefish -11 or tracking recovery timeout and are excluded; common config wide-survey, 1x, echo_omniscan3d, sonar-factors on."
+}
