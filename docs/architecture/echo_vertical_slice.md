@@ -217,9 +217,17 @@ PYTHONPATH=src python3 -m pytest -q tests/b0
 - 结论：3 组中 scan 臂 raw xy 均值高约 3.7 cm（配对差标准差 4.4 cm），mapcorr xy 高约 1.0 cm（标准差 2.3 cm），tracking_loss 略多；但单组方向不一致（pair2 scan 更好）。**目前不能认定标准话题路径提升了精度，反而有轻微变差趋势；默认继续保留 `image` 路径，不切换。**
 - 汇总文件：`evidence/phase4/echo_svin2_scan_ab_repeats_20261221.json`。
 
+## 离线 Echo 关键帧姿态图原型（2026-12-21）
+
+- 新增核心模块 `src/b0/localization/echo_pose_graph.py`：从 `SonarScan` 提取 2D body 点、构建关键帧、点-线 ICP、回环筛选和 SE(2) 姿态图优化（纯 NumPy/SciPy + contracts，不依赖 ROS/仿真/真值）；
+- 新增离线 replay 脚本 `experiments/replays/echo_pose_graph_replay.py`，在 `underbody_01` 的 2308 帧 Echo 和 461 个关键帧上运行，选出 150 条回环边；
+- 离线结果：关键帧 raw vs optimized 的 xy RMSE **6.126 → 3.383 cm**，末端 xy **7.961 → 1.956 cm**，航向 RMSE **0.308° → 0.133°**，passed=true；
+- 新增 `tests/b0/test_echo_pose_graph.py` 5 项测试，`tests/b0` 共 **17 passed**；
+- 目前只在线下验证，不改变在线 Echo/SVIn2 默认路径；详细记录见 `docs/experiments/20261221_echo_pose_graph_offline.md`，汇总见 `evidence/phase4/echo_pose_graph_offline_20261221.json`。
+
 ## 范围与限制
 
 - 新 subscription 已能真实订阅 Stonefish Echo 图像、调用 `on_scan` hook，并发布 `b0_msgs/SonarScan` 标准内部话题；live shadow 中消费者已验证能收到每一帧；
 - 在线 Echo mapping 节点可选切到标准 `SonarScan` 话题，3 组重复 A/B 功能链已跑通；默认仍是原始 Image 路径，保留回滚；
 - SVIn2 native Echo 消费端已实现标准话题模式，短程与完整宽域均完成验证；3 组宽域重复 A/B 未显示收益，默认仍为 `--echo-sonar-source image`；Omni 原生输入仍未迁移；
-- 新 factor 和 compat 层是 Python 参考/黄金实现，还没有接入 Ceres/SVIn2 在线求解器。
+- 新 factor 和 compat 层是 Python 参考/黄金实现，还没有接入 Ceres/SVIn2 在线求解器；离线 Echo 姿态图原型也尚未接入在线 `map→odom` 或 SVIn2 因子。

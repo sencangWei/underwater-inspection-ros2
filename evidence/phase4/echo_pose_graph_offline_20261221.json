@@ -1,0 +1,96 @@
+{
+  "run": "evidence/phase3/B0_live_opti_echo_omniscan3d_underbody_01",
+  "bag": "evidence/phase3/B0_live_opti_echo_omniscan3d_underbody_01/raw/raw_0.db3",
+  "config": {
+    "keyframe_stride": 5,
+    "min_range_m": 0.7,
+    "max_range_m": 10.0,
+    "min_intensity": 30.0,
+    "min_points_per_keyframe": 20,
+    "min_sample_points": 8,
+    "voxel_size_m": 0.03,
+    "max_keyframe_translation_m": 0.8,
+    "max_keyframe_yaw_rad": 0.5,
+    "normals_neighbors": 7,
+    "normals_radius_m": 0.25,
+    "normals_planarity_ratio": 0.3,
+    "icp_gate_m": 0.3,
+    "icp_iterations": 20,
+    "icp_huber_delta_m": 0.03,
+    "icp_max_step_m": 0.2,
+    "icp_max_yaw_step_rad": 0.08,
+    "icp_verify_gate_m": 0.18,
+    "icp_min_inliers": 25,
+    "icp_min_inlier_fraction": 0.3,
+    "icp_max_median_residual_m": 0.07,
+    "loop_radius_m": 0.8,
+    "loop_min_time_gap_s": 25.0,
+    "loop_max_yaw_diff_rad": 1.3089969389957472,
+    "loop_max_translation_correction_m": 0.12,
+    "loop_max_rotation_correction_rad": 0.08,
+    "loop_min_inlier_fraction": 0.5,
+    "loop_max_median_residual_m": 0.045,
+    "odom_xy_sigma_m": 0.005,
+    "odom_yaw_sigma_rad": 0.0005,
+    "loop_xy_sigma_m": 0.035,
+    "loop_yaw_sigma_rad": 0.04,
+    "huber_soft_threshold": 1.5,
+    "huber_reject_threshold": 10.0,
+    "graph_iterations": 25
+  },
+  "alignment_window_s": 120.0,
+  "raw_scans": 2308,
+  "keyframes": 461,
+  "median_keyframe_points": 135,
+  "loop_search": {
+    "candidate_pairs": 2919,
+    "accepted_pairs": 1713,
+    "selected_closures": 150
+  },
+  "graph_delta": {
+    "mean_translation_m": 0.0528,
+    "max_translation_m": 0.1121,
+    "max_rotation_deg": 0.9866
+  },
+  "metrics": {
+    "raw_keyframe": {
+      "n": 461,
+      "xy_rmse_cm": 6.126,
+      "xy_max_cm": 10.355,
+      "xy_end_cm": 7.961,
+      "yaw_rmse_deg": 0.308,
+      "yaw_max_deg": 0.509,
+      "yaw_end_deg": 0.467
+    },
+    "optimized_keyframe": {
+      "n": 461,
+      "xy_rmse_cm": 3.383,
+      "xy_max_cm": 6.676,
+      "xy_end_cm": 1.956,
+      "yaw_rmse_deg": 0.133,
+      "yaw_max_deg": 0.278,
+      "yaw_end_deg": 0.035
+    }
+  },
+  "diagnostics_truth_only": {
+    "loop_icp": {
+      "xy_median_cm": 3.87,
+      "xy_p90_cm": 7.576,
+      "yaw_median_deg": 0.4268,
+      "yaw_p90_deg": 1.3676
+    },
+    "loop_raw_relative": {
+      "xy_median_cm": 9.059,
+      "xy_p90_cm": 11.606,
+      "yaw_median_deg": 0.7203,
+      "yaw_p90_deg": 0.8942
+    },
+    "odom_edge": {
+      "xy_median_cm": 0.189,
+      "xy_p90_cm": 0.404,
+      "yaw_median_deg": 0.0036,
+      "yaw_p90_deg": 0.0155
+    }
+  },
+  "passed": true
+}
