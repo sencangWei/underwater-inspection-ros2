@@ -1,0 +1,14 @@
+{
+  "bag": "evidence/phase3/B0_live_opti_echo_omniscan3d_underbody_01/raw/raw_0.db3",
+  "topic": "/bluerov2/optical_acoustic_fls/image",
+  "frames": 2391,
+  "total_valid_beams": 280937,
+  "max_direction_diff": 2.220446049250313e-16,
+  "max_range_diff_m": 1.7763568394002505e-15,
+  "valid_mask_mismatches": 0,
+  "measurement_count_mismatches": 0,
+  "total_legacy_measurements": 35165,
+  "max_measurement_range_diff_m": 1.7763568394002505e-15,
+  "max_measurement_heading_diff_rad": 2.220446049250313e-16,
+  "passed": true
+}
