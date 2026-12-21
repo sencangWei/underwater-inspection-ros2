@@ -91,6 +91,14 @@ Echo 输入:   stage3_map -> stage3_odom  发布到 /stage3/echo_pose_graph/map_
 - `B0_live_opti_echo_omniscan3d_unified_nav_02`（旧融合规则）：`completed=true`，44 次 tracking_loss 全部恢复；离线重放最新规则：raw xy RMSE 2.855 → 2.822 cm、末端 2.230 → 0.409 cm，RTAB 跳变门限拒绝 85 次（旧节点 live_unified 曾达到 3.805 cm / 1.867°）；
 - 宽域运行 `unified_01/03/04/05/06` 中，`unified_02` 完成，其余因仿真 `tracking_loss` 收尾无法恢复或 `survey_clock_watchdog` 中止；这些轮不作为完成验收，只保留证明统一节点/话题/门控正常工作的现场日志；短程 `unified_nav_01` 也因最终 tracking loss 未恢复失败。
 
+### 4. 后续 3 组宽域重复 A/B（2026-12-21）
+
+- 稳定 GPU 环境后完成 1 轮基线（`uf_baseline_07`，completed=true，44 次 tracking_loss 恢复）和 3 组完整宽域配对 A/B（default vs `--echo-pose-graph-feedback`），详细表见 `docs/experiments/20261221_unified_frame_ab_repeats.md`；
+- 3 组 unified 均 completed=true，Echo 回环 132/144/151 条，统一 TF fused 1577/1572/1633 次，源门限拒绝 0 次，RTAB 单步跳变门限分别挡住 555/1038/600 次；
+- 同一 run 内 mapcorr − raw 的 xy RMSE：default **+1.24 ± 0.44 cm**（修正反而变差），unified **−1.52 ± 0.66 cm**；unified 相对 default 的配对修正收益 **−2.77 ± 0.66 cm**；
+- 默认 RTAB 在 3 组都产生 2.6°～2.8° 航向尖峰；unified 航向基本保持 raw（+0.036 ± 0.083°），xy max 相对 raw 为 −2.67 ± 1.00 cm；
+- 失败轮（Stonefish -11、watchdog、tracking_loss 超时）单独记录在实验报告中，不纳入统计。
+
 ## 结论
 
 - 是否采纳：**采纳为显式开启的统一 frame 实现；`--echo-pose-graph` 现在表示统一 `stage3_map` 模式，不再是隔离 shadow 帧；`--echo-pose-graph-feedback` 继续默认关闭。**

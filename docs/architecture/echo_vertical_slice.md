@@ -233,6 +233,7 @@ PYTHONPATH=src python3 -m pytest -q tests/b0
   - 最新代码短程 Nav2/规划 `B0_live_opti_echo_omniscan3d_unified_nav_03`：`completed=true`，5 次 tracking_loss 全部恢复；统一 TF 发布 989 次（RTAB-only 899、fused 90），Echo 93 关键帧/6 回环/92 修正发布，门限拒绝 0；Nav2 33 次请求/33 accepted/29 SUCCEEDED，pilot 收到 26 次路径更新并完成；raw vs 统一修正 xy RMSE 2.210 → 2.500 cm、末端航向 0.451° → 0.449°；
   - 长程 completed 记录 `unified_02` 用最新融合规则离线重放：旧节点曾受 RTAB 0.48 m / 5.1° 坏修正影响（xy max 32.8 cm、yaw max 5.96°），最新跳变/源门限重放将 xy max/yaw max 压到 19.3 cm / 1.27°，raw xy RMSE 8.803 → 7.858 cm；
   - 其他宽域尝试中 `unified_02` 完成，`unified_01/03/04/05/06` 因仿真 tracking_loss 恢复超时或 survey_clock_watchdog 未完成，不作为完成验收；
+  - 后续稳定环境 3 组宽域重复 A/B（基线 `uf_baseline_07` + 3 对 default/unified）：所有计入运行 completed=true；unified 的 Echo 回环 132/144/151、统一 TF fused 1577/1572/1633、RTAB 跳变门限 555/1038/600、源门限拒绝 0；同 run 内 mapcorr−raw 的 xy RMSE default +1.24±0.44 cm、unified −1.52±0.66 cm，unified 相对 default 配对收益 −2.77±0.66 cm；详见 `docs/experiments/20261221_unified_frame_ab_repeats.md`；
 - `tests/b0` 现有姿态图、在线 tracker、融合核心和统一 TF 节点测试；详细记录见 `docs/experiments/20261221_echo_pose_graph_offline.md`、`docs/experiments/20261221_echo_pose_graph_online.md` 和 `docs/experiments/20261221_unified_map_frame.md`。
 
 ## 范围与限制

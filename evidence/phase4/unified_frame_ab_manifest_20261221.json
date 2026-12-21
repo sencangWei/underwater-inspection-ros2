@@ -1,0 +1,20 @@
+{
+  "baseline": "evidence/phase3/B0_live_opti_echo_omniscan3d_uf_baseline_07",
+  "pairs": [
+    {
+      "pair": 1,
+      "default": "evidence/phase3/B0_live_opti_echo_omniscan3d_uf_ab_default_01",
+      "unified": "evidence/phase3/B0_live_opti_echo_omniscan3d_uf_ab_unified_01"
+    },
+    {
+      "pair": 2,
+      "default": "evidence/phase3/B0_live_opti_echo_omniscan3d_uf_ab_default_02b",
+      "unified": "evidence/phase3/B0_live_opti_echo_omniscan3d_uf_ab_unified_02"
+    },
+    {
+      "pair": 3,
+      "default": "evidence/phase3/B0_live_opti_echo_omniscan3d_uf_ab_default_03b",
+      "unified": "evidence/phase3/B0_live_opti_echo_omniscan3d_uf_ab_unified_03"
+    }
+  ]
+}
