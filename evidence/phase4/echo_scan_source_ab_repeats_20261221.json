@@ -1,0 +1,278 @@
+{
+  "purpose": "repeated A/B of legacy Echo Image vs canonical b0_msgs/SonarScan topic (3 completed pairs)",
+  "pairs": [
+    {
+      "pair": 1,
+      "image": {
+        "run": "B0_live_opti_echo_omniscan3d_scanab_image_01",
+        "raw_xy_rmse_m": 0.065,
+        "raw_xy_max_m": 0.155,
+        "raw_xy_end_m": 0.114,
+        "raw_z_rmse_m": 0.022,
+        "raw_z_end_m": 0.041,
+        "mapcorr_xy_rmse_m": 0.05,
+        "mapcorr_xy_max_m": 0.188,
+        "mapcorr_xy_end_m": 0.024,
+        "mapcorr_z_rmse_m": 0.02,
+        "mapcorr_z_end_m": 0.009,
+        "tracking_loss_count": 82,
+        "fls_received": 2474,
+        "fls_integrated": 2451,
+        "fls_endpoints": 281009,
+        "fused_published": 351
+      },
+      "scan": {
+        "run": "B0_live_opti_echo_omniscan3d_scanab_scan_01",
+        "raw_xy_rmse_m": 0.121,
+        "raw_xy_max_m": 0.252,
+        "raw_xy_end_m": 0.238,
+        "raw_z_rmse_m": 0.056,
+        "raw_z_end_m": 0.145,
+        "mapcorr_xy_rmse_m": 0.077,
+        "mapcorr_xy_max_m": 0.242,
+        "mapcorr_xy_end_m": 0.071,
+        "mapcorr_z_rmse_m": 0.048,
+        "mapcorr_z_end_m": 0.046,
+        "tracking_loss_count": 55,
+        "fls_received": 2399,
+        "fls_integrated": 2379,
+        "fls_endpoints": 279220,
+        "fused_published": 341,
+        "publisher_frames": 2399,
+        "publisher_published": 2399,
+        "publisher_valid_beams": 281387,
+        "decode_errors": 0
+      }
+    },
+    {
+      "pair": 2,
+      "image": {
+        "run": "B0_live_opti_echo_omniscan3d_scanab_image_04",
+        "raw_xy_rmse_m": 0.083,
+        "raw_xy_max_m": 0.156,
+        "raw_xy_end_m": 0.132,
+        "raw_z_rmse_m": 0.066,
+        "raw_z_end_m": 0.158,
+        "mapcorr_xy_rmse_m": 0.08,
+        "mapcorr_xy_max_m": 0.241,
+        "mapcorr_xy_end_m": 0.047,
+        "mapcorr_z_rmse_m": 0.065,
+        "mapcorr_z_end_m": 0.002,
+        "tracking_loss_count": 82,
+        "fls_received": 2467,
+        "fls_integrated": 2447,
+        "fls_endpoints": 282796,
+        "fused_published": 350
+      },
+      "scan": {
+        "run": "B0_live_opti_echo_omniscan3d_scanab_scan_04",
+        "raw_xy_rmse_m": 0.072,
+        "raw_xy_max_m": 0.171,
+        "raw_xy_end_m": 0.15,
+        "raw_z_rmse_m": 0.025,
+        "raw_z_end_m": 0.059,
+        "mapcorr_xy_rmse_m": 0.033,
+        "mapcorr_xy_max_m": 0.177,
+        "mapcorr_xy_end_m": 0.029,
+        "mapcorr_z_rmse_m": 0.015,
+        "mapcorr_z_end_m": 0.0,
+        "tracking_loss_count": 52,
+        "fls_received": 2416,
+        "fls_integrated": 2390,
+        "fls_endpoints": 273778,
+        "fused_published": 341,
+        "publisher_frames": 2416,
+        "publisher_published": 2416,
+        "publisher_valid_beams": 276572,
+        "decode_errors": 0
+      }
+    },
+    {
+      "pair": 3,
+      "image": {
+        "run": "B0_live_opti_echo_omniscan3d_scanab_image_05",
+        "raw_xy_rmse_m": 0.07,
+        "raw_xy_max_m": 0.157,
+        "raw_xy_end_m": 0.156,
+        "raw_z_rmse_m": 0.021,
+        "raw_z_end_m": 0.045,
+        "mapcorr_xy_rmse_m": 0.076,
+        "mapcorr_xy_max_m": 0.268,
+        "mapcorr_xy_end_m": 0.036,
+        "mapcorr_z_rmse_m": 0.018,
+        "mapcorr_z_end_m": 0.028,
+        "tracking_loss_count": 27,
+        "fls_received": 2340,
+        "fls_integrated": 2304,
+        "fls_endpoints": 267249,
+        "fused_published": 329
+      },
+      "scan": {
+        "run": "B0_live_opti_echo_omniscan3d_scanab_scan_07",
+        "raw_xy_rmse_m": 0.101,
+        "raw_xy_max_m": 0.229,
+        "raw_xy_end_m": 0.228,
+        "raw_z_rmse_m": 0.022,
+        "raw_z_end_m": 0.048,
+        "mapcorr_xy_rmse_m": 0.081,
+        "mapcorr_xy_max_m": 0.2,
+        "mapcorr_xy_end_m": 0.043,
+        "mapcorr_z_rmse_m": 0.025,
+        "mapcorr_z_end_m": 0.028,
+        "tracking_loss_count": 61,
+        "fls_received": 2419,
+        "fls_integrated": 2390,
+        "fls_endpoints": 276194,
+        "fused_published": 344,
+        "publisher_frames": 2419,
+        "publisher_published": 2419,
+        "publisher_valid_beams": 279383,
+        "decode_errors": 0
+      }
+    }
+  ],
+  "aggregate": {
+    "image": {
+      "raw_xy_rmse_m": {
+        "mean": 0.0727,
+        "std": 0.0076,
+        "values": [
+          0.065,
+          0.083,
+          0.07
+        ]
+      },
+      "mapcorr_xy_rmse_m": {
+        "mean": 0.0687,
+        "std": 0.0133,
+        "values": [
+          0.05,
+          0.08,
+          0.076
+        ]
+      },
+      "raw_z_rmse_m": {
+        "mean": 0.0363,
+        "std": 0.021,
+        "values": [
+          0.022,
+          0.066,
+          0.021
+        ]
+      },
+      "mapcorr_z_rmse_m": {
+        "mean": 0.0343,
+        "std": 0.0217,
+        "values": [
+          0.02,
+          0.065,
+          0.018
+        ]
+      },
+      "tracking_loss_count": {
+        "mean": 63.6667,
+        "std": 25.9272,
+        "values": [
+          82,
+          82,
+          27
+        ]
+      }
+    },
+    "scan": {
+      "raw_xy_rmse_m": {
+        "mean": 0.098,
+        "std": 0.0201,
+        "values": [
+          0.121,
+          0.072,
+          0.101
+        ]
+      },
+      "mapcorr_xy_rmse_m": {
+        "mean": 0.0637,
+        "std": 0.0217,
+        "values": [
+          0.077,
+          0.033,
+          0.081
+        ]
+      },
+      "raw_z_rmse_m": {
+        "mean": 0.0343,
+        "std": 0.0154,
+        "values": [
+          0.056,
+          0.025,
+          0.022
+        ]
+      },
+      "mapcorr_z_rmse_m": {
+        "mean": 0.0293,
+        "std": 0.0138,
+        "values": [
+          0.048,
+          0.015,
+          0.025
+        ]
+      },
+      "tracking_loss_count": {
+        "mean": 56,
+        "std": 3.7417,
+        "values": [
+          55,
+          52,
+          61
+        ]
+      }
+    }
+  },
+  "note": "Additional attempts image_02, image_03, scan_05, scan_06 failed for environmental/tracking reasons and are excluded; all runs use wide-survey, 1x, echo_omniscan3d, sonar-factors on.",
+  "paired_scan_minus_image": {
+    "raw_xy_rmse_m": {
+      "mean": 0.0253,
+      "std": 0.0276,
+      "values": [
+        0.056,
+        -0.011,
+        0.031
+      ]
+    },
+    "mapcorr_xy_rmse_m": {
+      "mean": -0.005,
+      "std": 0.031,
+      "values": [
+        0.027,
+        -0.047,
+        0.005
+      ]
+    },
+    "raw_z_rmse_m": {
+      "mean": -0.002,
+      "std": 0.0307,
+      "values": [
+        0.034,
+        -0.041,
+        0.001
+      ]
+    },
+    "mapcorr_z_rmse_m": {
+      "mean": -0.005,
+      "std": 0.033,
+      "values": [
+        0.028,
+        -0.05,
+        0.007
+      ]
+    },
+    "tracking_loss_count": {
+      "mean": -7.6667,
+      "std": 29.4882,
+      "values": [
+        -27,
+        -30,
+        34
+      ]
+    }
+  }
+}

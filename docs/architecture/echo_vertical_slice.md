@@ -157,10 +157,26 @@ PYTHONPATH=src python3 -m pytest -q tests/b0
 - 结论：标准 `SonarScan` 话题切换已在在线 Echo mapping 链路跑通，旧 Image 路径仍保留为默认和回滚；这一组单次 A/B 的漂移差异（scan 臂更差）伴随 tracking_loss 55 vs 82 等运行波动，不能归因于话题切换本身，需要多组重复 A/B 才能比较精度。
 - 汇总文件：`evidence/phase4/echo_scan_source_ab_20261221.json`。
 
+### 重复 A/B（3 组完整完成）
+
+- 完整配对的 3 组：pair1 = `image_01`/`scan_01`，pair2 = `image_04`/`scan_04`，pair3 = `image_05`/`scan_07`；
+- 额外尝试 `image_02`、`image_03`、`scan_05`、`scan_06` 因仿真崩溃/跟踪恢复超时未完成，不纳入统计；每组均原速 1×、宽域、相同配置。
+
+| 指标 | Image 均值 ± 标准差 | SonarScan 均值 ± 标准差 | Scan - Image 配对差均值 ± 标准差 |
+|---|---:|---:|---:|
+| raw xy RMSE | 7.27 ± 0.76 cm | 9.80 ± 2.01 cm | +2.53 ± 2.76 cm |
+| mapcorr xy RMSE | 6.87 ± 1.33 cm | 6.37 ± 2.17 cm | -0.50 ± 3.10 cm |
+| raw z RMSE | 3.63 ± 2.10 cm | 3.43 ± 1.54 cm | -0.20 ± 3.07 cm |
+| mapcorr z RMSE | 3.43 ± 2.17 cm | 2.93 ± 1.38 cm | -0.50 ± 3.30 cm |
+| tracking_loss 次数 | 63.7 ± 25.9 | 56.0 ± 3.7 | -7.7 ± 29.5 |
+
+- 结论：3 组中 raw xy 的均值 scan 臂高约 2.5 cm，但配对差标准差约 2.8 cm，且单轮 tracking_loss 在 27–82 之间波动；mapcorr xy 均值反而略低 0.5 cm，差异同样被波动覆盖。**目前数据不足以认为标准话题路径改变了定位精度**；可认定为功能等价、稳定性仍在同一波动范围，默认继续保留 Image 路径。
+- 汇总文件：`evidence/phase4/echo_scan_source_ab_repeats_20261221.json`。
+
 ## 范围与限制
 
 - 新 subscription 已能真实订阅 Stonefish Echo 图像、调用 `on_scan` hook，并发布 `b0_msgs/SonarScan` 标准内部话题；live shadow 中消费者已验证能收到每一帧；
-- 在线 Echo mapping 节点已可选切到标准 `SonarScan` 话题，A/B 功能链路已跑通；默认仍是原始 Image 路径，保留回滚；
+- 在线 Echo mapping 节点已可选切到标准 `SonarScan` 话题，3 组重复 A/B 功能链已跑通；默认仍是原始 Image 路径，保留回滚；
 - 新 factor 和 compat 层是 Python 参考/黄金实现，还没有接入 Ceres/SVIn2 在线求解器；
 - 旧 SVIn2 native Echo SonarError 仍直接订阅原始 Echo 图像，未切换到 `b0_msgs/SonarScan`；
-- 下一步：多组重复 A/B 统计漂移/跟踪稳定性，再评估是否切换默认 Echo mapping 输入，以及把 SVIn2 声纳消费端迁移到标准话题。
+- 下一步：继续扩大重复样本数量（或在稳定 GPU/仿真环境上）统计漂移/跟踪稳定性，再评估是否切换默认 Echo mapping 输入，以及把 SVIn2 声纳消费端迁移到标准话题。
