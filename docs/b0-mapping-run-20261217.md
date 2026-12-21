@@ -506,3 +506,16 @@
   - Echo σ=1.0 m / Omni σ=2.0 m：`all_wide_15` completed=true、tracking_loss 41 次均恢复，raw xy RMSE 7.8 cm、mapcorr 5.9 cm，z RMSE 1.6/1.2 cm；
   - 对照 `off_wide_02`（关闭声纳因子）：raw xy RMSE 8.3 cm、mapcorr 16.6 cm；
   - 当前默认改为 Echo σ=2.0 m / Omniscan σ=5.0 m；组合声纳因子可稳定完成整轮并接近纯 VIO 基线，但尚未明显超越。
+
+### 恢复原有 SVIn2 声纳测距因子（SonarError）并 A/B
+- 恢复旧 `SonarError` 测量因子路径，不再只用弱权重地图平面因子：
+  - `stage3/native_sonar/build.py` 的 Subscriber 补丁新增 `B0_SVIN2_ECHO_SONAR=1` 分支，订阅 Echo 图像，将波束峰值解码为 `(range, heading)` 并调用 `vioInterface_->addSonarMeasurement`；
+  - `Estimator.cpp` 原有 `SonarError` 路径把测量与已初始化视觉地标在距离/方位角/俯仰角门限内唯一关联，作为一元距离因子加入 Ceres；
+  - 声纳几何改为与 `stage3/sonar_hardware.py` / `sonar_mount()` 一致的 FRD 坐标（`FLIP` 变换，Echo 杆臂 `T_SSo=[0.24,0,-0.04]`），修正原来方位角左右镜像、杆臂竖直符号不一致的问题；
+  - 关联门限沿用旧 stage2 验收值：方位角 1°、俯仰角约 2.86°、距离 0.116 m（对应 Echo 约 1 个距离 bin）。
+- 运行入口：`--sonar-profile echo_omniscan3d` 默认 `--sonar-factors on` 即恢复的 Echo SonarError 因子；`--sonar-factors map` 保留原 Echo+Omniscan 地图平面因子；`--sonar-factors off` 关闭；`--native-echo-sonar` 为显式别名。
+- 同一宽域巡检、原速 1×、工业 IMU、同一 native 二进制的 A/B（`wide_drift_clean.py`）：
+  - `B0_live_opti_echo_sonar_ab_on_04`（SonarError 开）：completed=true，tracking_loss 28 次均恢复；声纳因子约 600 条；raw xy RMSE 3.9 cm、xy_max 9.2 cm、z RMSE 4.5 cm；mapcorr xy RMSE 4.6 cm、xy_max 22.4 cm、z RMSE 3.1 cm；
+  - `B0_live_opti_echo_sonar_ab_off_01`（声纳因子关）：completed=true，tracking_loss 61 次均恢复；raw xy RMSE 5.4 cm、xy_max 10.1 cm、z RMSE 1.5 cm；mapcorr xy RMSE 7.2 cm、xy_max 28.6 cm、z RMSE 2.0 cm；
+  - 对照：xy 原始漂移下降约 28%，地图校正后 xy 漂移下降约 36%，tracking_loss 明显减少；z 方向本次略高于关闭组，需更多重复试验确认。
+- 说明：`--native-fls-orbit` 旧竖扇自适应圆柱因子仍保留在 runner 中，但当前 `--long-loop --long-loop-pillar` 过渡段会在约 32 秒触发 `survey_corridor_exceeded`（过渡路径在箱体环与主柱环之间切入箱体环内半径），本次 A/B 使用的是同一原 `SonarError` 测距因子经 Echo 波束恢复后的路径。

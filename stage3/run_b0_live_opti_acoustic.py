@@ -94,8 +94,13 @@ def main():
     ap.add_argument('--imu-profile', choices=('industrial', 'legacy'), default='industrial', help='simulated IMU profile: industrial ADIS16495-class (default) or legacy generic white-noise IMU')
     ap.add_argument('--sonar-profile', choices=sonar_hardware.PROFILES, default='echo_omniscan3d',
                     help='simulated sonar layout: echo_omniscan3d (Echo forward + Omniscan 3D dual side-scan, default) or legacy vertical FLS')
-    ap.add_argument('--sonar-factors', choices=('on','off'), default='on',
-                    help='SVIn2 native Echo+Omniscan3D map-plane factors in the native_sonar build (default on; off for A/B)')
+    ap.add_argument('--sonar-factors', choices=('on','map','off'), default='on',
+                    help='SVIn2 sonar aiding (default on = restored SonarError Echo measurement factor; map = Echo+Omniscan3D map-plane factors; off for A/B)')
+    ap.add_argument('--fls-rate', type=int, default=None, help='override legacy FLS publication rate Hz (default 20 with --native-fls-orbit, otherwise 6)')
+    ap.add_argument('--native-fls-orbit', action='store_true',
+                    help='restore legacy native FLS adaptive orbit factor (forces legacy profile, 20 Hz FLS and b0-fls-front binary)')
+    ap.add_argument('--native-echo-sonar', action='store_true',
+                    help='explicit alias for the restored SVIn2 SonarError measurement factor using Echo beams (same as --sonar-factors on)')
     ap.add_argument('--rtab-pose-feedback', action='store_true', help='feed RTAB-Map map->odom correction back into pilot pose')
     ap.add_argument('--rtabmap-memory-thr', type=int, default=100, help='RTAB-Map Rtabmap/MemoryThr: max working-memory nodes (0=unlimited; default 100)')
     ap.add_argument('--rtabmap-time-thr', type=float, default=150.0, help='RTAB-Map Rtabmap/TimeThr ms: max map update time before moving nodes to LTM (0=unlimited)')
@@ -190,7 +195,29 @@ def main():
     runner = importlib.util.module_from_spec(loader)
     loader.loader.exec_module(runner)
     runner.CLOCK = FLS_LANE
-    if options.native_bin:
+    if options.native_fls_orbit and options.native_echo_sonar:
+        ap.error('--native-fls-orbit cannot be combined with --native-echo-sonar')
+    if options.native_fls_orbit and options.native_bin is not None:
+        ap.error('--native-fls-orbit cannot be combined with --native-bin')
+    if options.native_echo_sonar and options.native_bin is not None:
+        ap.error('--native-echo-sonar cannot be combined with --native-bin')
+    if options.native_fls_orbit:
+        options.sonar_profile = 'legacy'
+        options.sonar_factors = 'off'
+        native_orbit = ROOT/'.local/b0-fls-front/okvis_node'
+        if not native_orbit.is_file():
+            ap.error(f'native FLS orbit binary not found: {native_orbit}')
+        runner.NATIVE = native_orbit
+        print(f'native FLS orbit: {native_orbit}', flush=True)
+    elif options.native_echo_sonar:
+        options.sonar_profile = 'echo_omniscan3d'
+        options.sonar_factors = 'on'
+        native_echo = ROOT/'.local/okvis-echo-omni/okvis_node'
+        if not native_echo.is_file():
+            ap.error(f'native Echo sonar binary not found: {native_echo}')
+        runner.NATIVE = native_echo
+        print(f'native Echo sonar factor: {native_echo}', flush=True)
+    elif options.native_bin:
         candidate = options.native_bin.resolve()
         if not candidate.is_file():
             ap.error('native binary does not exist')
@@ -199,12 +226,17 @@ def main():
     elif options.full_qr_build is None and os.environ.get('B0_BASELINE_ESTIMATOR') != '1':
         sonar_native = ROOT/'.local/okvis-echo-omni/okvis_node'
         optimized_native = ROOT/'.local/okvis-optimized/install/lib/okvis_ros/okvis_node'
-        if options.sonar_profile == 'echo_omniscan3d' and sonar_native.is_file():
+        if (options.sonar_profile == 'echo_omniscan3d' and options.sonar_factors != 'off'
+                and sonar_native.is_file()):
             runner.NATIVE = sonar_native
             print(f'native SVIn2 sonar-factors: {sonar_native}', flush=True)
         elif optimized_native.is_file():
             runner.NATIVE = optimized_native
             print(f'native SVIn2 optimized: {optimized_native}', flush=True)
+    sonar_echo_restored = (options.sonar_profile == 'echo_omniscan3d'
+                           and options.sonar_factors == 'on')
+    sonar_map_factors = (options.sonar_profile == 'echo_omniscan3d'
+                         and options.sonar_factors == 'map')
     sonar_layout = sonar_hardware.layout_for(options.sonar_profile)
     sonar_topics = sonar_layout.recording_topics
     safety_min_peak = 18
@@ -305,10 +337,34 @@ def main():
 
     def snapshot(directory):
         if options.sonar_profile == 'legacy':
-            install_sonar(directory/'robot.scn')
+            install_sonar(directory/'robot.scn', rate_hz=options.fls_rate or (20 if options.native_fls_orbit else 6))
         else:
             sonar_hardware.install(directory/'robot.scn', options.sonar_profile)
-        prepare(directory,[*runner.TOPICS,*extra_topics],profile=options.sonar_profile)
+        prepare(directory,[*runner.TOPICS,*extra_topics],profile=options.sonar_profile,
+                live_orbit=options.native_fls_orbit)
+        if options.native_fls_orbit:
+            app = directory/'svin2-application.yaml'
+            text = app.read_text()
+            if text.count('  maxIterations: 10\n') != 1:
+                raise ValueError('unexpected solver maxIterations before native FLS orbit')
+            app.write_text(text.replace('  maxIterations: 10\n', '  maxIterations: 8\n'))
+        if sonar_echo_restored:
+            app = directory/'svin2-application.yaml'
+            text = app.read_text()
+            if text.count('\nisSonarUsed: false\n') != 1:
+                raise ValueError('unexpected isSonarUsed before native Echo sonar')
+            text = text.replace('\nisSonarUsed: false\n', '\nisSonarUsed: true\n')
+            text += '''sonar_params:
+    T_SSo:
+        [1.0, 0.0, 0.0, 0.24,
+         0.0, 1.0, 0.0, 0.0,
+         0.0, 0.0, 1.0, -0.04,
+         0.0, 0.0, 0.0, 1.0]
+    association_half_azimuth_rad: 0.017453292519943295
+    association_half_elevation_rad: 0.05
+    association_range_gate_m: 0.11573146292585171
+'''
+            app.write_text(text)
         if options.imu_profile == 'industrial' and not raw_only:
             industrial_imu.configure(directory)
         if options.crate_texture_control:
@@ -360,7 +416,9 @@ def main():
         mount_note = ('forward downward vertical fan diagnostic' if options.sonar_profile == 'legacy' else
                       'Echo forward 120x20 deg 256-beam horizontal fan + Omniscan3D dual 90 deg side-scan fans, '
                       'front-centre below nose, 12 deg down tilt')
-        mode = dict(route=route_name, imu_profile=options.imu_profile, sonar_factors=options.sonar_factors,
+        mode = dict(route=route_name, imu_profile=options.imu_profile,
+                    sonar_factors='echo' if sonar_echo_restored else 'map' if sonar_map_factors else 'off',
+                    native_fls_orbit=options.native_fls_orbit, native_echo_sonar=sonar_echo_restored,
                     native_svin2_binary=str(runner.NATIVE) if getattr(runner, 'NATIVE', None) else None,
                     isolated_recovery_deadline_s=route.RECOVERY_DEADLINE_S if route else RECOVERY_DEADLINE_S,
                     individual_loss_timeout_s=2, acoustic_voxel_m=voxel_m, truth_odom_for_postrun_scoring=bool(route),
@@ -554,7 +612,12 @@ def main():
             env['STAGE3_LIVE_ENTRY_OVERLAP_X_LOCK']='1' if entry_overlap_x_lock else '0'
             env['STAGE3_LIVE_FROZEN_PILOT']=str(output/'config_snapshot/pilot.py')
         if label=='svin2':
-            env['B0_NATIVE_SONAR']='1' if (options.sonar_profile=='echo_omniscan3d' and options.sonar_factors=='on') else '0'
+            env['B0_NATIVE_SONAR']='1' if sonar_map_factors else '0'
+            if sonar_echo_restored:
+                env['B0_SVIN2_ECHO_SONAR']='1'
+            if options.native_fls_orbit:
+                env.update(B0_FLS_FRONT='1', B0_FLS_ORBIT='1', B0_FLS_PLANE='0',
+                           B0_FLS_ADAPTIVE='1', B0_FLS_FIXED_UM='12000')
         if label=='svin2' and entry_trace:
             env.update(STAGE2_VIO_STATE_TRACE='1',STAGE2_VISUAL_ASSOCIATION_TRACE='1')
             if options.x_hold_replay_build:

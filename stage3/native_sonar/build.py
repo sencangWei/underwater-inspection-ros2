@@ -34,11 +34,14 @@ def geometry_header():
     arrays = []
     specs = [layout.fls, *layout.omniscan]
     names = ['echo', 'omni_port', 'omni_stbd']
+    flip = sonar_hardware.FLIP.as_matrix()
     for name, spec in zip(names, specs):
         local = fan_directions(spec.beams, spec.horizontal_fov)
-        rot = Rotation.from_euler('xyz', spec.rpy).as_matrix()
+        # Stage3 body frame is FRD (FLIP of Stonefish FLU), matching sonar_mount().
+        rot = flip @ Rotation.from_euler('xyz', spec.rpy).as_matrix()
         body = local @ rot.T
-        arrays.append(f'inline constexpr double {name}_arm[3] = {{{spec.xyz[0]}, {spec.xyz[1]}, {spec.xyz[2]}}};')
+        arm = sonar_hardware.FLIP.apply(np.asarray(spec.xyz, dtype=float))
+        arrays.append(f'inline constexpr double {name}_arm[3] = {{{arm[0]}, {arm[1]}, {arm[2]}}};')
         rows = ',\n  '.join(
             '{' + ', '.join(f'{float(v):.12g}' for v in row) + '}' for row in body)
         arrays.append(f'inline constexpr double {name}_dirs[{spec.beams}][3] = {{\n  {rows}\n}};')
@@ -82,11 +85,13 @@ def patch_subscriber(source):
 rclcpp::Subscription<sensor_msgs::msg::Image>::SharedPtr b0_echo_sub;
 rclcpp::Subscription<sensor_msgs::msg::Image>::SharedPtr b0_omni_port_sub;
 rclcpp::Subscription<sensor_msgs::msg::Image>::SharedPtr b0_omni_stbd_sub;
+rclcpp::Subscription<sensor_msgs::msg::Image>::SharedPtr b0_echo_sonar_sub;
 }
 Subscriber::~Subscriber() {
   b0_echo_sub.reset();
   b0_omni_port_sub.reset();
   b0_omni_stbd_sub.reset();
+  b0_echo_sonar_sub.reset();
   imgTransport_.release();
 }''')
     marker = '  if (!node_->has_parameter("synchronized_compressed_images")) {'
@@ -100,12 +105,38 @@ Subscriber::~Subscriber() {
     b0_omni_stbd_sub = node_->create_subscription<sensor_msgs::msg::Image>(
         "/bluerov2/omniscan3d/stbd/image", rclcpp::SensorDataQoS(), b0sonar::receive_omni_stbd);
   }
+  // Restored legacy SVIn2 sonar-measurement factor path (opt-in via B0_SVIN2_ECHO_SONAR=1):
+  // Echo image beams are associated with initialized visual landmarks in SonarError.
+  if (b0sonar::echo_sonar_enabled()) {
+    b0_echo_sonar_sub = node_->create_subscription<sensor_msgs::msg::Image>(
+        "/bluerov2/optical_acoustic_fls/image", rclcpp::SensorDataQoS(),
+        [this](const sensor_msgs::msg::Image::ConstSharedPtr msg) {
+          b0sonar::feed_echo_sonar(msg, [this](double sec, uint32_t nsec, double range, double heading) {
+            vioInterface_->addSonarMeasurement(okvis::Time(sec, nsec), range, heading);
+          });
+        });
+  }
 '''
-    return '#include <sensor_msgs/msg/image.hpp>\n#include "sonar_queue.hpp"\n' + sub.replace(marker, insert + marker)
+    guarded = sub.replace('  if (vioParameters_.sensorList.isSonarUsed) {',
+                          '  if (!b0sonar::echo_sonar_enabled() && vioParameters_.sensorList.isSonarUsed) {')
+    assert guarded != sub
+    return ('#include <sensor_msgs/msg/image.hpp>\n#include "sonar_queue.hpp"\n'
+            '#include "sonar_echo_measure.hpp"\n' + guarded.replace(marker, insert + marker))
 
 
 def patch_estimator(source):
     est = source.read_text()
+    factor_line = '    trace(factor ? "factor" : "add_failed");'
+    assert est.count(factor_line) == 1
+    est = est.replace(factor_line, factor_line + '''
+    if (factor) {
+      static long b0_echo_sonar_factors = 0;
+      ++b0_echo_sonar_factors;
+      if (std::getenv("B0_SVIN2_ECHO_SONAR") &&
+          (b0_echo_sonar_factors == 1 || b0_echo_sonar_factors % 100 == 0)) {
+        LOG(INFO) << "[STAGE2_SONAR_FACTOR] count=" << b0_echo_sonar_factors;
+      }
+    }''')
     marker = '  static const bool traceSonar = [] {'
     assert est.count(marker) == 1
     insert = '''  if (b0sonar::enabled()) {
