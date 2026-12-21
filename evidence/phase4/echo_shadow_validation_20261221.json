@@ -1,0 +1,57 @@
+{
+  "run": "evidence/phase3/B0_live_opti_echo_omniscan3d_underbody_shadow_02_failed",
+  "purpose": "shadow validation of new b0 Echo ROS subscription + SonarScan adapter alongside legacy cloud node",
+  "shadow_process_exit": 0,
+  "shadow_summary": {
+    "topic": "/bluerov2/optical_acoustic_fls/image",
+    "frames": 2418,
+    "valid_beams": 280045,
+    "compat_measurements": 35012,
+    "decode_errors": 0,
+    "timestamp_regressions": 0,
+    "first_stamp_ns": 120670434000,
+    "last_stamp_ns": 365840434000,
+    "decode_ms_p50": 0.364145,
+    "decode_ms_p95": 0.5671276000000001,
+    "decode_ms_max": 1.058459,
+    "max_receive_gap_ms": 834.668387
+  },
+  "bag_comparison": {
+    "bag_echo_frames": 2418,
+    "missing_in_shadow_trace": 0,
+    "extra_in_shadow_trace": 0,
+    "same_stamp_order": true,
+    "trace_first_stamp_ns": 120670434000,
+    "bag_first_stamp_ns": 120670434000,
+    "trace_last_stamp_ns": 365840434000,
+    "bag_last_stamp_ns": 365840434000
+  },
+  "legacy_cloud": {
+    "fls_received": 2418,
+    "fls_integrated": 2389,
+    "fls_without_pose": 28,
+    "fls_endpoints_integrated": 276875
+  },
+  "timing": {
+    "wall_span_s": 242.530928007,
+    "stamp_span_s": 245.17,
+    "avg_wall_rate_hz": 9.965739297093853,
+    "avg_stamp_rate_hz": 9.858465554513195,
+    "receive_interval_ms_p50": 99.188154,
+    "receive_interval_ms_p95": 113.8691196,
+    "receive_interval_ms_p99": 117.8431506,
+    "receive_interval_ms_max": 834.668387,
+    "receive_gaps_over_200ms_after_startup": 0,
+    "stamp_interval_ms_p50": 100.0,
+    "stamp_interval_ms_p95": 110.0,
+    "stamp_interval_ms_p99": 120.0,
+    "decode_us_p50": 364.145,
+    "decode_us_p95": 567.1276000000001,
+    "decode_us_p99": 662.1478,
+    "decode_us_max": 1058.459
+  },
+  "result": {
+    "shadow_passed": true,
+    "note": "The overall simulation run ended with pilot benchmark recovery timeout near the end; the shadow node itself exited 0 and covered every recorded Echo frame. Timing/throughput validation is independent of the pilot failure."
+  }
+}

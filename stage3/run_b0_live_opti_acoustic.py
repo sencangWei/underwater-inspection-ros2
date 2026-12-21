@@ -96,6 +96,8 @@ def main():
                     help='simulated sonar layout: echo_omniscan3d (Echo forward + Omniscan 3D dual side-scan, default) or legacy vertical FLS')
     ap.add_argument('--sonar-factors', choices=('on','map','echo-scan','off'), default='on',
                     help='SVIn2 sonar aiding (default on = restored SonarError Echo range factor; map = Echo+Omniscan3D map-plane factors; echo-scan = Echo range factor + full Echo 2D scan-to-map geometry factors; off for A/B)')
+    ap.add_argument('--echo-shadow', action='store_true',
+                    help='run the new b0 Echo subscription adapter in shadow mode alongside the legacy cloud node; writes echo_shadow.jsonl/summary')
     ap.add_argument('--echo-scan-sigma', type=float, default=0.5,
                     help='standard deviation m for Echo full-scan map-plane factors (default 0.5)')
     ap.add_argument('--echo-scan-voxel', type=float, default=0.12,
@@ -324,6 +326,11 @@ def main():
                 'opti_acoustic':[sys.executable,str(HERE/'live_opti_acoustic_cloud.py'),
                                  '--scene',str(snapshot/'robot.scn'),'--acoustic-voxel-m',str(voxel_m),
                                  '--ros-args','-p','use_sim_time:=true',*PRIVATE_TF]}
+        if options.echo_shadow:
+            jobs_out['echo_shadow'] = [
+                sys.executable, str(ROOT/'src/b0/adapters/sim_stonefish/echo_node.py'),
+                '--trace', str(result/'echo_shadow.jsonl'),
+                '--summary', str(result/'echo_shadow_summary.json')]
         if options.nav_online:
             jobs_out.update({
                 'nav2_planner': ['ros2','run','nav2_planner','planner_server','--ros-args',
@@ -439,6 +446,7 @@ def main():
                     isolated_recovery_deadline_s=route.RECOVERY_DEADLINE_S if route else RECOVERY_DEADLINE_S,
                     individual_loss_timeout_s=2, acoustic_voxel_m=voxel_m, truth_odom_for_postrun_scoring=bool(route),
                     sonar_profile=options.sonar_profile, sonar_layout=sonar_layout.as_dict(),
+                    echo_shadow=bool(options.echo_shadow),
                     simulated_fls_mount=mount_note)
         if loop:
             mode.update(upper_lap_s=[loop.UPPER_START_S,loop.UPPER_END_S],lower_lap_s=[loop.LOWER_START_S,loop.LOWER_END_S],

@@ -63,9 +63,33 @@ PYTHONPATH=src python3 -m pytest -q tests/b0
 
 汇总文件：`evidence/phase4/echo_golden_replay_20261221.json`。
 
+## 在线 Shadow 模式验证
+
+- `stage3/run_b0_live_opti_acoustic.py` 新增 `--echo-shadow`：在原有 `opti_acoustic`/RTAB/SVIn2 链路旁并行启动新 `echo_node.py`，不发布/不修改任何旧话题；
+- `echo_node.py` 增加逐帧接收/解码计时、源时间戳回归检查、吞吐/延迟分位数和 `--summary` 输出；
+- 实际宽域运行：`evidence/phase3/B0_live_opti_echo_omniscan3d_underbody_shadow_02_failed`（shadow 进程退出 0；整体轮次末尾因 pilot 跟踪恢复超时失败，不是 shadow 节点问题）。
+
+| 项目 | 结果 |
+|---|---:|
+| Shadow 收到 Echo 帧 | **2418** |
+| 录包 Echo 帧 | **2418** |
+| 缺帧 / 多帧 | **0 / 0** |
+| 与录包时间戳顺序一致 | **true** |
+| 首/末源时间戳 | 120.670434 s / 365.840434 s（与录包一致） |
+| 有效波束 | **280,045** |
+| 兼容层旧 SonarError 测量 | **35,012** |
+| 解码错误 / 时间戳回归 | **0 / 0** |
+| 平均墙钟吞吐 | **9.966 Hz** |
+| 接收间隔 P50/P95/P99 | 99.19 / 113.87 / 117.84 ms |
+| 启动后 >200 ms 接收间隔 | **0 次** |
+| 解码耗时 P50/P95/P99/max | 0.364 / 0.567 / 0.662 / 1.058 ms |
+| 原 cloud 节点 `fls_received` | **2418**（与 shadow 一致） |
+
+汇总文件：`evidence/phase4/echo_shadow_validation_20261221.json`。
+
 ## 范围与限制
 
 - 新 subscription 已能真实订阅 Stonefish Echo 图像并输出 `SonarScan`，但还没有发布标准/自定义 `SonarScan` ROS 话题，也没有替换 `stage3/live_opti_acoustic_cloud.py` 的在线点云节点；
 - 新 factor 和 compat 层是 Python 参考/黄金实现，还没有接入 Ceres/SVIn2 在线求解器；
 - 旧 `stage3` 入口默认行为完全未改；
-- 下一步是把 `StonefishEchoSubscription` 与旧在线 cloud 节点并行挂接（shadow 模式），确认实时吞吐/时间戳与旧路径一致后，再切换默认入口。
+- Shadow 模式的吞吐、时间戳和逐帧覆盖已经验证通过；下一步可以把它接到在线 `on_scan` 消费者/hook，或先实现在线点云节点 shadow 输出，再评估切换默认入口。
