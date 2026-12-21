@@ -87,9 +87,27 @@ PYTHONPATH=src python3 -m pytest -q tests/b0
 
 汇总文件：`evidence/phase4/echo_shadow_validation_20261221.json`。
 
+## on_scan Hook 与标准 SonarScan 话题
+
+- 新增 ROS 2 接口包 `src/b0_msgs/`：
+  - `b0_msgs/msg/SensorProfile.msg`
+  - `b0_msgs/msg/SonarScan.msg`
+  - 构建脚本：`tools/build/build_b0_msgs.sh`（`colcon build --packages-select b0_msgs --merge-install --install-base install --base-paths src`）
+- `echo_node.py` 现在：
+  - 每帧调用 `on_scan(scan)` hook（localization 兼容/核心层入口）；
+  - 发布标准话题 `/b0/sensors/sonar/echo/scan`，类型 `b0_msgs/msg/SonarScan`；
+  - 提供 `scan_to_ros_message` / `ros_message_to_scan` 契约双向转换；
+  - `summary` 增加 `scan_topic`、`published_scans`。
+- `tests/b0/test_echo_node.py` 验证：
+  - 真实 ROS2 publisher 发布 Echo 图像；
+  - 新节点调用 `on_scan`；
+  - 标准话题接收成功，header stamp/frame、profile、四个数组长度和往返转换字段正确；
+  - `tests/b0` 共 **11 passed**。
+
 ## 范围与限制
 
-- 新 subscription 已能真实订阅 Stonefish Echo 图像并输出 `SonarScan`，但还没有发布标准/自定义 `SonarScan` ROS 话题，也没有替换 `stage3/live_opti_acoustic_cloud.py` 的在线点云节点；
+- 新 subscription 已能真实订阅 Stonefish Echo 图像、调用 `on_scan` hook，并发布 `b0_msgs/SonarScan` 标准内部话题；
 - 新 factor 和 compat 层是 Python 参考/黄金实现，还没有接入 Ceres/SVIn2 在线求解器；
 - 旧 `stage3` 入口默认行为完全未改；
-- Shadow 模式的吞吐、时间戳和逐帧覆盖已经验证通过；下一步可以把它接到在线 `on_scan` 消费者/hook，或先实现在线点云节点 shadow 输出，再评估切换默认入口。
+- 还没有替换 `stage3/live_opti_acoustic_cloud.py` 的在线点云节点；
+- 下一步可在 live shadow 运行中加一个标准 `SonarScan` 话题接收/消费节点，确认实时发布速率和端到端时间戳后再评估切换默认入口。

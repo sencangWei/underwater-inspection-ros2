@@ -1,6 +1,8 @@
 build/
 install/
 log/
+!tools/build/
+!tools/build/**
 .local/
 __pycache__/
 *.pyc
