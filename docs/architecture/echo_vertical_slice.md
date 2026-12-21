@@ -131,10 +131,36 @@ PYTHONPATH=src python3 -m pytest -q tests/b0
 
 汇总文件：`evidence/phase4/echo_scan_topic_validation_20261221.json`。
 
+## 在线 Echo mapping 消费者切换到标准 SonarScan 话题的 A/B
+
+- `live_opti_acoustic_cloud.py` 新增 `--echo-scan-topic`：设置后订阅 `b0_msgs/SonarScan` 并重建 body 点云，默认仍直接订阅原始 Echo Image；
+- `run_b0_live_opti_acoustic.py` 新增 `--echo-scan-source {image,scan}`（默认 `image`）；`scan` 模式自动启动标准 SonarScan producer，不需要手工起节点；
+- A/B 条件：宽域、原速 1×、`echo_omniscan3d`、`sonar-factors on`、工业 IMU、calibrated covariance、octomap-raytracing、record-truth。
+
+| 项目 | A：raw Image | B：标准 SonarScan 话题 |
+|---|---:|---:|
+| 轮次 | `..._scanab_image_01` | `..._scanab_scan_01` |
+| completed | **true** | **true** |
+| tracking_loss / recovery | 82 / 82 | 55 / 55 |
+| raw xy RMSE | **6.5 cm** | **12.1 cm** |
+| raw xy max / end | 15.5 / 11.4 cm | 25.2 / 23.8 cm |
+| raw z RMSE / end | 2.2 / 4.1 cm | 5.6 / 14.5 cm |
+| mapcorr xy RMSE | **5.0 cm** | **7.7 cm** |
+| mapcorr xy max / end | 18.8 / 2.4 cm | 24.2 / 7.1 cm |
+| mapcorr z RMSE / end | 2.0 / 0.9 cm | 4.8 / 4.6 cm |
+| `fls_received` / `fls_integrated` | 2474 / 2451 | 2399 / 2379 |
+| `fls_endpoints` | 281,009 | 279,220 |
+| `fused_published` | 351 | 341 |
+| Echo 消费进程退出码 | 0 | 0（producer 2399 帧 / 2399 published，decode errors 0） |
+
+- 功能一致性：scan 臂 producer 发布 2399 帧，cloud 节点 `fls_received=2399`；producer 有效波束 281,387，cloud `fls_endpoints=279,220`，差值与 20 帧 `fls_without_pose` 对应；非空 Echo/融合地图正常发布。
+- 结论：标准 `SonarScan` 话题切换已在在线 Echo mapping 链路跑通，旧 Image 路径仍保留为默认和回滚；这一组单次 A/B 的漂移差异（scan 臂更差）伴随 tracking_loss 55 vs 82 等运行波动，不能归因于话题切换本身，需要多组重复 A/B 才能比较精度。
+- 汇总文件：`evidence/phase4/echo_scan_source_ab_20261221.json`。
+
 ## 范围与限制
 
 - 新 subscription 已能真实订阅 Stonefish Echo 图像、调用 `on_scan` hook，并发布 `b0_msgs/SonarScan` 标准内部话题；live shadow 中消费者已验证能收到每一帧；
+- 在线 Echo mapping 节点已可选切到标准 `SonarScan` 话题，A/B 功能链路已跑通；默认仍是原始 Image 路径，保留回滚；
 - 新 factor 和 compat 层是 Python 参考/黄金实现，还没有接入 Ceres/SVIn2 在线求解器；
-- 旧 `stage3` 入口默认行为完全未改；
-- 还没有替换 `stage3/live_opti_acoustic_cloud.py` 的在线点云节点；
-- 下一步可以评估把在线 point cloud/mapping 或 localization 的 Echo 消费者切到标准 SonarScan 话题，同时保留旧路径 A/B 和回滚开关。
+- 旧 SVIn2 native Echo SonarError 仍直接订阅原始 Echo 图像，未切换到 `b0_msgs/SonarScan`；
+- 下一步：多组重复 A/B 统计漂移/跟踪稳定性，再评估是否切换默认 Echo mapping 输入，以及把 SVIn2 声纳消费端迁移到标准话题。

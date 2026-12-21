@@ -6,6 +6,7 @@ from functools import partial
 import json
 from math import isfinite
 from pathlib import Path
+import sys
 from xml.etree import ElementTree as ET
 
 import numpy as np
@@ -25,6 +26,11 @@ if __package__:
     from .local_mapping_odom import BODY, FLIP, ODOM, source_ns
 else:
     from local_mapping_odom import BODY, FLIP, ODOM, source_ns
+
+_ROOT = Path(__file__).resolve().parents[1]
+for _path in (_ROOT / 'src', _ROOT):
+    if str(_path) not in sys.path:
+        sys.path.insert(0, str(_path))
 
 import sonar_hardware
 
@@ -165,8 +171,10 @@ def optical_points(cloud):
 
 
 class LiveCloud(Node):
-    def __init__(self, scene, voxel_m=VOXEL_M):
+    def __init__(self, scene, voxel_m=VOXEL_M, echo_scan_topic=None):
         super().__init__('stage3_live_opti_acoustic')
+        self.echo_scan_topic = echo_scan_topic
+        self.echo_source = 'scan' if echo_scan_topic else 'image'
         if not isfinite(voxel_m) or voxel_m<=0:
             raise ValueError('voxel size must be positive and finite')
         self.voxel_m=voxel_m
@@ -185,7 +193,13 @@ class LiveCloud(Node):
         self.input_fls_ns = self.fls_source_ns = self.optical_ns = 0
         self.optical = self.fls_pose_bracket = None
         self.last_acoustic = self.last_fused = self.last_omni = None
-        self.create_subscription(Image, self.fls.topic, self.image, qos_profile_sensor_data)
+        if echo_scan_topic:
+            from b0_msgs.msg import SonarScan as RosSonarScan
+
+            self.create_subscription(
+                RosSonarScan, echo_scan_topic, self.echo_scan, 10)
+        else:
+            self.create_subscription(Image, self.fls.topic, self.image, qos_profile_sensor_data)
         for index, spec in enumerate(self.omni_specs):
             self.create_subscription(Image, spec.topic, partial(self.omni_image, index), qos_profile_sensor_data)
         self.create_subscription(Odometry, ADMITTED_ODOM, self.odom, qos_profile_sensor_data)
@@ -232,6 +246,41 @@ class LiveCloud(Node):
             self.counts['fls_no_return'] += 1
             return
         self.pending[tick] = self.sonar_p + self.sonar_r.apply(points)
+        if len(self.pending) > 64:
+            self.pending.popitem(last=False)
+            self.counts['fls_without_pose'] += 1
+        self.integrate()
+
+    def echo_scan(self, msg):
+        self.counts['fls_received'] += 1
+        try:
+            from b0.adapters.ros2.scan_codec import from_ros_message
+
+            scan = from_ros_message(msg)
+        except Exception:
+            self.counts['fls_rejected'] += 1
+            return
+        tick = int(scan.stamp_ns)
+        if tick <= self.input_fls_ns:
+            self.counts['fls_rejected'] += 1
+            return
+        self.input_fls_ns = tick
+        valid = scan.valid_mask
+        if not valid.any():
+            self.counts['fls_no_return'] += 1
+            return
+        az = scan.azimuth_rad[valid]
+        el = scan.elevation_rad[valid]
+        rng = scan.ranges_m[valid]
+        directions = np.column_stack((
+            np.cos(el) * np.cos(az),
+            np.cos(el) * np.sin(az),
+            np.sin(el),
+        ))
+        points = directions * rng[:, None]
+        arm = (np.asarray(scan.profile.mount_xyz_m, dtype=float)
+               if scan.profile is not None else self.sonar_p)
+        self.pending[tick] = arm + points
         if len(self.pending) > 64:
             self.pending.popitem(last=False)
             self.counts['fls_without_pose'] += 1
@@ -348,7 +397,8 @@ class LiveCloud(Node):
                       omniscan_points=omni_n, acoustic_voxel_m=self.voxel_m,
                       fused_points=fused_count, optical_source_ns=self.optical_ns, fls_source_ns=self.fls_source_ns,
                       omniscan_source_ns=omni_tick, fls_pose_bracket_ns=self.fls_pose_bracket,
-                      map_transform_ns=map_transform_ns, sonar_profile=self.layout.profile)
+                      map_transform_ns=map_transform_ns, sonar_profile=self.layout.profile,
+                      echo_source=self.echo_source, echo_scan_topic=self.echo_scan_topic)
         self.status_pub.publish(String(data=json.dumps(status, sort_keys=True)))
 
 
@@ -356,9 +406,11 @@ def main():
     args = argparse.ArgumentParser(description=__doc__)
     args.add_argument('--scene', type=Path, required=True)
     args.add_argument('--acoustic-voxel-m',type=float,default=VOXEL_M)
+    args.add_argument('--echo-scan-topic', default=None,
+                      help='subscribe to canonical b0_msgs/SonarScan instead of raw Echo Image')
     opts, ros_args = args.parse_known_args()
     rclpy.init(args=ros_args)
-    node = LiveCloud(opts.scene, opts.acoustic_voxel_m)
+    node = LiveCloud(opts.scene, opts.acoustic_voxel_m, echo_scan_topic=opts.echo_scan_topic)
     try:
         rclpy.spin(node)
     except (KeyboardInterrupt, rclpy.executors.ExternalShutdownException):

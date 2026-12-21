@@ -98,6 +98,8 @@ def main():
                     help='SVIn2 sonar aiding (default on = restored SonarError Echo range factor; map = Echo+Omniscan3D map-plane factors; echo-scan = Echo range factor + full Echo 2D scan-to-map geometry factors; off for A/B)')
     ap.add_argument('--echo-shadow', action='store_true',
                     help='run the new b0 Echo subscription adapter in shadow mode alongside the legacy cloud node; writes echo_shadow.jsonl/summary')
+    ap.add_argument('--echo-scan-source', choices=('image', 'scan'), default='image',
+                    help='online Echo mapping consumer input: image = legacy Stonefish Echo Image (default), scan = canonical b0_msgs/SonarScan topic')
     ap.add_argument('--echo-scan-consumer', action='store_true',
                     help='with --echo-shadow, also run the b0_msgs/SonarScan consumer node and record its trace/summary')
     ap.add_argument('--echo-scan-sigma', type=float, default=0.5,
@@ -326,10 +328,12 @@ def main():
         if raw_only:
             return {'stage3_inputs':[sys.executable,str(HERE/'cloud_inputs.py'),
                                     '--scene',str(snapshot/'robot.scn'),'--odom-only']}
-        jobs_out = {**mapping_jobs(result,snapshot),
-                'opti_acoustic':[sys.executable,str(HERE/'live_opti_acoustic_cloud.py'),
-                                 '--scene',str(snapshot/'robot.scn'),'--acoustic-voxel-m',str(voxel_m),
-                                 '--ros-args','-p','use_sim_time:=true',*PRIVATE_TF]}
+        opti_cmd = [sys.executable,str(HERE/'live_opti_acoustic_cloud.py'),
+                    '--scene',str(snapshot/'robot.scn'),'--acoustic-voxel-m',str(voxel_m),
+                    '--ros-args','-p','use_sim_time:=true',*PRIVATE_TF]
+        if options.echo_scan_source == 'scan':
+            opti_cmd += ['--echo-scan-topic', '/b0/sensors/sonar/echo/scan']
+        jobs_out = {**mapping_jobs(result,snapshot), 'opti_acoustic': opti_cmd}
         if options.echo_shadow:
             jobs_out['echo_shadow'] = [
                 sys.executable, str(ROOT/'src/b0/adapters/sim_stonefish/echo_node.py'),
@@ -341,6 +345,10 @@ def main():
                     '--topic', '/b0/sensors/sonar/echo/scan',
                     '--trace', str(result/'echo_scan_consumer.jsonl'),
                     '--summary', str(result/'echo_scan_consumer_summary.json')]
+        elif options.echo_scan_source == 'scan':
+            jobs_out['echo_scan_publisher'] = [
+                sys.executable, str(ROOT/'src/b0/adapters/sim_stonefish/echo_node.py'),
+                '--summary', str(result/'echo_scan_publisher_summary.json')]
         if options.nav_online:
             jobs_out.update({
                 'nav2_planner': ['ros2','run','nav2_planner','planner_server','--ros-args',
@@ -457,6 +465,7 @@ def main():
                     individual_loss_timeout_s=2, acoustic_voxel_m=voxel_m, truth_odom_for_postrun_scoring=bool(route),
                     sonar_profile=options.sonar_profile, sonar_layout=sonar_layout.as_dict(),
                     echo_shadow=bool(options.echo_shadow),
+                    echo_scan_source=options.echo_scan_source,
                     echo_scan_consumer=bool(options.echo_scan_consumer),
                     simulated_fls_mount=mount_note)
         if loop:
