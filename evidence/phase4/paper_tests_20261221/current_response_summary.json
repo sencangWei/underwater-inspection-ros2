@@ -1,0 +1,244 @@
+[
+  {
+    "run": "B1_truth_hold_disturbance_403",
+    "current_target_ned_mps": [
+      0.0,
+      0.3,
+      0.0
+    ],
+    "controller_overrides": null,
+    "applied": true,
+    "finished": true,
+    "failure": null,
+    "duration_s": 30.0,
+    "peak_drift_m": 0.121,
+    "peak_time_s": 3.06,
+    "final_drift_m": 0.0007,
+    "rmse_drift_m": 0.0393,
+    "max_heading_deg": 4.188,
+    "mean_speed_mps": 0.0141,
+    "max_speed_mps": 0.0797,
+    "mode_transitions": [
+      {
+        "t": 0.0,
+        "mode": "hold"
+      }
+    ],
+    "peak_axis_force_n": 34.0,
+    "force_saturation_fraction": 0.0,
+    "command_tv_fx_fy": 98.75,
+    "time_back_within_0p10m_s": 4.09
+  },
+  {
+    "run": "B1_truth_hold_disturbance_404_failed",
+    "current_target_ned_mps": [
+      0.0,
+      0.5,
+      0.0
+    ],
+    "controller_overrides": null,
+    "applied": true,
+    "finished": false,
+    "failure": "brake_timeout",
+    "duration_s": 6.05,
+    "peak_drift_m": 0.5335,
+    "peak_time_s": 6.05,
+    "final_drift_m": 0.5335,
+    "rmse_drift_m": 0.3347,
+    "max_heading_deg": 5.157,
+    "mean_speed_mps": 0.0899,
+    "max_speed_mps": 0.1476,
+    "mode_transitions": [
+      {
+        "t": 0.01,
+        "mode": "hold"
+      },
+      {
+        "t": 1.07,
+        "mode": "brake"
+      }
+    ],
+    "peak_axis_force_n": 38.26,
+    "force_saturation_fraction": 0.0,
+    "command_tv_fx_fy": 77.68,
+    "time_back_within_0p10m_s": null
+  },
+  {
+    "run": "B1_truth_hold_disturbance_405_failed",
+    "current_target_ned_mps": [
+      0.0,
+      0.5,
+      0.0
+    ],
+    "controller_overrides": {
+      "translation_kp_scale": 1.5
+    },
+    "applied": true,
+    "finished": false,
+    "failure": "did_not_hold_for_10s_before_smoke_deadline",
+    "duration_s": 34.19,
+    "peak_drift_m": 0.5214,
+    "peak_time_s": 7.65,
+    "final_drift_m": 0.0754,
+    "rmse_drift_m": 0.2655,
+    "max_heading_deg": 4.415,
+    "mean_speed_mps": 0.0287,
+    "max_speed_mps": 0.1236,
+    "mode_transitions": [
+      {
+        "t": 0.01,
+        "mode": "hold"
+      },
+      {
+        "t": 1.19,
+        "mode": "brake"
+      },
+      {
+        "t": 5.78,
+        "mode": "return"
+      }
+    ],
+    "peak_axis_force_n": 53.66,
+    "force_saturation_fraction": 0.0,
+    "command_tv_fx_fy": 205.24,
+    "time_back_within_0p10m_s": 19.14
+  },
+  {
+    "run": "B1_truth_hold_disturbance_406_failed",
+    "current_target_ned_mps": [
+      0.0,
+      0.5,
+      0.0
+    ],
+    "controller_overrides": {
+      "yaw_kp": 1.0
+    },
+    "applied": true,
+    "finished": false,
+    "failure": "brake_timeout",
+    "duration_s": 6.06,
+    "peak_drift_m": 0.5435,
+    "peak_time_s": 6.06,
+    "final_drift_m": 0.5435,
+    "rmse_drift_m": 0.3383,
+    "max_heading_deg": 8.296,
+    "mean_speed_mps": 0.0918,
+    "max_speed_mps": 0.1439,
+    "mode_transitions": [
+      {
+        "t": 0.01,
+        "mode": "hold"
+      },
+      {
+        "t": 1.08,
+        "mode": "brake"
+      }
+    ],
+    "peak_axis_force_n": 38.78,
+    "force_saturation_fraction": 0.0,
+    "command_tv_fx_fy": 79.09,
+    "time_back_within_0p10m_s": null
+  },
+  {
+    "run": "B1_truth_hold_disturbance_407_failed",
+    "current_target_ned_mps": [
+      0.0,
+      0.7,
+      0.0
+    ],
+    "controller_overrides": null,
+    "applied": true,
+    "finished": false,
+    "failure": "brake_timeout",
+    "duration_s": 5.31,
+    "peak_drift_m": 0.8415,
+    "peak_time_s": 5.31,
+    "final_drift_m": 0.8415,
+    "rmse_drift_m": 0.4932,
+    "max_heading_deg": 4.421,
+    "mean_speed_mps": 0.1583,
+    "max_speed_mps": 0.2172,
+    "mode_transitions": [
+      {
+        "t": 0.01,
+        "mode": "hold"
+      },
+      {
+        "t": 0.34,
+        "mode": "brake"
+      }
+    ],
+    "peak_axis_force_n": 53.41,
+    "force_saturation_fraction": 0.0,
+    "command_tv_fx_fy": 82.82,
+    "time_back_within_0p10m_s": null
+  },
+  {
+    "run": "B1_truth_hold_disturbance_408",
+    "current_target_ned_mps": [
+      0.0,
+      0.5,
+      0.0
+    ],
+    "controller_overrides": {
+      "translation_kp_scale": 2.5
+    },
+    "applied": true,
+    "finished": true,
+    "failure": null,
+    "duration_s": 30.01,
+    "peak_drift_m": 0.1109,
+    "peak_time_s": 2.48,
+    "final_drift_m": 0.045,
+    "rmse_drift_m": 0.0543,
+    "max_heading_deg": 3.979,
+    "mean_speed_mps": 0.0063,
+    "max_speed_mps": 0.0836,
+    "mode_transitions": [
+      {
+        "t": 0.02,
+        "mode": "hold"
+      }
+    ],
+    "peak_axis_force_n": 54.43,
+    "force_saturation_fraction": 0.0,
+    "command_tv_fx_fy": 100.79,
+    "time_back_within_0p10m_s": 3.35
+  },
+  {
+    "run": "B1_truth_hold_disturbance_409_failed",
+    "current_target_ned_mps": [
+      0.0,
+      0.7,
+      0.0
+    ],
+    "controller_overrides": {
+      "translation_kp_scale": 2.5
+    },
+    "applied": true,
+    "finished": false,
+    "failure": "brake_timeout",
+    "duration_s": 5.92,
+    "peak_drift_m": 0.6891,
+    "peak_time_s": 5.92,
+    "final_drift_m": 0.6891,
+    "rmse_drift_m": 0.4025,
+    "max_heading_deg": 4.651,
+    "mean_speed_mps": 0.116,
+    "max_speed_mps": 0.1715,
+    "mode_transitions": [
+      {
+        "t": 0.01,
+        "mode": "hold"
+      },
+      {
+        "t": 0.93,
+        "mode": "brake"
+      }
+    ],
+    "peak_axis_force_n": 55.0,
+    "force_saturation_fraction": 0.5541,
+    "command_tv_fx_fy": 142.57,
+    "time_back_within_0p10m_s": null
+  }
+]

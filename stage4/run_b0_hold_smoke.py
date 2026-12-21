@@ -111,7 +111,7 @@ def limit_physics_workers(world, workers):
     model.write(world, encoding='utf-8', xml_declaration=True)
 
 
-def prepare_current_step(config):
+def prepare_current_step(config, target=CURRENT_AFTER_HOLD):
     """Freeze the no-current approach and the existing B1 surveyed scene."""
     world = config/'world.scn'
     model = ET.parse(world)
@@ -121,23 +121,26 @@ def prepare_current_step(config):
     current = currents[0]
     velocity = current.find('velocity')
     subscriber = current.find('ros_subscriber')
-    if (velocity is None or tuple(map(float, velocity.get('xyz', '').split())) != CURRENT_AFTER_HOLD
-            or subscriber is None or subscriber.get('velocity') != CURRENT_REQUEST_TOPIC):
-        raise ValueError('expected the existing surveyed B1 current and ROS input')
+    original = tuple(map(float, velocity.get('xyz', '').split())) if velocity is not None else ()
     condition = config/'condition.yaml'
     data = yaml.safe_load(condition.read_text())
-    if data.get('case') != 'B1' or tuple(data['current']['ned_mps']) != CURRENT_AFTER_HOLD:
+    configured = tuple(data.get('current', {}).get('ned_mps', ()))
+    if (velocity is None or len(original) != 3 or not any(abs(v) > 1e-9 for v in original)
+            or configured != original
+            or subscriber is None or subscriber.get('velocity') != CURRENT_REQUEST_TOPIC):
+        raise ValueError('expected the existing surveyed B1 current and ROS input')
+    if data.get('case') != 'B1':
         raise ValueError('expected the nominal B1 condition before disturbance setup')
     velocity.set('xyz', '0.0 0.0 0.0')
     model.write(world, encoding='utf-8', xml_declaration=True)
     data['current']['ned_mps'] = [0., 0., 0.]
-    data['current_after_hold'] = dict(target_ned_mps=list(CURRENT_AFTER_HOLD),
+    data['current_after_hold'] = dict(target_ned_mps=list(target),
                                       trigger='first_eligible_hold_tick', formal_h3=False)
     condition.write_text(yaml.safe_dump(data, sort_keys=False))
     return data['current_after_hold']
 
 
-def write_disturbance_score(run):
+def write_disturbance_score(run, target=CURRENT_AFTER_HOLD):
     """Keep response metrics even when the ordinary hold acceptance fails."""
     trace = run/'pilot.jsonl'
     if not trace.is_file():
@@ -147,7 +150,7 @@ def write_disturbance_score(run):
     applied = next((r for r in rows if r['event']=='disturbance_observed' and request
                     and request['mode']=='hold' and r['request_source_ns']==request['source_ns']
                     and r['source_ns']>=request['source_ns'] and r['lock_stamp_ns']==request['lock_stamp_ns']
-                    and tuple(r['velocity_ned_mps'])==tuple(request['velocity_ned_mps'])==CURRENT_AFTER_HOLD), None)
+                    and tuple(r['velocity_ned_mps'])==tuple(request['velocity_ned_mps'])==tuple(target)), None)
     after = [r for r in rows if applied and r['event']=='hold_sample'
              and r['source_ns']>=applied['source_ns'] and r['lock_stamp_ns']==applied['lock_stamp_ns']]
     phases = []
@@ -157,7 +160,7 @@ def write_disturbance_score(run):
     errors = [dist(r['ne_m'], r['lock_ne_m']) for r in after]
     failed = next((r for r in rows if r['event']=='run_failed'), None)
     result = dict(scope='scripted truth-control disturbance step after latch, not H3 or SVIn2',
-                  current_target_ned_mps=CURRENT_AFTER_HOLD, request=request, applied=applied,
+                  current_target_ned_mps=list(target), request=request, applied=applied,
                   bridge_applied_confirmed=applied is not None,
                   post_application_source_s=(after[-1]['source_ns']-applied['source_ns'])/1e9 if after else 0.,
                   post_application_samples=len(after), post_application_modes=phases,
@@ -217,7 +220,8 @@ def write_pre_release_flow_score(run, *, feedback_source='truth'):
     return result
 
 
-def snapshot_extra(config, source, build_manifest, pace, pace_build, render_config, probes, *, case='B0'):
+def snapshot_extra(config, source, build_manifest, pace, pace_build, render_config, probes, *, case='B0',
+                   current_target=CURRENT_AFTER_HOLD, hold_seconds=None, controller_overrides=None):
     headless = render_config.get('physics_only', False)
     current_step = render_config.get('current_after_hold', False)
     rendered_t5 = render_config.get('rendered_t5') is True
@@ -241,7 +245,10 @@ def snapshot_extra(config, source, build_manifest, pace, pace_build, render_conf
             'joy_source': 'scripted', 'nominal_surge_mps': .30, 'formal_br_h': False,
         }
         if current_step:
-            physics['current_after_hold'] = prepare_current_step(config)
+            physics['current_after_hold'] = prepare_current_step(config, target=current_target)
+        if hold_seconds is not None:
+            physics['hold_seconds'] = float(hold_seconds)
+            physics['run_limit_seconds'] = float(hold_seconds) + 14.
         if render_config.get('carry_crossflow_integral'):
             physics['carry_crossflow_integral'] = True
         if render_config.get('carry_crossflow_return'):
@@ -261,6 +268,18 @@ def snapshot_extra(config, source, build_manifest, pace, pace_build, render_conf
             physics['variable_current'] = current
             copy2(ROOT/'stage1/tools/current_profile.py',config/'stage1_current_profile.py')
         (config/'hold_physics.json').write_text(json.dumps(physics, indent=2)+'\n')
+    if controller_overrides:
+        controller = config/'hybrid_controller.yaml'
+        data = yaml.safe_load(controller.read_text())
+        inner = data['/**']['ros__parameters']['cascade']['inner_loop']
+        if 'yaw_kp' in controller_overrides:
+            inner['Kp'][3] = float(controller_overrides['yaw_kp'])
+        if 'translation_kp_scale' in controller_overrides:
+            scale = float(controller_overrides['translation_kp_scale'])
+            if not .05 <= scale <= 5.:
+                raise ValueError('translation gain scale out of range')
+            inner['Kp'][:3] = [float(v)*scale for v in inner['Kp'][:3]]
+        controller.write_text(yaml.safe_dump(data, sort_keys=False))
     for key,provenance in probes.items():
         copy2(provenance,config/f'{key}_provenance.json')
     if headless:
@@ -417,7 +436,15 @@ def main():
     cli.add_argument('--bench-pinned-prefix', action='store_true',
                      help='rendered T5 diagnosis: use the verified native prior only on physical support')
     cli.add_argument('--current-after-hold', action='store_true',
-                     help='B1 physics-only truth probe: apply 0.30 m/s east after achieving hold')
+                     help='B1 physics-only truth probe: apply east current after achieving hold')
+    cli.add_argument('--current-mps', type=float, default=None,
+                     help='with --current-after-hold: east current speed m/s (default 0.30)')
+    cli.add_argument('--hold-seconds', type=float, default=None,
+                     help='diagnostic hold observation duration seconds (default 10, min 10)')
+    cli.add_argument('--yaw-kp', type=float, default=None,
+                     help='diagnostic snapshot override for cascade inner yaw Kp [N*m/(rad/s)]')
+    cli.add_argument('--translation-kp-scale', type=float, default=None,
+                     help='diagnostic snapshot scale for cascade inner surge/sway/heave Kp')
     cli.add_argument('--thrust-clock-build', type=Path, help='isolated physics-only bridge stamp probe provenance')
     cli.add_argument('--svin2-full-qr-build', type=Path,
                      help='verified full-state QR build summary from Stage 3')
@@ -485,6 +512,24 @@ def main():
         cli.error('B1 and T5 require the isolated physics-only probe or explicit --rendered-t5')
     if args.current_after_hold and not (args.case == 'B1' and args.physics_only and args.feedback_source == 'truth'):
         cli.error('current-after-hold requires the B1 physics-only truth probe')
+    if args.current_mps is not None and not args.current_after_hold:
+        cli.error('--current-mps requires --current-after-hold')
+    if args.current_mps is not None and not .05 <= args.current_mps <= .90:
+        cli.error('--current-mps must be in [0.05, 0.90]')
+    if args.hold_seconds is not None and not (args.physics_only and args.feedback_source == 'truth'
+                                               and 10. <= args.hold_seconds <= 120.):
+        cli.error('--hold-seconds diagnostic requires physics-only truth and [10, 120] s')
+    if ((args.yaw_kp is not None or args.translation_kp_scale is not None)
+            and not (args.physics_only and args.feedback_source == 'truth')):
+        cli.error('controller gain diagnostic overrides require physics-only truth')
+    if args.yaw_kp is not None and not .05 <= args.yaw_kp <= 20.:
+        cli.error('--yaw-kp must be in [0.05, 20]')
+    current_target = (0., .30, 0.) if args.current_mps is None else (0., float(args.current_mps), 0.)
+    controller_overrides = {}
+    if args.yaw_kp is not None:
+        controller_overrides['yaw_kp'] = args.yaw_kp
+    if args.translation_kp_scale is not None:
+        controller_overrides['translation_kp_scale'] = args.translation_kp_scale
     truth_crossflow = (args.case in ('B1','T5') and args.physics_only
                        and args.feedback_source=='truth' and not args.current_after_hold)
     if args.carry_crossflow_integral and not (truth_crossflow or args.rendered_t5):
@@ -669,7 +714,11 @@ def main():
                          bench_pinned_prefix=args.bench_pinned_prefix,
                          render_core_probe=bool(args.render_core_probe),
                          render_runtime_marker=render_runtime_marker,
-                         current_after_hold=args.current_after_hold, rendered_t5=args.rendered_t5,
+                         current_after_hold=args.current_after_hold,
+                         current_target_ned_mps=list(current_target) if args.current_after_hold else None,
+                         hold_seconds=args.hold_seconds,
+                         controller_overrides=controller_overrides or None,
+                         rendered_t5=args.rendered_t5,
                          carry_crossflow_integral=args.carry_crossflow_integral,
                          carry_crossflow_return=args.carry_crossflow_return,
                          stereo_gpu_trace=bool(args.render_core_probe and not args.omit_stereo_gpu_trace),
@@ -697,14 +746,16 @@ def main():
                           *((CURRENT_REQUEST_TOPIC,) if args.current_after_hold or args.case=='T5' else ())),
             snapshot_extra=lambda config: snapshot_extra(
                 config, source, args.svin2_full_qr_build, args.wall_pace, args.paced_simulator_build,
-                render_config, probes, case=args.case),
+                render_config, probes, case=args.case, current_target=current_target,
+                hold_seconds=args.hold_seconds, controller_overrides=controller_overrides),
             full_qr_native=native,
             wall_timeout_s=args.wall_timeout_s or (65/args.wall_pace if args.paced_simulator_build else None),
             headless_truth=args.physics_only, allow_rendered_t5=args.rendered_t5,
         )
     flow_result = None
     if args.current_after_hold:
-        write_disturbance_score(out if out.exists() else out.with_name(out.name + '_failed'))
+        write_disturbance_score(out if out.exists() else out.with_name(out.name + '_failed'),
+                                target=current_target)
     elif args.case in ('B1','T5'):
         flow_result = write_pre_release_flow_score(out if out.exists() else out.with_name(out.name + '_failed'),
                                                    feedback_source=source)

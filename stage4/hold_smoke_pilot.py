@@ -74,6 +74,8 @@ class HoldSmoke(base.Pilot):
         self.hold=StationHold()
         physics = self.args.config/'hold_physics.json'
         profile = json.loads(physics.read_text()) if physics.exists() else {}
+        self.hold_ns = round(float(profile.get('hold_seconds', HOLD_NS / base.NS)) * base.NS)
+        self.run_limit_ns = round(float(profile.get('run_limit_seconds', RUN_LIMIT_NS / base.NS)) * base.NS)
         self.fixture_east_limit = profile.get('fixture_east_limit_m', .32)
         self.rendered_t5 = profile.get('rendered_t5') is True
         self.carry_crossflow_integral = profile.get('carry_crossflow_integral') is True
@@ -87,8 +89,11 @@ class HoldSmoke(base.Pilot):
         self.disturbance_requested = None
         self.disturbance_observed = None
         if self.disturbance is not None:
+            target = self.disturbance.get('target_ned_mps')
             if (self.args.feedback_source != 'truth' or profile.get('case') != 'B1'
-                    or self.disturbance['target_ned_mps'] != [0., .30, 0.]):
+                    or not isinstance(target, list) or len(target) != 3
+                    or any(not isinstance(v, (int, float)) or not np.isfinite(v) for v in target)
+                    or target[0] != 0. or target[2] != 0. or not .05 <= target[1] <= .90):
                 raise ValueError('expected the B1 scripted truth disturbance profile')
         truth_crossflow = (self.args.feedback_source=='truth' and profile.get('case') in ('B1','T5')
                            and self.disturbance is None and not self.rendered_t5)
@@ -378,7 +383,7 @@ class HoldSmoke(base.Pilot):
                 self.z_integral=0.
                 self.report('task_started',anchor=self.anchor.tolist(),post_release_settle_ns=self.tick-self.started)
         elapsed=(self.tick-self.smoke_started)/base.NS
-        if self.tick-self.smoke_started>RUN_LIMIT_NS:
+        if self.tick-self.smoke_started>self.run_limit_ns:
             return self.fail('did_not_hold_for_10s_before_smoke_deadline')
         if not self.drive_variable_current():
             return
@@ -573,7 +578,7 @@ class HoldSmoke(base.Pilot):
         if self.disturbance is not None:
             observation_begin = (max(self.hold_since,self.disturbance_observed)
                                  if self.hold_since is not None and self.disturbance_observed is not None else None)
-        if observation_begin is not None and self.tick-observation_begin>=HOLD_NS:
+        if observation_begin is not None and self.tick-observation_begin>=self.hold_ns:
             self.finished=self.tick
             self.report('task_finished',loss_count=self.loss_count,recovery_count=self.recovery_count,
                         task_reference_completed=True,paused_ns=self.paused_ns)

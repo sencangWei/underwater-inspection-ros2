@@ -1,0 +1,66 @@
+[
+  {
+    "run": "B0_live_opti_echo_sonar_ab_on_04",
+    "samples": 2204,
+    "span_s": 231.0,
+    "xy": {
+      "error_rmse_m": 0.04384261878379768,
+      "error_rmse_detrended_m": 0.034767083511074506,
+      "error_mean_m": [
+        0.037652860129238,
+        -0.003018671230657766
+      ],
+      "mean_predicted_std_m": 0.005671280271287191,
+      "variance_inflation_needed": 109.047366726224,
+      "nees_mean": 585.6489080375532,
+      "nees_median": 265.3966040906639,
+      "nees_p95": 2347.935482702256,
+      "nees_max": 10682.783858469018,
+      "chi2_95_coverage": 0.04446460980036298,
+      "normalized_component_rms": 13.648793785417107
+    },
+    "yaw": {
+      "error_rms_deg": 0.35562758305741743,
+      "mean_predicted_std_deg": 0.018660156117101853,
+      "nees_mean": 744.0984767006896,
+      "chi2_95_coverage": 0.03402903811252268
+    },
+    "interpretation": {
+      "xy_expected_nees": 2.0,
+      "yaw_expected_nees": 1.0,
+      "note": "NEES mean 2 (xy) / 1 (yaw) means calibrated; too large means overconfident covariance; too small means conservative."
+    }
+  },
+  {
+    "run": "B0_live_opti_echo_sonar_ab_off_01",
+    "samples": 2283,
+    "span_s": 238.88,
+    "xy": {
+      "error_rmse_m": 0.08354771725698042,
+      "error_rmse_detrended_m": 0.04291331847727851,
+      "error_mean_m": [
+        0.08440911676634436,
+        -0.05614656996616695
+      ],
+      "mean_predicted_std_m": 0.00550405419693597,
+      "variance_inflation_needed": 428.43805405629075,
+      "nees_mean": 2238.88526208687,
+      "nees_median": 1292.2771541594468,
+      "nees_p95": 8280.771215128798,
+      "nees_max": 17357.193290238552,
+      "chi2_95_coverage": 0.051248357424441525,
+      "normalized_component_rms": 27.555139497314524
+    },
+    "yaw": {
+      "error_rms_deg": 0.41945417554767267,
+      "mean_predicted_std_deg": 0.019188987804113468,
+      "nees_mean": 770.7397754299371,
+      "chi2_95_coverage": 0.040735873850197106
+    },
+    "interpretation": {
+      "xy_expected_nees": 2.0,
+      "yaw_expected_nees": 1.0,
+      "note": "NEES mean 2 (xy) / 1 (yaw) means calibrated; too large means overconfident covariance; too small means conservative."
+    }
+  }
+]

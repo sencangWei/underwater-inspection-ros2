@@ -1,0 +1,125 @@
+{
+  "scenario": {
+    "current_mps": 0.3,
+    "flip_at_s": 20.0,
+    "steady_force_n": 7.373,
+    "filter_tau_s": 0.4
+  },
+  "continue_history": {
+    "first_2s": {
+      "mean_abs_error_n": 2.4591,
+      "max_abs_error_n": 11.4834,
+      "final_error_n": 0.0774
+    },
+    "first_5s": {
+      "mean_abs_error_n": 1.0179,
+      "max_abs_error_n": 11.4834,
+      "final_error_n": 0.0
+    },
+    "tail_5s": {
+      "mean_abs_error_n": 0.3438,
+      "max_abs_error_n": 11.4834,
+      "final_error_n": 0.0
+    }
+  },
+  "reset_history": {
+    "first_2s": {
+      "mean_abs_error_n": 1.5788,
+      "max_abs_error_n": 7.3725,
+      "final_error_n": 0.0497
+    },
+    "first_5s": {
+      "mean_abs_error_n": 0.6535,
+      "max_abs_error_n": 7.3725,
+      "final_error_n": 0.0
+    },
+    "tail_5s": {
+      "mean_abs_error_n": 0.2207,
+      "max_abs_error_n": 7.3725,
+      "final_error_n": 0.0
+    }
+  },
+  "samples": [
+    {
+      "t": 18.1,
+      "true_force_n": 7.373,
+      "continue_estimate_n": 7.372,
+      "reset_estimate_n": 7.372,
+      "continue_error_n": -0.0,
+      "reset_error_n": -0.0
+    },
+    {
+      "t": 19.1,
+      "true_force_n": 7.373,
+      "continue_estimate_n": 7.372,
+      "reset_estimate_n": 7.372,
+      "continue_error_n": -0.0,
+      "reset_error_n": -0.0
+    },
+    {
+      "t": 20.1,
+      "true_force_n": -7.373,
+      "continue_estimate_n": 1.571,
+      "reset_estimate_n": -1.631,
+      "continue_error_n": 8.943,
+      "reset_error_n": 5.742
+    },
+    {
+      "t": 21.1,
+      "true_force_n": -7.373,
+      "continue_estimate_n": -6.638,
+      "reset_estimate_n": -6.901,
+      "continue_error_n": 0.734,
+      "reset_error_n": 0.471
+    },
+    {
+      "t": 22.1,
+      "true_force_n": -7.373,
+      "continue_estimate_n": -7.312,
+      "reset_estimate_n": -7.334,
+      "continue_error_n": 0.06,
+      "reset_error_n": 0.039
+    },
+    {
+      "t": 23.1,
+      "true_force_n": -7.373,
+      "continue_estimate_n": -7.368,
+      "reset_estimate_n": -7.369,
+      "continue_error_n": 0.005,
+      "reset_error_n": 0.003
+    },
+    {
+      "t": 24.1,
+      "true_force_n": -7.373,
+      "continue_estimate_n": -7.372,
+      "reset_estimate_n": -7.372,
+      "continue_error_n": 0.0,
+      "reset_error_n": 0.0
+    },
+    {
+      "t": 25.1,
+      "true_force_n": -7.373,
+      "continue_estimate_n": -7.372,
+      "reset_estimate_n": -7.372,
+      "continue_error_n": 0.0,
+      "reset_error_n": 0.0
+    },
+    {
+      "t": 26.1,
+      "true_force_n": -7.373,
+      "continue_estimate_n": -7.372,
+      "reset_estimate_n": -7.372,
+      "continue_error_n": 0.0,
+      "reset_error_n": 0.0
+    },
+    {
+      "t": 27.1,
+      "true_force_n": -7.373,
+      "continue_estimate_n": -7.372,
+      "reset_estimate_n": -7.372,
+      "continue_error_n": 0.0,
+      "reset_error_n": 0.0
+    }
+  ],
+  "note": "Synthetic 1D sway sign reversal on the existing HorizontalDOB; not field validation."
+}
