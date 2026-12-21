@@ -535,3 +535,20 @@
   - 在 Echo SonarError 上把权重从 σ=1.0 m 提高到 σ=0.05 m 并加 Huber 1.5，跑同一宽域路线 `B0_live_opti_echo_omniscan3d_underbody_sigma005_01`：`completed=true`，但 raw xy RMSE **23.0 cm**、max 37.0 cm、end 36.8 cm，mapcorr **18.9 cm**、tracking_loss 87；明显恶化。
   - 判断：直接加重会放大错误地标关联（当前关联门限下仍有错误关联），不能作为当前方案的调参方向；该实验的 `build.py` 修改已撤销并重建原二进制，源码树保持干净，未提交。
   - 后续要压宽域长路线精度，应优先做：① 更稳健的声纳-视觉几何关联/外点剔除（或圆柱/平面几何因子，而不是单纯加权）；② 在仿真上把物理/IMU 提到 200 Hz 与旧 183 轮条件对照；③ 改善回环/地图校正反馈和长时间跟踪连续性。
+
+### 宽域长路线精度继续排查（2026-12-21，实验记录）
+- 说明：本轮多次长跑中 Stonefish 出现间歇性 `SIGSEGV (-11)`/时钟冻结，若干失败轮是仿真进程异常而非算法本身；以下结果按实际运行记录保留，不能把失败轮直接当作配置优劣结论。
+- 已尝试的配置（均在 `echo_omniscan3d` 新布局、原速 1× 下，源码改动已全部回滚）：
+  - **720p + CLAHE**（`underbody_720pclahe_01_failed`）：约 93.6 s 后跟踪丢失退化失败；日志出现 `VIO camera input loss ... camera=1`，SVIn2 处理 1280×720 帧速度不足、相机队列丢帧；当前机器（i5-13500HX / WSL2）不适合 720p + 4 路 FLS 实时跑。
+  - **480p + CLAHE**（`underbody_clahe_01_failed`）：86 次 tracking_loss，raw xy RMSE **7.9 cm**、mapcorr **12.9 cm**，比基线差。
+  - **480p + highlight + CLAHE**（`underbody_hlclahe_01_failed`）：到 active 202.7 s 时 raw xy RMSE 约 **3.9 cm**、mapcorr 约 4.7 cm，但 126 次 tracking_loss 且最终恢复超时失败；**highlight only**（`underbody_hl_01_failed`）81 s 即跟踪失败、Stonefish 崩溃；不构成稳定改善。
+  - **200 Hz 工业 IMU + 200 Hz 物理**（`underbody_imu200_01`）：completed=true，tracking_loss 65 次；raw xy RMSE **12.0 cm**、mapcorr **5.8 cm**，对比基线 6.1/5.7 cm 无稳定收益。
+  - **Echo/Omni 地图平面因子加重**（`underbody_map03_01_failed`，σ 0.3/0.5 m）：跟踪约 160 s 后发生 `scene_contact: collision_storage_crate`，不安全，否决。
+  - **CPU 隔离**（`underbody_cpuiso_01_failed`）：Stonefish 崩溃/时钟看门狗失败。
+  - **RTAB-Map `Vis/MinInliers=15`**（`underbody_rtab15_01_failed`）：接受/优化了错误回环，mapcorr 恶化到 **16.7 cm**、`map->odom` y 漂到约 1 m；否决。
+  - **Echo SonarError 加密采样 stride=4**（`underbody_stride4_01_failed`）：因子约 700 条（vs 约 600），运行 155 s 时 raw 5.4 cm；因 Stonefish -11/时钟失败，无收益证据。
+- 离线 Echo 水平扇面 2D 扫描匹配原型（在 `underbody_01` 已录包里复盘，不作为在线结果；原型脚本备份在 `.local/backups/wide-precision-20261221/`）：
+  - 从 Echo 图像解码 256 束峰值，投影为二维扫描点，构建二维体素点图，用点-点/点-线 ICP 估计慢变平移漂移修正（固定 VIO 航向/低通），对 raw 轨迹做真值对齐评估：
+    - 原始 SVIn2：xy RMSE **6.1 cm**；点-点低通（α=0.015–0.02）：**4.6–4.8 cm**；点-线（本地法线、α=0.02）：**4.7 cm**；
+    - 分段看，晚段 120–180 s 从 8.7 cm 降到 **2.9–4.3 cm**，但早段 0–60 s 略变差（3.5→4.1 cm），末段 180–240 s 仍约 5.8–6.3 cm；
+  - 结论：Echo 水平扇面确实能提供可用的二维几何约束（尤其对中后段漂移），但简单的增量 ICP/低通修正会引入早段偏置且不能修正 0.8° 级航向漂移，尚未达到在线集成标准；下一步需要把 Echo 扫描作为正式的因子/回环约束（带稳健外点拒绝、固定或可靠估计航向、并与 RTAB/视觉图联合优化），而不是只做平移低通。
