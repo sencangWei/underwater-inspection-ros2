@@ -519,3 +519,19 @@
   - `B0_live_opti_echo_sonar_ab_off_01`（声纳因子关）：completed=true，tracking_loss 61 次均恢复；raw xy RMSE 5.4 cm、xy_max 10.1 cm、z RMSE 1.5 cm；mapcorr xy RMSE 7.2 cm、xy_max 28.6 cm、z RMSE 2.0 cm；
   - 对照：xy 原始漂移下降约 28%，地图校正后 xy 漂移下降约 36%，tracking_loss 明显减少；z 方向本次略高于关闭组，需更多重复试验确认。
 - 说明：`--native-fls-orbit` 旧竖扇自适应圆柱因子仍保留在 runner 中，但当前 `--long-loop --long-loop-pillar` 过渡段会在约 32 秒触发 `survey_corridor_exceeded`（过渡路径在箱体环与主柱环之间切入箱体环内半径），本次 A/B 使用的是同一原 `SonarError` 测距因子经 Echo 波束恢复后的路径。
+
+### 3D 侧扫改到机体下面中心后的验证与精度排查（2026-12-21）
+- 新布局验证：`B0_live_opti_echo_omniscan3d_underbody_01`（宽域巡检、原速 1×、`echo_omniscan3d`、`--sonar-factors on`、工业 IMU、默认 calibrated 协方差）：
+  - `completed=true`，任务窗口约 231.0 s，`tracking_loss=48` 次全部恢复；`capture_complete=true`；除 `svin2` 在正常关闭时为 -6 外其余进程退出 0；configured 事件确认 `covariance_calibrated=true`。
+  - `sensor_profile` 确认新布局：Omni port/stbd 共用 `xyz=[0,0,0.22]`、`rpy=[0,78,-45]/[0,78,45]`；Echo 仍为 `[0.24,0,0.04]`、`rpy=[90,0,90]`。
+  - Omni 端点数量显著增加：port **87,698**、stbd **78,902** endpoints（对照 `on_04` 为 19,009 / 19,664，约 4.6x / 4.0x）；Echo **278,661** endpoints（对照 268,605，基本不变）；Echo 因子约 600 条。
+  - `wide_drift_clean.py`：window 231.0 s，n=2176；raw xy RMSE **6.1 cm**、xy_max 10.4 cm、xy_end 8.2 cm，z RMSE 2.6 cm、z_end 6.4 cm；mapcorr xy RMSE **5.7 cm**、xy_max 21.0 cm、xy_end 4.2 cm，z RMSE 2.0 cm、z_end 1.1 cm。
+- 精度未到 1 cm 的原因核查（与历史记录对照）：
+  - 历史 <1 cm 来自局部小步/近静止路线，不是宽域长路线：`b0-local-detour-181-183-20261216` 的 183 轮水平 RMSE **0.62 cm**、P95 1.34 cm，但任务 96.6 s、真值净位移仅约 1.88 m，且评分 `acoustic_factors=0`（声呐因子并未实际加入），配置为 200 Hz 物理/IMU；178 轮为 0.95 cm。
+  - 竖扇绕柱 152 轮复验 `orbit.json`：在线捕获 xy RMSE 0.97 cm；离线 off/on 全程水平 RMSE 均为 **0.90 cm**（声呐因子开关差异很小）；说明旧 1 cm 主要是短时/低速 VIO+IMU 精度，不是靠强声呐因子。
+  - 230 s 宽域巡检历史 raw xy RMSE 本身就在 **3.9–12.5 cm** 范围：`on_04` 3.9 cm、`off_01` 5.4 cm、`wide_03` 9.9 cm、`all_wide_13` 12.5 cm；mapcorr 4.6–10.5 cm。本轮 6.1 / 5.7 cm 处于同一波动范围，新布局把 Omni 端点提高了约 4 倍，且 Echo 几何未变，不能把 6 cm 归因于“竖直扇变水平扇+多侧扫”。
+  - 误差增长与长时间运动/跟踪丢失相关：宽域中间段累积漂移到 10–20 cm 量级，后段靠地图/回环校正拉回；1 cm 级局部精度主要出现在起步/近静止阶段。
+- 尝试压精度（权重实验，已否决并回滚）：
+  - 在 Echo SonarError 上把权重从 σ=1.0 m 提高到 σ=0.05 m 并加 Huber 1.5，跑同一宽域路线 `B0_live_opti_echo_omniscan3d_underbody_sigma005_01`：`completed=true`，但 raw xy RMSE **23.0 cm**、max 37.0 cm、end 36.8 cm，mapcorr **18.9 cm**、tracking_loss 87；明显恶化。
+  - 判断：直接加重会放大错误地标关联（当前关联门限下仍有错误关联），不能作为当前方案的调参方向；该实验的 `build.py` 修改已撤销并重建原二进制，源码树保持干净，未提交。
+  - 后续要压宽域长路线精度，应优先做：① 更稳健的声纳-视觉几何关联/外点剔除（或圆柱/平面几何因子，而不是单纯加权）；② 在仿真上把物理/IMU 提到 200 Hz 与旧 183 轮条件对照；③ 改善回环/地图校正反馈和长时间跟踪连续性。
