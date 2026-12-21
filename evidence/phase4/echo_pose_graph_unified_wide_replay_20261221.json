@@ -1,0 +1,69 @@
+{
+  "run": "evidence/phase3/B0_live_opti_echo_omniscan3d_unified_02",
+  "config": {
+    "echo_weight": 0.5,
+    "max_discrepancy_translation_m": 0.15,
+    "max_discrepancy_rotation_rad": 0.03,
+    "max_source_translation_m": 0.4,
+    "max_source_rotation_rad": 0.05,
+    "max_source_step_translation_m": 0.05,
+    "max_source_step_rotation_rad": 0.03,
+    "max_echo_age_s": 1.5
+  },
+  "raw_odom_samples": 2151,
+  "rtab_events": 4569,
+  "echo_events": 452,
+  "live_unified_events": 4554,
+  "simulated_counts": {
+    "rtab_only": 2966,
+    "rtab_step_rejected": 1706,
+    "fused": 1603
+  },
+  "metrics": {
+    "raw_odometry": {
+      "n": 2151,
+      "xy_rmse_cm": 8.803,
+      "xy_max_cm": 17.887,
+      "xy_end_cm": 17.481,
+      "yaw_rmse_deg": 0.623,
+      "yaw_max_deg": 1.022,
+      "yaw_end_deg": 1.003
+    },
+    "rtab_only": {
+      "n": 2151,
+      "xy_rmse_cm": 8.566,
+      "xy_max_cm": 32.785,
+      "xy_end_cm": 10.126,
+      "yaw_rmse_deg": 1.931,
+      "yaw_max_deg": 5.958,
+      "yaw_end_deg": 0.293
+    },
+    "echo_only": {
+      "n": 2151,
+      "xy_rmse_cm": 6.379,
+      "xy_max_cm": 12.771,
+      "xy_end_cm": 11.31,
+      "yaw_rmse_deg": 0.577,
+      "yaw_max_deg": 0.866,
+      "yaw_end_deg": 0.847
+    },
+    "live_unified": {
+      "n": 2151,
+      "xy_rmse_cm": 7.992,
+      "xy_max_cm": 32.785,
+      "xy_end_cm": 5.163,
+      "yaw_rmse_deg": 1.638,
+      "yaw_max_deg": 5.958,
+      "yaw_end_deg": 0.277
+    },
+    "simulated_unified_latest": {
+      "n": 2151,
+      "xy_rmse_cm": 7.858,
+      "xy_max_cm": 19.283,
+      "xy_end_cm": 15.068,
+      "yaw_rmse_deg": 0.613,
+      "yaw_max_deg": 1.27,
+      "yaw_end_deg": 0.925
+    }
+  }
+}

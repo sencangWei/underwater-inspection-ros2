@@ -141,7 +141,7 @@ def test_echo_pose_graph_node_publishes_map_to_odom_correction():
         assert len(last.transforms) == 1
         transform = last.transforms[0]
         assert isinstance(transform, TransformStamped)
-        assert transform.header.frame_id == "stage3_echo_map"
+        assert transform.header.frame_id == "stage3_map"
         assert transform.child_frame_id == "stage3_odom"
         assert transform.header.stamp.sec == 31
         assert abs(transform.transform.translation.z) < 1e-9

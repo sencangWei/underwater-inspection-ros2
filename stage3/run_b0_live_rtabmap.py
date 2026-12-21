@@ -55,14 +55,15 @@ def runtime_environment(runtime):
             for key, paths in locations.items()}
 
 
-def mapping_jobs(out, snapshot):
+def mapping_jobs(out, snapshot, *, rtab_tf_topic=LIVE_TF):
+    rtab_tf_remap = ('-r', f'/tf:={rtab_tf_topic}', '-r', f'/tf_static:={LIVE_TF_STATIC}')
     commands = {
         'stage3_observer': [sys.executable, HERE/'b0_live_runner_observer.py',
                             out/'stage3_observer/cloud_samples.npz', '--ros-args', *PRIVATE_TF],
         'stage3_inputs': [sys.executable, HERE/'cloud_inputs.py', '--scene', snapshot/'robot.scn',
                           '--provisional-odom', '--ros-args', *PRIVATE_TF],
         'rtabmap': ['ros2', 'run', 'rtabmap_slam', 'rtabmap',
-                    '--ros-args', '-r', '__ns:=/stage3/map', *PRIVATE_TF,
+                    '--ros-args', '-r', '__ns:=/stage3/map', *rtab_tf_remap,
                     '-p', 'use_sim_time:=true', '-p', 'frame_id:=stage3_base_link',
                     '-p', 'map_frame_id:=stage3_map', '-p', 'subscribe_stereo:=true',
                     '-p', 'subscribe_depth:=false', '-p', 'subscribe_odom:=true',

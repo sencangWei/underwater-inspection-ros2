@@ -60,3 +60,10 @@ def test_graph_audit_labels_public_and_remapped_tf_independently(monkeypatch):
         private.destroy_node()
         public.destroy_node()
         rclpy.try_shutdown()
+
+
+def test_mapping_jobs_can_route_rtab_tf_to_unified_topic(tmp_path):
+    jobs = mapping_jobs(tmp_path, tmp_path/'config_snapshot', rtab_tf_topic='/stage3/rtab_tf')
+    assert '/tf:=/stage3/rtab_tf' in jobs['rtabmap']
+    assert '/tf:=/stage3/live_tf' in jobs['stage3_inputs']
+    assert '/tf:=/stage3/live_tf' in jobs['stage3_observer']

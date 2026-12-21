@@ -2,9 +2,10 @@
 
 Subscribes to the canonical ``b0_msgs/SonarScan`` Echo topic and admitted
 provisional odometry, runs the causal ``EchoPoseGraphOnline`` core tracker,
-and publishes an isolated ``stage3_echo_map -> stage3_odom`` correction as a
-``tf2_msgs/TFMessage`` on ``/stage3/echo_pose_graph/map_to_odom``.  It does
-not modify the default RTAB-Map ``stage3_map -> stage3_odom`` TF stream.
+and publishes its ``stage3_map -> stage3_odom`` correction as a
+``tf2_msgs/TFMessage`` on ``/stage3/echo_pose_graph/map_to_odom``.  The
+unified map TF node fuses this with RTAB-Map's correction and publishes the
+single canonical ``stage3_map`` transform on ``/stage3/live_tf``.
 """
 
 from __future__ import annotations
@@ -38,7 +39,7 @@ from b0.localization.echo_pose_graph import (
 DEFAULT_SCAN_TOPIC = "/b0/sensors/sonar/echo/scan"
 DEFAULT_ODOM_TOPIC = "/stage3/provisional/odometry"
 DEFAULT_TF_TOPIC = "/stage3/echo_pose_graph/map_to_odom"
-MAP_FRAME = "stage3_echo_map"
+MAP_FRAME = "stage3_map"
 ODOM_FRAME = "stage3_odom"
 MAX_ODOM_GAP_NS = 220_000_000
 

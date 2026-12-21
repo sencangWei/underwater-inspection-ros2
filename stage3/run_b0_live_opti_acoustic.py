@@ -31,6 +31,8 @@ LIVE_MAP = '/stage3/opti_acoustic/cloud_map'
 STATUS = '/stage3/opti_acoustic/status'
 RECORD = (FLS_TOPIC, OPTICAL_MAP, LIVE_MAP, '/stage3/opti_acoustic/acoustic_map', STATUS)
 ECHO_POSE_GRAPH_TF_TOPIC = '/stage3/echo_pose_graph/map_to_odom'
+RTAB_TF_TOPIC = '/stage3/rtab_tf'
+LIVE_MAP_TF_TOPIC = '/stage3/live_tf'
 X_HOLD_REPLAY_SETTINGS = dict(STAGE2_VIO_FIXED_SEED='1', STAGE2_B0_FIXED_ITERATION_BUDGET='1',
                               STAGE2_VIO_SOLVER_TRACE='1', STAGE2_VIO_STATE_TRACE='1',
                               STAGE2_SONAR_FACTOR_TRACE='1', STAGE2_VISUAL_ASSOCIATION_TRACE='1',
@@ -106,9 +108,11 @@ def main():
     ap.add_argument('--echo-scan-consumer', action='store_true',
                     help='with --echo-shadow, also run the b0_msgs/SonarScan consumer node and record its trace/summary')
     ap.add_argument('--echo-pose-graph', action='store_true',
-                    help='run the causal Echo keyframe pose-graph node (publishes isolated stage3_echo_map->stage3_odom TF, no control feedback)')
+                    help='enable unified stage3_map frame: run Echo pose graph + fuse its map->odom with RTAB-Map for mapping/Nav2/planning (no pilot feedback yet)')
     ap.add_argument('--echo-pose-graph-feedback', action='store_true',
-                    help='feed the Echo pose-graph map->odom correction into pilot admitted pose (implies --echo-pose-graph; exclusive with --rtab-pose-feedback)')
+                    help='feed the unified stage3_map->stage3_odom correction into pilot admitted pose (implies --echo-pose-graph)')
+    ap.add_argument('--map-fusion-echo-weight', type=float, default=0.5,
+                    help='weight of Echo map->odom in unified stage3_map fusion (0=RTAB only, 1=Echo only; default 0.5)')
     ap.add_argument('--echo-scan-sigma', type=float, default=0.5,
                     help='standard deviation m for Echo full-scan map-plane factors (default 0.5)')
     ap.add_argument('--echo-scan-voxel', type=float, default=0.12,
@@ -199,8 +203,8 @@ def main():
     raw_only = options.box_focus_revisit or options.box_two_face_revisit or entry_trace
     if options.echo_pose_graph_feedback:
         options.echo_pose_graph = True
-    if options.echo_pose_graph_feedback and options.rtab_pose_feedback:
-        ap.error('--echo-pose-graph-feedback and --rtab-pose-feedback are mutually exclusive')
+    if not 0.0 <= options.map_fusion_echo_weight <= 1.0:
+        ap.error('--map-fusion-echo-weight must be in [0, 1]')
     if raw_only and options.echo_pose_graph:
         ap.error('--echo-pose-graph requires mapping mode, not a raw-only route')
     if entry_trace and (options.full_qr_build is None or options.pace_build is None):
@@ -346,7 +350,10 @@ def main():
                     '--ros-args','-p','use_sim_time:=true',*PRIVATE_TF]
         if options.echo_scan_source == 'scan':
             opti_cmd += ['--echo-scan-topic', '/b0/sensors/sonar/echo/scan']
-        jobs_out = {**mapping_jobs(result,snapshot), 'opti_acoustic': opti_cmd}
+        mapping = mapping_jobs(
+            result, snapshot,
+            rtab_tf_topic=RTAB_TF_TOPIC if options.echo_pose_graph else LIVE_MAP_TF_TOPIC)
+        jobs_out = {**mapping, 'opti_acoustic': opti_cmd}
         if options.echo_shadow:
             jobs_out['echo_shadow'] = [
                 sys.executable, str(ROOT/'src/b0/adapters/sim_stonefish/echo_node.py'),
@@ -371,6 +378,14 @@ def main():
                 '--tf-topic', ECHO_POSE_GRAPH_TF_TOPIC,
                 '--trace', str(result/'echo_pose_graph.jsonl'),
                 '--summary', str(result/'echo_pose_graph_summary.json')]
+            jobs_out['unified_map_tf'] = [
+                sys.executable, str(ROOT/'src/b0/adapters/ros2/unified_map_tf_node.py'),
+                '--rtab-tf-topic', RTAB_TF_TOPIC,
+                '--echo-tf-topic', ECHO_POSE_GRAPH_TF_TOPIC,
+                '--out-tf-topic', LIVE_MAP_TF_TOPIC,
+                '--echo-weight', str(options.map_fusion_echo_weight),
+                '--trace', str(result/'unified_map_tf.jsonl'),
+                '--summary', str(result/'unified_map_tf_summary.json')]
         if options.nav_online:
             jobs_out.update({
                 'nav2_planner': ['ros2','run','nav2_planner','planner_server','--ros-args',
@@ -492,6 +507,9 @@ def main():
                     echo_scan_consumer=bool(options.echo_scan_consumer),
                     echo_pose_graph=bool(options.echo_pose_graph),
                     echo_pose_graph_feedback=bool(options.echo_pose_graph_feedback),
+                    map_frame_unification=bool(options.echo_pose_graph),
+                    map_fusion_echo_weight=(options.map_fusion_echo_weight
+                                            if options.echo_pose_graph else None),
                     simulated_fls_mount=mount_note)
         if loop:
             mode.update(upper_lap_s=[loop.UPPER_START_S,loop.UPPER_END_S],lower_lap_s=[loop.LOWER_START_S,loop.LOWER_END_S],
@@ -605,7 +623,7 @@ def main():
             shutil.copy2(options.x_hold_replay_build,directory/'x-hold-replay-build.json')
             (directory/'x-hold-replay-settings.json').write_text(json.dumps(X_HOLD_REPLAY_SETTINGS,indent=2)+'\n')
 
-    cpu_groups = {'pilot':'0,1', 'router':'0,1', 'svin2':'2-11', 'rtabmap':'14-19', 'bag':'12,13', 'stonefish':'12,13', 'graph':'12,13', 'opti_acoustic':'12,13', 'echo_pose_graph':'12,13', 'stage3_inputs':'12,13', 'stage3_observer':'12,13', 'allocator':'12,13', 'clock':'12,13', 'nav2_planner':'12,13', 'nav2_lifecycle':'12,13', 'nav2_replanner':'12,13'}
+    cpu_groups = {'pilot':'0,1', 'router':'0,1', 'svin2':'2-11', 'rtabmap':'14-19', 'bag':'12,13', 'stonefish':'12,13', 'graph':'12,13', 'opti_acoustic':'12,13', 'echo_pose_graph':'12,13', 'unified_map_tf':'12,13', 'stage3_inputs':'12,13', 'stage3_observer':'12,13', 'allocator':'12,13', 'clock':'12,13', 'nav2_planner':'12,13', 'nav2_lifecycle':'12,13', 'nav2_replanner':'12,13'}
 
     def pin_cpus(label, argv):
         if not options.cpu_isolate:
@@ -662,10 +680,8 @@ def main():
             if options.fls_safety_clear is not None:
                 env['STAGE3_FLS_SAFETY_CLEAR_M']=str(options.fls_safety_clear)
             env['STAGE3_LIVE_MAP_FEEDBACK']='1' if (options.rtab_pose_feedback or options.echo_pose_graph_feedback) else '0'
-            env['STAGE3_ECHO_MAP_FEEDBACK']='1' if options.echo_pose_graph_feedback else '0'
-            env['STAGE3_ECHO_MAP_TF_TOPIC']=ECHO_POSE_GRAPH_TF_TOPIC
             if options.echo_pose_graph_feedback:
-                env['STAGE3_ECHO_MAP_TRACE']=str(output/'echo_map_feedback.jsonl')
+                env['STAGE3_MAP_FEEDBACK_TRACE']=str(output/'map_feedback.jsonl')
             env['STAGE3_LIVE_BOX_CORNER_REVISIT']='1' if corner else '0'
             env['STAGE3_LIVE_BOX_FOCUS_REVISIT']='1' if focus else '0'
             env['STAGE3_LIVE_BOX_TWO_FACE_REVISIT']='1' if two_face else '0'
@@ -739,7 +755,7 @@ def main():
     if not raw_only:
         extra_topics += ('/stage3/map/octomap_full',)
     if options.echo_pose_graph:
-        extra_topics += (ECHO_POSE_GRAPH_TF_TOPIC,)
+        extra_topics += (ECHO_POSE_GRAPH_TF_TOPIC, RTAB_TF_TOPIC)
     result = runner.main(args,output_dir=output,pilot_script=HERE/'live_opti_acoustic_survey_reference.py',
                        extra_topics=extra_topics,
                        snapshot_extra=snapshot,wall_timeout_s=timeout,full_qr_native=native)

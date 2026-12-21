@@ -1,7 +1,9 @@
 # 20261221 Echo 姿态图在线 map→odom 修正验证
 
-状态：completed
+状态：completed（历史记录：后续已升级为统一 `stage3_map` frame，见 `docs/experiments/20261221_unified_map_frame.md`）
 最后验证：2026-12-21
+
+> 说明：本报告记录最初的隔离 `stage3_echo_map` shadow/feedback 验证；后续当前实现已改为统一 `stage3_map` frame，`--echo-pose-graph` 的含义和 RTAB TF 路由以 `20261221_unified_map_frame.md` 为准。
 
 ## 问题与假设
 

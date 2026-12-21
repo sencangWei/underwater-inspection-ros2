@@ -31,9 +31,7 @@ from tf2_msgs.msg import TFMessage
 from b0.localization.echo_pose_graph import compose_pose, invert_pose, wrap_angle
 from local_mapping_odom import source_ns
 
-MAP_FRAME = "stage3_echo_map"
 ODOM_FRAME = "stage3_odom"
-TF_TOPIC = "/stage3/echo_pose_graph/map_to_odom"
 
 
 def _read_rows(db: sqlite3.Connection, topic: str):
@@ -95,6 +93,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--run", type=Path, required=True)
     parser.add_argument("--summary", type=Path, default=None)
+    parser.add_argument("--tf-topic", default="/stage3/live_tf")
+    parser.add_argument("--map-frame", default="stage3_map")
     args = parser.parse_args()
     run = args.run
     db_path = run / "raw/raw_0.db3"
@@ -134,10 +134,10 @@ def main() -> int:
                 _yaw_from_quaternion(q.x, q.y, q.z, q.w),
             ))
         corrections = []
-        for (data,) in _read_rows(db, TF_TOPIC):
+        for (data,) in _read_rows(db, args.tf_topic):
             msg = deserialize_message(data, TFMessage)
             for tf in msg.transforms:
-                if (tf.header.frame_id, tf.child_frame_id) != (MAP_FRAME, ODOM_FRAME):
+                if (tf.header.frame_id, tf.child_frame_id) != (args.map_frame, ODOM_FRAME):
                     continue
                 tick = source_ns(tf.header.stamp)
                 t = tf.transform.translation
@@ -191,6 +191,8 @@ def main() -> int:
 
     summary = {
         "run": str(run),
+        "correction_tf_topic": args.tf_topic,
+        "map_frame": args.map_frame,
         "run_completed": None if run_summary is None else run_summary.get("completed"),
         "raw_odom_samples": len(raw_samples),
         "truth_samples": len(truth),
@@ -199,7 +201,7 @@ def main() -> int:
         "node_summary": node_summary,
         "metrics": {
             "raw_odometry": raw_metrics,
-            "echo_map_corrected": corrected_metrics,
+            "map_corrected": corrected_metrics,
         },
         "correction": {
             "first_stamp_ns": correction_times[0] if correction_times else None,
