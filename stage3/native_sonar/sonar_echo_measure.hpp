@@ -52,4 +52,30 @@ inline void feed_echo_sonar(const sensor_msgs::msg::Image::ConstSharedPtr& m,
   }
 }
 
+// Canonical b0_msgs/SonarScan input for the restored SonarError path.  This
+// reproduces the legacy stride-8 beam sample, intensity/range gate and
+// sub-microsecond timestamp layout using the canonical message arrays.
+template <class ScanMsg>
+inline void feed_echo_sonar_scan(const ScanMsg& m,
+                                 const std::function<void(double, uint32_t, double, double)>& emit) {
+  const auto& ranges = m.ranges_m;
+  const auto& intensities = m.intensities;
+  const auto& azimuth = m.azimuth_rad;
+  const size_t n = std::min(std::min(ranges.size(), intensities.size()), azimuth.size());
+  if (n == 0 || m.header.stamp.sec < 0) return;
+  const double max_range = 12.0;
+  const uint64_t stamp_ns =
+      static_cast<uint64_t>(m.header.stamp.sec) * 1000000000ull +
+      static_cast<uint64_t>(m.header.stamp.nanosec);
+  for (size_t j = 0; j < n; j += 8) {
+    if (intensities[j] < 18.0f) continue;
+    const double range = static_cast<double>(ranges[j]);
+    if (!std::isfinite(range) || range < 0.2 || range > max_range) continue;
+    const double heading = static_cast<double>(azimuth[j]);
+    const uint64_t nsec = stamp_ns + static_cast<uint64_t>(j) * 1000ull;
+    emit(static_cast<double>(nsec / 1000000000ull),
+         static_cast<uint32_t>(nsec % 1000000000ull), range, heading);
+  }
+}
+
 }  // namespace b0sonar

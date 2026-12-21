@@ -173,10 +173,25 @@ PYTHONPATH=src python3 -m pytest -q tests/b0
 - 结论：3 组中 raw xy 的均值 scan 臂高约 2.5 cm，但配对差标准差约 2.8 cm，且单轮 tracking_loss 在 27–82 之间波动；mapcorr xy 均值反而略低 0.5 cm，差异同样被波动覆盖。**目前数据不足以认为标准话题路径改变了定位精度**；可认定为功能等价、稳定性仍在同一波动范围，默认继续保留 Image 路径。
 - 汇总文件：`evidence/phase4/echo_scan_source_ab_repeats_20261221.json`。
 
+## SVIn2 native Echo 消费端迁移到标准 SonarScan 话题
+
+- 原生 `stage3/native_sonar` 增加 `B0_SVIN2_ECHO_SCAN=1` 模式：
+  - `Subscriber.cpp` 订阅 `/b0/sensors/sonar/echo/scan`（`b0_msgs/SonarScan`），不再订阅 Echo 原始图像；
+  - `feed_echo_sonar_scan`：用标准消息数组复现旧 stride-8 波束采样/强度量程门限，送入 `SonarError`；
+  - `push_echo_scan`：把标准消息转成 native map factor 的 Ping 点（Omni 仍暂用原始图像）；
+  - `build.py` 链接 `b0_msgs` 生成库，并加入 `install/lib` rpath；
+- `run_b0_live_opti_acoustic.py` 新增 `--echo-sonar-source {image,scan}`（默认 `image`）；
+  - `scan` 模式自动启动 Echo 标准话题 producer，并向 SVIn2 注入 `B0_SVIN2_ECHO_SCAN=1`；
+- 短程 contour survey 验证：
+  - scan 模式 `B0_live_opti_echo_omniscan3d_svin2_scan_short_01`：completed=true，tracking_loss 6 次均恢复；`fls_received=694`，`fls_endpoints=60,993`，SonarError 因子日志达到 **200**；raw/mapcorr xy RMSE 1.9 cm；
+  - image 对照 `..._svin2_scan_short_image_01`：completed=true，tracking_loss 3 次均恢复；`fls_received=688`，`fls_endpoints=60,212`，SonarError 因子日志达到 **300**；raw/mapcorr xy RMSE 2.5 cm；
+  - 宽域 scan 尝试 `svin2_scan_01/02` 分别被 Stonefish -11/clock watchdog 中断（非订阅逻辑失败），中断前已收到 1606/2075 帧并记录 200/400 个因子。
+- 汇总文件：`evidence/phase4/echo_svin2_scan_migration_20261221.json`。
+
 ## 范围与限制
 
 - 新 subscription 已能真实订阅 Stonefish Echo 图像、调用 `on_scan` hook，并发布 `b0_msgs/SonarScan` 标准内部话题；live shadow 中消费者已验证能收到每一帧；
-- 在线 Echo mapping 节点已可选切到标准 `SonarScan` 话题，3 组重复 A/B 功能链已跑通；默认仍是原始 Image 路径，保留回滚；
-- 新 factor 和 compat 层是 Python 参考/黄金实现，还没有接入 Ceres/SVIn2 在线求解器；
-- 旧 SVIn2 native Echo SonarError 仍直接订阅原始 Echo 图像，未切换到 `b0_msgs/SonarScan`；
-- 下一步：继续扩大重复样本数量（或在稳定 GPU/仿真环境上）统计漂移/跟踪稳定性，再评估是否切换默认 Echo mapping 输入，以及把 SVIn2 声纳消费端迁移到标准话题。
+- 在线 Echo mapping 节点可选切到标准 `SonarScan` 话题，3 组重复 A/B 功能链已跑通；默认仍是原始 Image 路径，保留回滚；
+- SVIn2 native Echo 消费端已实现标准话题模式并在短程完成验证，默认仍为 `--echo-sonar-source image`；Omni 原生输入仍未迁移；
+- 宽域 SVIn2 scan 模式因仿真崩溃尚未取得完整完成轮次，需要在稳定环境下补跑；
+- 新 factor 和 compat 层是 Python 参考/黄金实现，还没有接入 Ceres/SVIn2 在线求解器。

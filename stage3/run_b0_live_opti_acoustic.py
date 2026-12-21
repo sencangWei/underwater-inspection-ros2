@@ -100,6 +100,8 @@ def main():
                     help='run the new b0 Echo subscription adapter in shadow mode alongside the legacy cloud node; writes echo_shadow.jsonl/summary')
     ap.add_argument('--echo-scan-source', choices=('image', 'scan'), default='image',
                     help='online Echo mapping consumer input: image = legacy Stonefish Echo Image (default), scan = canonical b0_msgs/SonarScan topic')
+    ap.add_argument('--echo-sonar-source', choices=('image', 'scan'), default='image',
+                    help='SVIn2 Echo sonar consumer input: image = legacy raw Echo Image (default), scan = canonical b0_msgs/SonarScan topic (starts Echo producer)')
     ap.add_argument('--echo-scan-consumer', action='store_true',
                     help='with --echo-shadow, also run the b0_msgs/SonarScan consumer node and record its trace/summary')
     ap.add_argument('--echo-scan-sigma', type=float, default=0.5,
@@ -345,7 +347,7 @@ def main():
                     '--topic', '/b0/sensors/sonar/echo/scan',
                     '--trace', str(result/'echo_scan_consumer.jsonl'),
                     '--summary', str(result/'echo_scan_consumer_summary.json')]
-        elif options.echo_scan_source == 'scan':
+        elif options.echo_scan_source == 'scan' or options.echo_sonar_source == 'scan':
             jobs_out['echo_scan_publisher'] = [
                 sys.executable, str(ROOT/'src/b0/adapters/sim_stonefish/echo_node.py'),
                 '--summary', str(result/'echo_scan_publisher_summary.json')]
@@ -466,6 +468,7 @@ def main():
                     sonar_profile=options.sonar_profile, sonar_layout=sonar_layout.as_dict(),
                     echo_shadow=bool(options.echo_shadow),
                     echo_scan_source=options.echo_scan_source,
+                    echo_sonar_source=options.echo_sonar_source,
                     echo_scan_consumer=bool(options.echo_scan_consumer),
                     simulated_fls_mount=mount_note)
         if loop:
@@ -664,6 +667,8 @@ def main():
                 env['B0_NATIVE_SONAR_MAX_AGE']=str(options.echo_scan_max_age)
             if sonar_echo_restored:
                 env['B0_SVIN2_ECHO_SONAR']='1'
+            if options.echo_sonar_source == 'scan':
+                env['B0_SVIN2_ECHO_SCAN']='1'
             if options.native_fls_orbit:
                 env.update(B0_FLS_FRONT='1', B0_FLS_ORBIT='1', B0_FLS_PLANE='0',
                            B0_FLS_ADAPTIVE='1', B0_FLS_FIXED_UM='12000')

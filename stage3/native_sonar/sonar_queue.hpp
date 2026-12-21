@@ -23,6 +23,14 @@ inline bool enabled() {
   return on;
 }
 
+inline bool echo_scan_enabled() {
+  static const bool on = [] {
+    const char* v = std::getenv("B0_SVIN2_ECHO_SCAN");
+    return v && std::string(v) == "1";
+  }();
+  return on;
+}
+
 inline double max_range() {
   static const double limit = [] {
     const char* v = std::getenv("B0_NATIVE_SONAR_MAX_RANGE");
@@ -117,6 +125,40 @@ inline void receive_omni_port(const sensor_msgs::msg::Image::ConstSharedPtr m) {
 
 inline void receive_omni_stbd(const sensor_msgs::msg::Image::ConstSharedPtr m) {
   decode_image<128>(m, 2, 0.5, 30.0, omni_stbd_arm, omni_stbd_dirs);
+}
+
+// Canonical b0_msgs/SonarScan input for the native sonar map factors.  The
+// message carries body-FRD beam angles/ranges and the profile mount arm; no
+// raw Echo image subscription is needed when B0_SVIN2_ECHO_SCAN=1.
+template <class ScanMsg>
+inline void push_echo_scan(const ScanMsg& m) {
+  const auto& ranges = m.ranges_m;
+  const auto& azimuth = m.azimuth_rad;
+  const auto& elevation = m.elevation_rad;
+  const auto& intensity = m.intensities;
+  const size_t n = std::min(std::min(ranges.size(), azimuth.size()),
+                            std::min(elevation.size(), intensity.size()));
+  if (n == 0 || m.header.stamp.sec < 0) return;
+  Ping ping;
+  ping.ns = uint64_t(m.header.stamp.sec) * 1000000000ULL + m.header.stamp.nanosec;
+  ping.sensor = 0;
+  ping.points.reserve(n / 3);
+  const double ax = m.profile.mount_xyz_m[0];
+  const double ay = m.profile.mount_xyz_m[1];
+  const double az = m.profile.mount_xyz_m[2];
+  for (size_t j = 0; j < n; ++j) {
+    if (intensity[j] < 18.0f) continue;
+    const double range = static_cast<double>(ranges[j]);
+    if (!std::isfinite(range) || range < 0.2 || range > max_range()) continue;
+    const double a = static_cast<double>(azimuth[j]);
+    const double e = static_cast<double>(elevation[j]);
+    const double ce = std::cos(e);
+    ping.points.emplace_back(
+        ax + ce * std::cos(a) * range,
+        ay + ce * std::sin(a) * range,
+        az + std::sin(e) * range);
+  }
+  push(std::move(ping));
 }
 
 #endif  // B0SONAR_ROS

@@ -61,7 +61,8 @@ def compile_cpp(cpp, obj, flags_path, out, defs=()):
     opts = flags(flags_path)
     extra = [ROOT / '.local/sched-deps/root/usr/include',
              ROOT / '.local/stage3-humble/root/usr/include',
-             ROOT / '.local/stage3-humble/root/usr/include/pcl-1.12']
+             ROOT / '.local/stage3-humble/root/usr/include/pcl-1.12',
+             ROOT / 'install/include/b0_msgs']
     ros_inc = ROOT / '.local/stage3-humble/root/opt/ros/humble/include'
     if ros_inc.is_dir():
         for d in sorted(ros_inc.iterdir()):
@@ -86,28 +87,35 @@ rclcpp::Subscription<sensor_msgs::msg::Image>::SharedPtr b0_echo_sub;
 rclcpp::Subscription<sensor_msgs::msg::Image>::SharedPtr b0_omni_port_sub;
 rclcpp::Subscription<sensor_msgs::msg::Image>::SharedPtr b0_omni_stbd_sub;
 rclcpp::Subscription<sensor_msgs::msg::Image>::SharedPtr b0_echo_sonar_sub;
+rclcpp::Subscription<b0_msgs::msg::SonarScan>::SharedPtr b0_echo_scan_sub;
 }
 Subscriber::~Subscriber() {
   b0_echo_sub.reset();
   b0_omni_port_sub.reset();
   b0_omni_stbd_sub.reset();
   b0_echo_sonar_sub.reset();
+  b0_echo_scan_sub.reset();
   imgTransport_.release();
 }''')
     marker = '  if (!node_->has_parameter("synchronized_compressed_images")) {'
     assert sub.count(marker) == 1
     insert = '''  // B0 native Echo + Omniscan3D sonar factors (opt-in via B0_NATIVE_SONAR=1).
+  // With B0_SVIN2_ECHO_SCAN=1 the Echo input is the canonical b0_msgs/SonarScan
+  // topic instead of raw Stonefish Echo images; Omniscan remains raw for now.
+  const bool b0_echo_scan_mode = b0sonar::echo_scan_enabled();
   if (b0sonar::enabled()) {
-    b0_echo_sub = node_->create_subscription<sensor_msgs::msg::Image>(
-        "/bluerov2/optical_acoustic_fls/image", rclcpp::SensorDataQoS(), b0sonar::receive_echo);
+    if (!b0_echo_scan_mode) {
+      b0_echo_sub = node_->create_subscription<sensor_msgs::msg::Image>(
+          "/bluerov2/optical_acoustic_fls/image", rclcpp::SensorDataQoS(), b0sonar::receive_echo);
+    }
     b0_omni_port_sub = node_->create_subscription<sensor_msgs::msg::Image>(
         "/bluerov2/omniscan3d/port/image", rclcpp::SensorDataQoS(), b0sonar::receive_omni_port);
     b0_omni_stbd_sub = node_->create_subscription<sensor_msgs::msg::Image>(
         "/bluerov2/omniscan3d/stbd/image", rclcpp::SensorDataQoS(), b0sonar::receive_omni_stbd);
   }
   // Restored legacy SVIn2 sonar-measurement factor path (opt-in via B0_SVIN2_ECHO_SONAR=1):
-  // Echo image beams are associated with initialized visual landmarks in SonarError.
-  if (b0sonar::echo_sonar_enabled()) {
+  // Echo beams are associated with initialized visual landmarks in SonarError.
+  if (b0sonar::echo_sonar_enabled() && !b0_echo_scan_mode) {
     b0_echo_sonar_sub = node_->create_subscription<sensor_msgs::msg::Image>(
         "/bluerov2/optical_acoustic_fls/image", rclcpp::SensorDataQoS(),
         [this](const sensor_msgs::msg::Image::ConstSharedPtr msg) {
@@ -116,12 +124,27 @@ Subscriber::~Subscriber() {
           });
         });
   }
+  if (b0_echo_scan_mode && (b0sonar::enabled() || b0sonar::echo_sonar_enabled())) {
+    b0_echo_scan_sub = node_->create_subscription<b0_msgs::msg::SonarScan>(
+        "/b0/sensors/sonar/echo/scan", rclcpp::QoS(10),
+        [this](const b0_msgs::msg::SonarScan::ConstSharedPtr msg) {
+          if (b0sonar::echo_sonar_enabled()) {
+            b0sonar::feed_echo_sonar_scan(*msg, [this](double sec, uint32_t nsec, double range, double heading) {
+              vioInterface_->addSonarMeasurement(okvis::Time(sec, nsec), range, heading);
+            });
+          }
+          if (b0sonar::enabled()) {
+            b0sonar::push_echo_scan(*msg);
+          }
+        });
+  }
 '''
     guarded = sub.replace('  if (vioParameters_.sensorList.isSonarUsed) {',
                           '  if (!b0sonar::echo_sonar_enabled() && vioParameters_.sensorList.isSonarUsed) {')
     assert guarded != sub
-    return ('#include <sensor_msgs/msg/image.hpp>\n#include "sonar_queue.hpp"\n'
-            '#include "sonar_echo_measure.hpp"\n' + guarded.replace(marker, insert + marker))
+    return ('#include <b0_msgs/msg/sonar_scan.hpp>\n#include <sensor_msgs/msg/image.hpp>\n'
+            '#include "sonar_queue.hpp"\n#include "sonar_echo_measure.hpp"\n'
+            + guarded.replace(marker, insert + marker))
 
 
 def patch_estimator(source):
@@ -204,10 +227,25 @@ def build():
         else:
             mapped.append(remap(token))
     libdirs = ['-L', str(ROOT / '.local/stage3-humble/root/usr/lib/x86_64-linux-gnu'),
-               '-L', str(ROOT / '.local/sched-deps/root/usr/lib/x86_64-linux-gnu')]
+               '-L', str(ROOT / '.local/sched-deps/root/usr/lib/x86_64-linux-gnu'),
+               '-L', str(ROOT / 'install/lib')]
     mapped = [mapped[0], *libdirs, *mapped[1:]]
+    b0_msgs_libs = [
+        ROOT / 'install/lib' / f'libb0_msgs__rosidl_{suffix}.so'
+        for suffix in (
+            'generator_c',
+            'typesupport_fastrtps_c',
+            'typesupport_introspection_c',
+            'typesupport_c',
+            'typesupport_fastrtps_cpp',
+            'typesupport_introspection_cpp',
+            'typesupport_cpp',
+        )
+    ]
+    mapped += [str(p) for p in b0_msgs_libs]
     mapped += ['-Wl,-rpath,' + str(ROOT / '.local/stage2-svin2-acceptance/build'),
-               '-Wl,-rpath,' + str(ROOT / '.local/stage3-humble/root/usr/lib/x86_64-linux-gnu')]
+               '-Wl,-rpath,' + str(ROOT / '.local/stage3-humble/root/usr/lib/x86_64-linux-gnu'),
+               '-Wl,-rpath,' + str(ROOT / 'install/lib')]
     subprocess.run(mapped, cwd=obuild, check=True)
     meta = dict(binary=str(target), sha256=sha(target),
                 subscriber_sha256=sha(out / 'Subscriber.cpp'),

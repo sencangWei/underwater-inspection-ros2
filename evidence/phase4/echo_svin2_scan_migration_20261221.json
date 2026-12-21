@@ -1,0 +1,51 @@
+{
+  "purpose": "SVIn2 native Echo consumer migrated to canonical b0_msgs/SonarScan topic (B0_SVIN2_ECHO_SCAN=1) and validated on short contour survey",
+  "implementation": {
+    "runner_flag": "--echo-sonar-source {image,scan}",
+    "native_env": "B0_SVIN2_ECHO_SCAN=1",
+    "topic": "/b0/sensors/sonar/echo/scan",
+    "native_logic": "Subscriber reads b0_msgs/SonarScan; feed_echo_sonar_scan emits stride-8 (range, heading) SonarError measurements; push_echo_scan feeds native map factors; raw Echo Image subscription disabled for Echo when scan mode enabled. Omni remains raw image for now."
+  },
+  "short_scan_arm": {
+    "run": "B0_live_opti_echo_omniscan3d_svin2_scan_short_01",
+    "completed": true,
+    "tracking_loss_count": 6,
+    "tracking_recovery_count": 6,
+    "fls_received": 694,
+    "fls_integrated": 545,
+    "fls_endpoints": 60993,
+    "sonar_factor_count_logged": 200,
+    "raw_xy_rmse_m": 0.019,
+    "mapcorr_xy_rmse_m": 0.019,
+    "publisher_summary": {
+      "frames": 694,
+      "published_scans": 694,
+      "valid_beams": 62906,
+      "compat_measurements": 7825,
+      "decode_errors": 0,
+      "timestamp_regressions": 0,
+      "decode_ms_p50": 0.35081,
+      "decode_ms_p95": 0.5476518,
+      "decode_ms_max": 0.831918
+    }
+  },
+  "short_image_arm": {
+    "run": "B0_live_opti_echo_omniscan3d_svin2_scan_short_image_01",
+    "completed": true,
+    "tracking_loss_count": 3,
+    "tracking_recovery_count": 3,
+    "fls_received": 688,
+    "fls_integrated": 533,
+    "fls_endpoints": 60212,
+    "sonar_factor_count_logged": 300,
+    "raw_xy_rmse_m": 0.025,
+    "mapcorr_xy_rmse_m": 0.025
+  },
+  "wide_attempts": {
+    "note": "Wide scan-arm attempts svin2_scan_01 and svin2_scan_02 were interrupted by Stonefish -11 / clock watchdog; native Echo scan path still delivered 1606/2075 frames and logged factors 200/400 before environmental failure. Short runs completed."
+  },
+  "result": {
+    "functional_migration_passed": true,
+    "default_echo_sonar_source": "image"
+  }
+}
