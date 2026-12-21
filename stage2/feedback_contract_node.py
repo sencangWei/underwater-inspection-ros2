@@ -70,7 +70,9 @@ class FeedbackNode(Node):
                                          allow_status_covariance=args.allow_status_covariance,
                                          horizontal_marginals=args.horizontal_marginals,
                                          density=args.density,gravity=args.gravity,
-                                         svin2_motion_guard=os.environ.get('STAGE2_SVIN2_MOTION_GUARD','0'))
+                                         svin2_motion_guard=os.environ.get('STAGE2_SVIN2_MOTION_GUARD','0'),
+                                         calibrate_covariance=(args.calibrate_covariance or
+                                                               os.environ.get('STAGE2_CALIBRATED_COVARIANCE')=='1'))
         self.trace = trace
         self.selection = args.feedback_source
         self.dispatch_on_pair = args.dispatch_on_pair
@@ -100,6 +102,7 @@ class FeedbackNode(Node):
                     pressure_input=args.pressure,truth_comparison=args.truth_comparison,
                     require_source_status=not args.source_status_optional,allow_status_covariance=args.allow_status_covariance,
                     horizontal_marginals=args.horizontal_marginals,
+                    covariance_calibrated=self.contract.calibrate_covariance,
                     odom_output=FEEDBACK_ODOM,status_output=FEEDBACK_STATUS,depth_output=DEPTH_PRESSURE,
                     **({'svin2_motion_guard_mode':self.contract.svin2_motion_guard} if self.contract.motion else {}),
                     pressure_forward_output=SVIN2_PRESSURE if self.to_svin2 else None,
@@ -221,6 +224,8 @@ def parse_args():
                         help='admit provenanced exact-stamp source-frame covariance if it is not in odometry')
     parser.add_argument('--horizontal-marginals',action='store_true',
                         help='accept native x/y/heading marginals; explicit independent pressure control required')
+    parser.add_argument('--calibrate-covariance',action='store_true',
+                        help='apply the documented drift-aware SVIn2 pose-covariance calibration')
     parser.add_argument('--publish-svin2-pressure',action='store_true',
                         help='provide a separately interruptible mirror from the same physical pressure source')
     args = parser.parse_args()

@@ -19,6 +19,31 @@
       "chi2_95_coverage": 0.04446460980036298,
       "normalized_component_rms": 13.648793785417107
     },
+    "calibrated": {
+      "xy": {
+        "mean_predicted_std_m": 0.125546700341113,
+        "nees_mean": 0.8226467729752042,
+        "nees_median": 0.4631243279173977,
+        "nees_p95": 3.788056038231031,
+        "chi2_95_coverage": 1.0
+      },
+      "yaw": {
+        "mean_predicted_std_deg": 0.42759661362597,
+        "nees_mean": 1.271068101066399,
+        "chi2_95_coverage": 0.9741379310344828
+      },
+      "metadata": {
+        "horizontal_base_scale": 1.0,
+        "horizontal_drift_std_per_s_m": 0.00075,
+        "yaw_base_scale": 500.0,
+        "yaw_drift_std_per_s_rad": 1e-05,
+        "calibration_runs": [
+          "B0_live_opti_echo_sonar_ab_on_04",
+          "B0_live_opti_echo_sonar_ab_off_01"
+        ],
+        "note": "Diagnostic drift-aware inflation of local SVIn2 covariance; not a sensor model"
+      }
+    },
     "yaw": {
       "error_rms_deg": 0.35562758305741743,
       "mean_predicted_std_deg": 0.018660156117101853,
@@ -50,6 +75,31 @@
       "nees_max": 17357.193290238552,
       "chi2_95_coverage": 0.051248357424441525,
       "normalized_component_rms": 27.555139497314524
+    },
+    "calibrated": {
+      "xy": {
+        "mean_predicted_std_m": 0.1296188748721361,
+        "nees_mean": 1.9611407753762125,
+        "nees_median": 1.8084128659688945,
+        "nees_p95": 4.408776204489352,
+        "chi2_95_coverage": 1.0
+      },
+      "yaw": {
+        "mean_predicted_std_deg": 0.4388524314827547,
+        "nees_mean": 1.3654023130445565,
+        "chi2_95_coverage": 0.9509417433201928
+      },
+      "metadata": {
+        "horizontal_base_scale": 1.0,
+        "horizontal_drift_std_per_s_m": 0.00075,
+        "yaw_base_scale": 500.0,
+        "yaw_drift_std_per_s_rad": 1e-05,
+        "calibration_runs": [
+          "B0_live_opti_echo_sonar_ab_on_04",
+          "B0_live_opti_echo_sonar_ab_off_01"
+        ],
+        "note": "Diagnostic drift-aware inflation of local SVIn2 covariance; not a sensor model"
+      }
     },
     "yaw": {
       "error_rms_deg": 0.41945417554767267,

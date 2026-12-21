@@ -101,6 +101,8 @@ def main():
                     help='restore legacy native FLS adaptive orbit factor (forces legacy profile, 20 Hz FLS and b0-fls-front binary)')
     ap.add_argument('--native-echo-sonar', action='store_true',
                     help='explicit alias for the restored SVIn2 SonarError measurement factor using Echo beams (same as --sonar-factors on)')
+    ap.add_argument('--covariance-calibration', choices=('calibrated','raw'), default='calibrated',
+                    help='SVIn2 pose covariance forwarded to planners: drift-aware calibrated (default) or raw local marginal')
     ap.add_argument('--rtab-pose-feedback', action='store_true', help='feed RTAB-Map map->odom correction back into pilot pose')
     ap.add_argument('--rtabmap-memory-thr', type=int, default=100, help='RTAB-Map Rtabmap/MemoryThr: max working-memory nodes (0=unlimited; default 100)')
     ap.add_argument('--rtabmap-time-thr', type=float, default=150.0, help='RTAB-Map Rtabmap/TimeThr ms: max map update time before moving nodes to LTM (0=unlimited)')
@@ -415,9 +417,10 @@ def main():
                       if loop else 'existing box-facing multiview')
         mount_note = ('forward downward vertical fan diagnostic' if options.sonar_profile == 'legacy' else
                       'Echo forward 120x20 deg 256-beam horizontal fan + Omniscan3D dual 90 deg side-scan fans, '
-                      'front-centre below nose, 12 deg down tilt')
+                      'underbody-centre (x=0,y=0,z=0.22 FRD), 45 deg forward-outward yaw, 12 deg down tilt')
         mode = dict(route=route_name, imu_profile=options.imu_profile,
                     sonar_factors='echo' if sonar_echo_restored else 'map' if sonar_map_factors else 'off',
+                    covariance_calibration=options.covariance_calibration,
                     native_fls_orbit=options.native_fls_orbit, native_echo_sonar=sonar_echo_restored,
                     native_svin2_binary=str(runner.NATIVE) if getattr(runner, 'NATIVE', None) else None,
                     isolated_recovery_deadline_s=route.RECOVERY_DEADLINE_S if route else RECOVERY_DEADLINE_S,
@@ -624,6 +627,7 @@ def main():
                 env.update(X_HOLD_REPLAY_SETTINGS)
         if label=='router':
             argv=[*argv,'--dispatch-on-pair']
+            env['STAGE2_CALIBRATED_COVARIANCE']='1' if options.covariance_calibration=='calibrated' else '0'
         if label=='stonefish':
             for name,command in jobs(output,output/'config_snapshot').items():
                 spawn(log,processes,name,pin_cpus(name,command),optical_env)

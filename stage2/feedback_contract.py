@@ -16,6 +16,8 @@ from scipy.spatial.transform import Rotation
 from local_ned_feedback import (BODY_FRAME, LOCAL_FRAME, GaugePressure,
                                 LocalNedFeedback, WorldOdom)
 from time_contract import TimeContract
+from covariance_calibration import (calibrate_pose_covariance,
+                                    calibrate_horizontal_covariance)
 
 
 FEEDBACK_ODOM = '/stage2/feedback/odometry'
@@ -188,7 +190,8 @@ class FeedbackContract:
 
     def __init__(self, mode, *, truth_comparison=False, require_source_status=True,
                  allow_status_covariance=False, horizontal_marginals=False,
-                 density=1031., gravity=9.81, session_id=None, svin2_motion_guard='0'):
+                 density=1031., gravity=9.81, session_id=None, svin2_motion_guard='0',
+                 calibrate_covariance=False):
         if mode not in MODES or (mode=='truth' and not truth_comparison):
             raise ValueError('truth is only available in an explicit comparison')
         if (not all(isfinite(x) and x>0 for x in (density,gravity)) or
@@ -205,6 +208,7 @@ class FeedbackContract:
         self.require_source_status = require_source_status and mode!='truth'
         self.allow_status_covariance = allow_status_covariance
         self.horizontal_marginals = horizontal_marginals
+        self.calibrate_covariance = bool(calibrate_covariance) and mode=='svin2'
         self.density, self.gravity = density,gravity
         self.clock = TimeContract(session_id=session_id)
         self.clock_wall_ns = None
@@ -322,6 +326,7 @@ class FeedbackContract:
                     self.clock.clock_ns,density_kg_m3=self.density,gravity_m_s2=self.gravity,align_heading=True)
                 self.anchor_pressure_ns = g.stamp_ns
             local = self.anchor.convert(s,self.clock.clock_ns)
+            elapsed_covariance_s = max(0., (odom.stamp_ns - self.anchor.origin_stamp_ns) / 1e9)
             position,quaternion,linear,angular = local.position,local.orientation_xyzw,local.linear_body,local.angular_body
             pose_rotation,twist_rotation = self.anchor.local_from_world.as_matrix(),rotation.inv().as_matrix()
         else:
@@ -333,6 +338,7 @@ class FeedbackContract:
             position,quaternion = heading.apply(p-origin),(heading*rotation).as_quat()
             linear,angular = v,w
             pose_rotation,twist_rotation = heading.as_matrix(),np.eye(3)
+            elapsed_covariance_s = 0.
         if horizontal_only:
             forward = rotation.apply([1.,0.,0.])[:2]
             forward /= np.linalg.norm(forward)
@@ -343,11 +349,18 @@ class FeedbackContract:
             # raw orientation, so invert that operation before using body Z.
             angular = (0.,0.,float((twist_rotation@w)[2]))
             pose_covariance = rotate_horizontal_covariance(matrices[0],pose_rotation[:2,:2],-1.)
+            if native and self.calibrate_covariance:
+                full = np.asarray(pose_covariance).reshape(6, 6)
+                axes = np.ix_([0, 1, 5], [0, 1, 5])
+                full[axes] = calibrate_horizontal_covariance(full[axes], elapsed_covariance_s)
+                pose_covariance = tuple(full.ravel())
             twist_covariance = rotate_horizontal_covariance(matrices[1],world_to_body_xy,1.)
         elif matrices is None:  # Explicit truth comparison. Never imply zero uncertainty about an estimate.
             pose_covariance,twist_covariance = odom.pose_covariance,odom.twist_covariance
         else:
             pose_covariance = rotate_covariance(matrices[0],pose_rotation)
+            if native and self.calibrate_covariance:
+                pose_covariance = tuple(calibrate_pose_covariance(pose_covariance, elapsed_covariance_s))
             twist_covariance = rotate_covariance(matrices[1],twist_rotation)
         return RawOdom(odom.stamp_ns,LOCAL_FRAME,BODY_FRAME,tuple(position),tuple(quaternion),tuple(linear),
                        tuple(angular),tuple(pose_covariance),tuple(twist_covariance))
@@ -421,7 +434,8 @@ class FeedbackContract:
                       depth_reason=depth_reason,depth_time_meta=pressure_meta,
                       depth_variance_m2=pressure.variance_pa2/(sz*sz) if pressure and pressure.variance_pa2>0 else None,
                       svin2_pressure_forwarding=pressure is not None and self.forward_pressure,
-                      covariance_source=origin, truth_comparison=self.mode=='truth',
+                      covariance_source=origin, covariance_calibrated=self.calibrate_covariance,
+                      truth_comparison=self.mode=='truth',
                       pressure_datum_ns=self.anchor_pressure_ns)
         status.update(motion_status)
         return Snapshot(status,odometry)

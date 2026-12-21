@@ -9,12 +9,17 @@ import json
 import math
 from pathlib import Path
 import sqlite3
+import sys
 
 import numpy as np
 from nav_msgs.msg import Odometry
 from rclpy.serialization import deserialize_message
 
 from local_mapping_odom import source_ns
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'stage2'))
+from covariance_calibration import (METADATA as CALIBRATION_METADATA,
+                                    calibrate_pose_covariance)
 
 
 TRUTH = '/bluerov2/odometry'
@@ -55,7 +60,7 @@ def score_run(run):
     if not np.all(np.diff(truth[:, 0]) > 0):
         raise ValueError('non-monotonic truth clock')
     # Use feedback samples that have positive-definite horizontal covariance.
-    stamps, pos, yaw_fb, covs, yaw_vars = [], [], [], [], []
+    stamps, pos, yaw_fb, covs, yaw_vars, full_covs = [], [], [], [], [], []
     for stamp, x, y, z, yaw_value, cov in feedback:
         c = cov[np.ix_([0, 1], [0, 1])]
         if (np.isfinite(c).all() and np.all(np.diag(c) > 0)
@@ -65,6 +70,7 @@ def score_run(run):
             yaw_fb.append(yaw_value)
             covs.append(c)
             yaw_vars.append(cov[5, 5])
+            full_covs.append(cov)
     if len(stamps) < 10:
         raise ValueError('insufficient valid covariance samples')
     stamps = np.asarray(stamps, dtype=float)
@@ -84,12 +90,25 @@ def score_run(run):
     truth_local = np.column_stack((cy*dx + sy*dy, -sy*dx + cy*dy))
     error = pos - truth_local
     nees = np.empty(len(stamps))
-    for i, (e, c) in enumerate(zip(error, covs)):
+    calibrated_nees = np.empty(len(stamps))
+    calibrated_covs = []
+    elapsed = (stamps - stamps[0]) / 1e9
+    for i, (e, c, cov_full) in enumerate(zip(error, covs, full_covs)):
         nees[i] = float(e @ np.linalg.solve(c, e))
+        cal = calibrate_pose_covariance(cov_full, elapsed[i])
+        cal_xy = cal[np.ix_([0, 1], [0, 1])]
+        calibrated_covs.append(cal_xy)
+        calibrated_nees[i] = float(e @ np.linalg.solve(cal_xy, e))
+    calibrated_covs = np.asarray(calibrated_covs)
     # Yaw covariance is index 5 in the same local frame.
     truth_yaw_local = truth_rows[:, 3] - yaw0
     yaw_err = np.angle(np.exp(1j * (yaw_fb - truth_yaw_local)))
     yaw_nees = (yaw_err ** 2) / yaw_var
+    calibrated_yaw_var = []
+    for i, cov_full in enumerate(full_covs):
+        cal = calibrate_pose_covariance(cov_full, elapsed[i])
+        calibrated_yaw_var.append(cal[5, 5])
+    calibrated_yaw_nees = (yaw_err ** 2) / np.asarray(calibrated_yaw_var)
 
     result = dict(
         run=run.name,
@@ -108,6 +127,21 @@ def score_run(run):
             nees_max=float(np.max(nees)),
             chi2_95_coverage=float(np.mean(nees <= CHI2_2_95)),
             normalized_component_rms=float(np.sqrt(np.mean(error**2 / (np.diagonal(covs, axis1=1, axis2=2) + 1e-30)))),
+        ),
+        calibrated=dict(
+            xy=dict(
+                mean_predicted_std_m=float(np.mean(np.sqrt(np.trace(calibrated_covs, axis1=1, axis2=2)))),
+                nees_mean=float(np.mean(calibrated_nees)),
+                nees_median=float(np.median(calibrated_nees)),
+                nees_p95=float(np.percentile(calibrated_nees, 95)),
+                chi2_95_coverage=float(np.mean(calibrated_nees <= CHI2_2_95)),
+            ),
+            yaw=dict(
+                mean_predicted_std_deg=float(np.degrees(np.mean(np.sqrt(calibrated_yaw_var)))),
+                nees_mean=float(np.mean(calibrated_yaw_nees)),
+                chi2_95_coverage=float(np.mean(calibrated_yaw_nees <= CHI2_1_95)),
+            ),
+            metadata=CALIBRATION_METADATA,
         ),
         yaw=dict(
             error_rms_deg=float(np.degrees(np.sqrt(np.mean(yaw_err**2)))),
