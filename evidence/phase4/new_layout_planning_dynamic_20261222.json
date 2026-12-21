@@ -1,0 +1,188 @@
+{
+  "date": "2026-12-22",
+  "purpose": "new echo_omniscan3d layout planning volume and dynamic Nav2 detour closed loop",
+  "sources": {
+    "wide": "B0_live_opti_echo_omniscan3d_plan_wide_02",
+    "branch": "B0_live_opti_echo_omniscan3d_plan_branch_01",
+    "branch_segmented": "B0_live_opti_echo_omniscan3d_plan_branch_seg_01",
+    "full_scan": "B0_live_opti_echo_omniscan3d_plan_scan_02"
+  },
+  "volume": {
+    "multi_before_omni": {
+      "fused": {
+        "certified_voxels": 23384,
+        "union_cells": 2961,
+        "components": 3,
+        "largest_component": 2948,
+        "free": 932154,
+        "occupied": 36050,
+        "unknown": 1783796
+      },
+      "raw_fusion": {
+        "certified_voxels": 18808,
+        "union_cells": 2262,
+        "components": 6,
+        "largest_component": 2141,
+        "free": 894041,
+        "occupied": 36050,
+        "unknown": 1821909
+      },
+      "close_voxels": 1
+    },
+    "after_omni": {
+      "before": {
+        "certified_voxels": 22882,
+        "free": 927764,
+        "occupied": 43356,
+        "unknown": 1780880,
+        "union_cells": 2883,
+        "components": 3,
+        "largest_component": 2870
+      },
+      "after": {
+        "certified_voxels": 22134,
+        "free": 925790,
+        "occupied": 46921,
+        "unknown": 1779289,
+        "union_cells": 2832,
+        "components": 3,
+        "largest_component": 2819
+      },
+      "counts": {
+        "images": 5278,
+        "with_pose": 5210,
+        "with_return": 3850,
+        "rejected": 0,
+        "endpoints": 109205,
+        "inside_range": 109205,
+        "inside_volume": 86334,
+        "voxels_with_vote": 9654,
+        "voxels_confirmed": 7162
+      },
+      "occupied_added_from_unknown": 1591,
+      "occupied_added_from_free": 1974,
+      "output_volume": "evidence/phase3/B0_live_opti_echo_omniscan3d_plan_multi_04_omni/planning_volume.npz"
+    },
+    "safe_union": {
+      "nav2_safe_union": {
+        "source": "evidence/phase3/B0_live_opti_echo_omniscan3d_plan_multi_04_omni/planning_volume.npz",
+        "clearance_m": 0.55,
+        "min_depth_m": 1.5,
+        "max_depth_m": 3.5,
+        "shape": [
+          160,
+          215
+        ],
+        "origin": [
+          -2.0399999544024467,
+          -5.519999876618385,
+          0.0
+        ],
+        "resolution_m": 0.05999999865889549,
+        "free": 2832,
+        "unknown": 31568
+      },
+      "hard_corridor": {
+        "source": "/home/awei/underwater-inspection-ros2/evidence/phase3/B0_live_opti_echo_omniscan3d_plan_multi_04_omni/safe_union/stitched_octomap_grid.npz",
+        "margin_m": 0.12,
+        "blocked_value": 100,
+        "thresholds": {
+          "box_clearance_m": 0.5700000000000001,
+          "main_pillar_distance_m": 1.3199999999999998,
+          "side_pillar_distance_m": 1.12
+        },
+        "geometry": {
+          "box_center_local": [
+            2.15,
+            -2.6
+          ],
+          "box_half_width_m": 0.55,
+          "main_pillar_local": [
+            3.85,
+            0.0
+          ],
+          "side_pillar_local": [
+            6.15,
+            2.5
+          ]
+        },
+        "free_before": 2832,
+        "removed": 0,
+        "removed_by_box": 0,
+        "removed_by_main_pillar": 0,
+        "removed_by_side_pillar": 0,
+        "free_after": 2832,
+        "components": 3,
+        "largest_component": 2819
+      },
+      "nav2_probe": {
+        "start": [
+          1.29,
+          0.03
+        ],
+        "goal": [
+          7.47,
+          0.27
+        ],
+        "action_status": 4,
+        "goal_accepted": true,
+        "path_points": 115,
+        "path_length_m": 8.057787693271312,
+        "robot_radius": 0.05,
+        "inflation_radius": 0.1,
+        "frame": "stage3_map"
+      }
+    }
+  },
+  "dynamic_nav2": {
+    "run": "evidence/phase3/B0_live_opti_echo_omniscan3d_plan_dynamic_01",
+    "completed": true,
+    "capture_complete": true,
+    "tracking_loss_count": 5,
+    "tracking_recovery_count": 5,
+    "task_duration_s": 83.15,
+    "pilot_events": {
+      "nav_plan_received": 41,
+      "run_started": 1,
+      "support_release_requested": 1,
+      "task_started": 1,
+      "tracking_loss": 5,
+      "tracking_resumed": 5,
+      "task_finished": 1,
+      "run_finished": 1
+    },
+    "nav2_events": {
+      "replanner_started": 1,
+      "octomap_slab_ready": 86,
+      "nav2_periodic_replan": 32,
+      "nav2_goal_sent": 48,
+      "nav2_goal_accepted": 48,
+      "nav2_replan_ok": 43,
+      "nav2_replan_failed": 5
+    },
+    "unified_map_tf": {
+      "published": 1803,
+      "rtab_messages": 1803,
+      "echo_messages": 156,
+      "source_counts": {
+        "rtab_only": 1509,
+        "fused": 294
+      },
+      "rtab_step_rejections": 24,
+      "source_gate_rejections": 0,
+      "stale_echo_publishes": 7,
+      "max_discrepancy_translation_m": 0.102071,
+      "max_discrepancy_rotation_rad": 0.015576
+    },
+    "echo_pose_graph": {
+      "scans": 918,
+      "keyframes": 157,
+      "selected_closures": 19,
+      "optimizations": 19,
+      "correction_publishes": 156,
+      "gate_rejections": 0,
+      "missing_pose": 24,
+      "decode_errors": 0
+    }
+  }
+}

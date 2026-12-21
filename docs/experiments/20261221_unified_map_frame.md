@@ -113,6 +113,7 @@ Echo 输入:   stage3_map -> stage3_odom  发布到 /stage3/echo_pose_graph/map_
 - 只融合 2D x/y/yaw，z 与 roll/pitch 仍直接来自 RTAB，尚未融合深度漂移；
 - 宽域长跑多次被仿真 `tracking_loss` / `survey_clock_watchdog` 中断，重复宽域 A/B 和多轮完成样本仍不足；
 - 融合权重 0.5 和门限基于现有两轮宽域/两轮短程数据选择，存在过拟合单批路线的风险。
+- 2026-12-22 已基于新布局完整地图完成 planning volume 与动态 Nav2 闭环，详见 `docs/experiments/20261222_new_layout_planning_dynamic_nav.md`。
 
 ## 复现
 

@@ -235,6 +235,7 @@ PYTHONPATH=src python3 -m pytest -q tests/b0
   - 其他宽域尝试中 `unified_02` 完成，`unified_01/03/04/05/06` 因仿真 tracking_loss 恢复超时或 survey_clock_watchdog 未完成，不作为完成验收；
   - 后续稳定环境 3 组宽域重复 A/B（基线 `uf_baseline_07` + 3 对 default/unified）：所有计入运行 completed=true；unified 的 Echo 回环 132/144/151、统一 TF fused 1577/1572/1633、RTAB 跳变门限 555/1038/600、源门限拒绝 0；同 run 内 mapcorr−raw 的 xy RMSE default +1.24±0.44 cm、unified −1.52±0.66 cm，unified 相对 default 配对收益 −2.77±0.66 cm；详见 `docs/experiments/20261221_unified_frame_ab_repeats.md`；
 - `tests/b0` 现有姿态图、在线 tracker、融合核心和统一 TF 节点测试；详细记录见 `docs/experiments/20261221_echo_pose_graph_offline.md`、`docs/experiments/20261221_echo_pose_graph_online.md` 和 `docs/experiments/20261221_unified_map_frame.md`。
+- 新布局 planning volume 与动态 Nav2 闭环（2026-12-22）：用 `--rtabmap-memory-thr 0 --rtabmap-time-thr 0` 的宽域/分支/分段/全扫描 4 轮新布局完整图，Echo 自由空间 + Omni port/stbd 占据端点融合得到 `plan_multi_04_omni`（free 925,790 / occupied 46,921 / certified 22,134 / safe-union 2,832，主连通 2,819，起点目标同分量）；静态 Nav2 探测 115 点/8.058 m 走南侧分支；动态障碍闭环 `B0_live_opti_echo_omniscan3d_plan_dynamic_01` completed=true、5 次 tracking_loss 全部恢复、Nav2 48 请求 43 成功、pilot 41 次深度剖面路径更新并到达目标；修复 `fuse_fls_free_space.py` 缺少 `SUSPECT` 导入；详见 `docs/experiments/20261222_new_layout_planning_dynamic_nav.md`。
 
 ## 范围与限制
 

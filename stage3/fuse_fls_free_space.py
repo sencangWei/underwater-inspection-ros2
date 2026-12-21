@@ -23,7 +23,7 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / 'stage4'))
 
 import sonar_hardware
-from fls_free import MARGIN_M, free_ranges
+from fls_free import MARGIN_M, SUSPECT, free_ranges
 from live_opti_acoustic_cloud import fan_directions, pose_at, pose_values, source_ns
 from local_mapping_odom import BODY, ODOM
 from volume_planner import CertifiedSpace, FREE, OCCUPIED, UNKNOWN, Volume

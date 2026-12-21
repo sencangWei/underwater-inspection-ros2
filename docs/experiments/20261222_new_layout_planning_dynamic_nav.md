@@ -1,0 +1,141 @@
+# 20261222 新声纳布局 planning volume 与动态 Nav2 闭环
+
+状态：completed
+最后验证：2026-12-22
+
+## 问题与假设
+
+- 要验证的问题：在 `echo_omniscan3d` 新布局（前向 Echo + 机底中心 Omni port/stbd）和统一 `stage3_map` frame 下，能否重新生成可用的 3D planning volume、2D 安全底图和初始路径，并跑通带移动障碍的在线 Nav2 绕行闭环。
+- 假设：
+  1. 用 `--rtabmap-memory-thr 0 --rtabmap-time-thr 0` 保留完整 RTAB 地图，再叠加 Echo 自由空间与 Omni 占据端点，可以得到比默认工作内存窗口更完整的 3D planning volume；
+  2. 统一 frame + 多轮观测融合可以把安全区连接到目标点并形成绕行分支；
+  3. 动态障碍闭环应使用已验证的 3D slab 静态过滤 + 时间一致性确认 + 深度剖面 Nav2 路径。
+
+## 数据来源与处理流程
+
+1. **完整地图采集（新布局、原速 1×、统一 frame）**：
+   - 宽域：`B0_live_opti_echo_omniscan3d_plan_wide_02`（`--wide-survey`，completed=true，tracking_loss 57 全部恢复）；
+   - 南侧分支：`B0_live_opti_echo_omniscan3d_plan_branch_01`（`--wide-survey --wide-second-branch`，completed=true，loss 41）；
+   - 分支分段观测：`B0_live_opti_echo_omniscan3d_plan_branch_seg_01`（`--wide-survey --wide-second-branch --wide-segmented`，completed=true，loss 57）；
+   - 站点 360° 扫描：`B0_live_opti_echo_omniscan3d_plan_scan_02`（`--wide-survey --wide-full-scan`，completed=true，loss 61）；
+   - 均使用 `--rtabmap-memory-thr 0 --rtabmap-time-thr 0 --echo-pose-graph-feedback`，保留完整 `/stage3/map/octomap_full`。
+   - 失败轮：`plan_wide_01_failed` 因 Stonefish `-11` 中止；`plan_scan_01_failed` 因 tracking_loss 恢复超时中止；不计入。
+2. **RTAB native ColorOcTree → local_ned planning volume**：`stage3/run_native_3d_plan.py --derived .../raw`。
+3. **Echo 自由空间雕刻**：`stage3/fuse_fls_free_space.py`（新布局 Echo 256 束/120°/20 m，`--min-votes 2`）；站点扫描轮使用 `--no-return-range 2.0`（与历史 scan 观测一致，无回波只在短程 2 m 内按自由计）。
+   - 顺手修复工具缺陷：当前 `fuse_fls_free_space.py` 的 `no_return_limits()` 使用了 `SUSPECT` 但漏导入；已补 `from fls_free import MARGIN_M, SUSPECT, free_ranges`（修改前备份在 `.local/backups/planning-volume-20261222/`）。
+4. **多轮可信融合**：`stage3/fuse_multi_run_volume.py --close-voxels 1`（只在 base `UNKNOWN` 中填入其他轮观测；`OCCUPIED` 不被闭运算改写）。
+5. **Omni 3D 占据端点融合**：`stage3/fuse_omniscan3d_volume.py`（min_votes=2，min_peak=18，max_range=12 m），依次融合宽域轮和分支分段轮的 Omni port/stbd 端点。
+6. **2D 安全底图**：`stage3/project_native_volume_safe_union.py --clearance 0.55 --min-depth 1.5 --max-depth 3.5`（0.55 m 整艇净空不变）。
+7. **硬走廊检查**：`stage3/mask_hard_safety_corridor.py --margin 0.12`。
+8. **静态 Nav2 探测与动态闭环**：`stage3/run_live_map_nav2_probe.py` 生成初始路径，再跑 `stage3/run_b0_live_opti_acoustic.py` 动态 Nav2。
+
+## 规划体与安全底图结果
+
+### 单轮 native / Echo 自由空间
+
+| 运行 | native free / occupied | Echo 融合后 certified / safe-union / largest |
+|---|---:|---:|
+| `plan_wide_02` | 309,837 / 11,554 | 14,715 / 1,277 / 936（单轮 2 个分量） |
+| `plan_branch_01` | 290,681 / 13,007 | 3,683 / 752 / 749 |
+| `plan_branch_seg_01` | 377,359 / 17,577 | 9,513 / 991 / 989 |
+| `plan_scan_02`（no-return 2 m） | 678,488 free（融合后） | certified 16 / safe-union 12（补充观测源） |
+
+### 多轮融合与 Omni 占据层
+
+- 先用宽域轮作为 base 融合四轮，safe-union 3,657 格但分成 3 个分量，最大 1,962 格，起点和目标点不连通；
+- 改用 `branch_seg_01_fls_free` 作为 base，加入 `branch_01`、`wide_02`、`scan_02`，`--close-voxels 1`：
+  - certified **23,384**，safe-union **2,961**，主连通分量 **2,948** 格（起点 `(1.29,0.03)` 和目标 `(7.47,0.27)` 均在主分量中）；
+  - free 932,154、occupied 36,050、unknown 1,783,796。
+- 再融合新布局 Omni port/stbd 占据端点：
+  - 宽域 bag：images 4,800、with_pose 4,760、with_return 3,359、endpoints 161,094、inside_volume 138,264、voxels_with_vote 11,357、confirmed 8,658；
+  - 分支分段 bag：images 5,278、with_pose 5,210、with_return 3,850、endpoints 109,205、inside_volume 86,334、voxels_with_vote 9,654、confirmed 7,162；
+  - 最终 `plan_multi_04_omni`：occupied 36,050 → **46,921**；certified 23,384 → **22,134**；safe-union 2,961 → **2,832**；主连通分量 **2,819** 格，仍然包含起点和目标点；
+  - free 925,790、unknown 1,779,289。
+- 2D 安全图：shape `160 × 215`、0.06 m、stage3_map origin `[-2.04, -5.52]`、free 2,832、unknown 31,568；`mask_hard_safety_corridor --margin 0.12` 未移除额外自由格（removed 0），仍主连通 2,819 格。
+
+### 静态 Nav2 探测
+
+- 起点 `(1.29, 0.03)` → 目标 `(7.47, 0.27)`，`robot_radius=0.05`、`inflation_radius=0.10`；
+- `action_status=4`、路径 **115 点、长度 8.058 m**；路径 y 最低到 **-1.65 m**，确实走南侧绕行分支；
+- 初始路径文件：`evidence/phase3/B0_live_opti_echo_omniscan3d_plan_multi_04_omni/nav2_probe_safe_union/result.json`。
+
+## 动态 Nav2 闭环结果
+
+运行 `B0_live_opti_echo_omniscan3d_plan_dynamic_01`（原速 1×）：
+
+- 配置：
+  - `--moving-obstacle --fls-safety --fls-safety-trigger 0.30 --fls-safety-clear 0.42`；
+  - `--nav-online --nav-online-period 2.0 --nav-live-3d-slab --nav-robot-radius 0.05 --nav-inflation-radius 0.10 --nav-replanner-clearance 0.05`；
+  - `--nav-static-filter-voxels 10 --nav-slab-confirm-frames 2 --nav-slab-window-frames 4`；
+  - `--nav-base-map .../plan_multi_04_omni/safe_union/stitched_octomap_grid.npz`；
+  - `--nav-path .../plan_multi_04_omni/nav2_probe_safe_union/result.json`；
+  - `--nav-volume .../plan_multi_04_omni/planning_volume.npz`；
+  - `--echo-pose-graph-feedback`（统一 `stage3_map` frame 已启用）。
+- 结果：
+  - **`completed=true`**，`capture_complete=true`，5 次 `tracking_loss` 全部恢复，任务 **83.15 s**；
+  - 轨迹实际走南侧分支：y 范围 **-1.60 ～ 0.39 m**（最低点在 x≈5.28 m），最终到达目标 `[7.47, -0.27, 2.19]`；无碰撞、无 `survey_corridor_exceeded`；
+  - 移动障碍真值 `/stage3/evaluation/moving_obstacle` 共 **9,763** 条，包含从 `(-3.15,-1.28)` 到 `(-3.15,0.05)` 的移动；
+  - 实时 3D OctoMap slab 更新 **86** 次；
+  - Nav2：**48 次请求、48 次 accepted、43 次 `nav2_replan_ok`（status 4）、5 次 `nav2_replan_failed`（status 4 / points=1 / kept_path=true）**；pilot 收到 **41 次路径更新，全部 `depth_profile=true`**，深度范围约 2.13–3.45 m；
+  - 统一/声纳链路：统一 TF 发布 1,803 次（RTAB-only 1,509、fused 294），RTAB 单步跳变门限挡住 24 次，源门限拒绝 0，stale Echo 7；Echo 157 个关键帧、19 条回环、19 次优化、156 次修正发布、门限拒绝 0、解码错误 0；pilot feedback trace 176 行中 146 行实际改变 pose。
+
+## 结论
+
+- **新布局 planning volume 和动态 Nav2 闭环已跑通一次完整完成轮**：从完整宽域/分支/分段/扫描四轮新布局数据重建 3D planning volume，融合 Echo 自由空间和 Omni port/stbd 占据端点，得到 2,832 格安全底图和 2,819 格主连通区，静态 Nav2 路径走南侧分支，动态障碍闭环完成并到达目标。
+- 关键改动：
+  - 新布局规划体最终目录：`evidence/phase3/B0_live_opti_echo_omniscan3d_plan_multi_04_omni/`；
+  - 修复 `fuse_fls_free_space.py` 缺少 `SUSPECT` 导入的问题；
+  - 使用统一 `stage3_map` frame + `--echo-pose-graph-feedback` 参与整轮建图和动态闭环。
+- 仍需注意：
+  - 本次是单个动态闭环完成轮；此前同类动态运行重复性有限，需要多轮重复统计成功率和 ABORTED 率；
+  - 多轮融合 base 选择（`branch_seg_01`）和闭运算 1 体素是实验选择；base RTAB 的局部假占据会导致安全区断开，后续应增加多轮一致性占据过滤或更好的观测覆盖；
+  - 新布局 Omni 占据融合后安全区从 2,961 降到 2,832，说明 Omni 端点会收紧安全区；这是保守方向，但需要实机/多次重复确认不过度阻塞；
+  - 规划体目前仍是 `local_ned` planning volume + `stage3_map` 2D 底图，统一 frame 下部署正常；尚未把 Echo/Omni 回环直接写入 RTAB/SVIn2 图。
+
+## 复现
+
+```bash
+# 完整地图采集（示例：分支分段观测；其余三路同理）
+bash .local/run_echo_short_opts.sh B0_live_opti_echo_omniscan3d_plan_branch_seg_01 200 \
+  --wide-survey --wide-second-branch --wide-segmented \
+  --rtabmap-memory-thr 0 --rtabmap-time-thr 0 --echo-pose-graph-feedback
+
+# 离线处理流程（在容器内/仓库根目录）
+python3 stage3/run_native_3d_plan.py <out_native3d> --derived <run>/raw \
+  --start-map 1.0 0.0 -2.1 --goal-map 8.8 0.6 -2.1
+python3 stage3/fuse_fls_free_space.py --bag <run>/raw --scene <run>/config_snapshot/robot.scn \
+  --volume <native>/native_map/planning_volume.npz --out <fls_free>
+# scan 轮额外加 --no-return-range 2.0
+python3 stage3/fuse_multi_run_volume.py --base <branch_seg_fls_free>/planning_volume.npz \
+  --add <branch_fls_free>/planning_volume.npz <wide_fls_free>/planning_volume.npz <scan_fls_free>/planning_volume.npz \
+  --out evidence/phase3/B0_live_opti_echo_omniscan3d_plan_multi_04 --close-voxels 1
+python3 stage3/fuse_omniscan3d_volume.py --bag <wide>/raw --scene <wide>/config_snapshot/robot.scn \
+  --volume <multi>/planning_volume.npz --out <multi_omni_wide>
+python3 stage3/fuse_omniscan3d_volume.py --bag <branch_seg>/raw --scene <branch_seg>/config_snapshot/robot.scn \
+  --volume <multi_omni_wide>/planning_volume.npz --out evidence/phase3/B0_live_opti_echo_omniscan3d_plan_multi_04_omni
+python3 stage3/project_native_volume_safe_union.py <multi_omni>/planning_volume.npz <multi_omni>/safe_union \
+  --clearance 0.55 --min-depth 1.5 --max-depth 3.5
+python3 stage3/run_live_map_nav2_probe.py <multi_omni>/safe_union <multi_omni>/nav2_probe_safe_union \
+  --start 1.29 0.03 --goal 7.47 0.27 --robot-radius 0.05 --inflation-radius 0.10 --domain 229
+
+# 动态 Nav2 闭环
+bash .local/run_echo_short_opts.sh B0_live_opti_echo_omniscan3d_plan_dynamic_01 205 \
+  --moving-obstacle --fls-safety --fls-safety-trigger 0.30 --fls-safety-clear 0.42 \
+  --nav-online --nav-online-period 2.0 --nav-live-3d-slab \
+  --nav-robot-radius 0.05 --nav-inflation-radius 0.10 --nav-replanner-clearance 0.05 \
+  --nav-static-filter-voxels 10 --nav-slab-confirm-frames 2 --nav-slab-window-frames 4 \
+  --nav-base-map <multi_omni>/safe_union/stitched_octomap_grid.npz \
+  --nav-path <multi_omni>/nav2_probe_safe_union/result.json \
+  --nav-volume <multi_omni>/planning_volume.npz \
+  --echo-pose-graph-feedback
+```
+
+## 证据路径
+
+- 最终 3D planning volume（含 Echo 自由空间 + 两个 Omni 占据融合）：`evidence/phase3/B0_live_opti_echo_omniscan3d_plan_multi_04_omni/planning_volume.npz`
+- 最终 2D 安全底图：`evidence/phase3/B0_live_opti_echo_omniscan3d_plan_multi_04_omni/safe_union/stitched_octomap_grid.npz`
+- 硬走廊底图：`evidence/phase3/B0_live_opti_echo_omniscan3d_plan_multi_04_omni/hard_corridor_m12/stitched_octomap_grid.npz`
+- 静态 Nav2 路径：`evidence/phase3/B0_live_opti_echo_omniscan3d_plan_multi_04_omni/nav2_probe_safe_union/result.json`
+- 动态 Nav2 运行：`evidence/phase3/B0_live_opti_echo_omniscan3d_plan_dynamic_01/`
+- 采集运行：`plan_wide_02`、`plan_branch_01`、`plan_branch_seg_01`、`plan_scan_02`（均在 `evidence/phase3/`）
+- 工具修复备份：`.local/backups/planning-volume-20261222/fuse_fls_free_space.py.bak`
