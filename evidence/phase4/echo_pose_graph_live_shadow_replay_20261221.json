@@ -1,0 +1,150 @@
+{
+  "run": "evidence/phase3/B0_live_opti_echo_omniscan3d_posegraph_shadow_01",
+  "bag": "evidence/phase3/B0_live_opti_echo_omniscan3d_posegraph_shadow_01/raw/raw_0.db3",
+  "config": {
+    "keyframe_stride": 5,
+    "min_range_m": 0.7,
+    "max_range_m": 10.0,
+    "min_intensity": 30.0,
+    "min_points_per_keyframe": 20,
+    "min_sample_points": 8,
+    "voxel_size_m": 0.03,
+    "max_keyframe_translation_m": 0.8,
+    "max_keyframe_yaw_rad": 0.5,
+    "normals_neighbors": 7,
+    "normals_radius_m": 0.25,
+    "normals_planarity_ratio": 0.3,
+    "icp_gate_m": 0.3,
+    "icp_iterations": 20,
+    "icp_huber_delta_m": 0.03,
+    "icp_max_step_m": 0.2,
+    "icp_max_yaw_step_rad": 0.08,
+    "icp_verify_gate_m": 0.18,
+    "icp_min_inliers": 25,
+    "icp_min_inlier_fraction": 0.3,
+    "icp_max_median_residual_m": 0.07,
+    "loop_radius_m": 0.8,
+    "loop_min_time_gap_s": 25.0,
+    "loop_max_yaw_diff_rad": 1.3089969389957472,
+    "loop_max_translation_correction_m": 0.12,
+    "loop_max_rotation_correction_rad": 0.08,
+    "loop_min_inlier_fraction": 0.5,
+    "loop_max_median_residual_m": 0.045,
+    "odom_xy_sigma_m": 0.005,
+    "odom_yaw_sigma_rad": 0.0005,
+    "loop_xy_sigma_m": 0.1,
+    "loop_yaw_sigma_rad": 0.04,
+    "use_loop_yaw": false,
+    "huber_soft_threshold": 1.5,
+    "huber_reject_threshold": 10.0,
+    "graph_iterations": 25,
+    "correction_max_translation_m": 0.5,
+    "correction_max_rotation_rad": 0.25
+  },
+  "alignment_window_s": 120.0,
+  "raw_scans": 2341,
+  "keyframes": 467,
+  "median_keyframe_points": 132,
+  "loop_search": {
+    "candidate_pairs": 3073,
+    "accepted_pairs": 1644,
+    "selected_closures": 139
+  },
+  "graph_delta": {
+    "mean_translation_m": 0.0459,
+    "max_translation_m": 0.1026,
+    "max_rotation_deg": 0.3063
+  },
+  "metrics": {
+    "raw_keyframe": {
+      "n": 467,
+      "xy_rmse_cm": 5.791,
+      "xy_max_cm": 10.165,
+      "xy_end_cm": 9.444,
+      "yaw_rmse_deg": 0.553,
+      "yaw_max_deg": 1.009,
+      "yaw_end_deg": 1.009
+    },
+    "optimized_keyframe": {
+      "n": 467,
+      "xy_rmse_cm": 3.922,
+      "xy_max_cm": 8.15,
+      "xy_end_cm": 3.978,
+      "yaw_rmse_deg": 0.402,
+      "yaw_max_deg": 0.702,
+      "yaw_end_deg": 0.702
+    }
+  },
+  "diagnostics_truth_only": {
+    "loop_icp": {
+      "xy_median_cm": 4.08,
+      "xy_p90_cm": 8.496,
+      "yaw_median_deg": 0.3957,
+      "yaw_p90_deg": 1.3458
+    },
+    "loop_raw_relative": {
+      "xy_median_cm": 6.511,
+      "xy_p90_cm": 13.689,
+      "yaw_median_deg": 1.163,
+      "yaw_p90_deg": 1.4489
+    },
+    "odom_edge": {
+      "xy_median_cm": 0.179,
+      "xy_p90_cm": 0.376,
+      "yaw_median_deg": 0.0047,
+      "yaw_p90_deg": 0.0161
+    }
+  },
+  "online_causal": {
+    "keyframes": 467,
+    "closure_sets_equal": true,
+    "offline_final_correction_pose": [
+      -0.095808,
+      0.036077,
+      -0.005345
+    ],
+    "last_closure_source_offline": 462,
+    "last_closure_source_online": 462,
+    "candidate_pairs": 3073,
+    "accepted_pairs": 1644,
+    "selected_closures": 139,
+    "optimizations": 139,
+    "correction_updates": 139,
+    "gate_rejections": 0,
+    "first_closure_keyframe": 310,
+    "max_correction_translation_m": 0.1024,
+    "max_correction_rotation_deg": 0.3063,
+    "latest_correction_pose": [
+      -0.095808,
+      0.036077,
+      -0.005345
+    ],
+    "step_ms_p50": 0.003,
+    "step_ms_p95": 48.314,
+    "step_ms_max": 102.339,
+    "total_step_ms": 11259.277,
+    "metrics": {
+      "raw_keyframe": {
+        "n": 467,
+        "xy_rmse_cm": 5.791,
+        "xy_max_cm": 10.165,
+        "xy_end_cm": 9.444,
+        "yaw_rmse_deg": 0.553,
+        "yaw_max_deg": 1.009,
+        "yaw_end_deg": 1.009
+      },
+      "online_causal_keyframe": {
+        "n": 467,
+        "xy_rmse_cm": 4.631,
+        "xy_max_cm": 8.542,
+        "xy_end_cm": 3.978,
+        "yaw_rmse_deg": 0.514,
+        "yaw_max_deg": 0.859,
+        "yaw_end_deg": 0.702
+      }
+    }
+  },
+  "offline_passed": true,
+  "online_passed": true,
+  "passed": true
+}

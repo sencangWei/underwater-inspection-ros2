@@ -217,17 +217,23 @@ PYTHONPATH=src python3 -m pytest -q tests/b0
 - 结论：3 组中 scan 臂 raw xy 均值高约 3.7 cm（配对差标准差 4.4 cm），mapcorr xy 高约 1.0 cm（标准差 2.3 cm），tracking_loss 略多；但单组方向不一致（pair2 scan 更好）。**目前不能认定标准话题路径提升了精度，反而有轻微变差趋势；默认继续保留 `image` 路径，不切换。**
 - 汇总文件：`evidence/phase4/echo_svin2_scan_ab_repeats_20261221.json`。
 
-## 离线 Echo 关键帧姿态图原型（2026-12-21）
+## Echo 关键帧姿态图与在线 map→odom 修正（2026-12-21）
 
-- 新增核心模块 `src/b0/localization/echo_pose_graph.py`：从 `SonarScan` 提取 2D body 点、构建关键帧、点-线 ICP、回环筛选和 SE(2) 姿态图优化（纯 NumPy/SciPy + contracts，不依赖 ROS/仿真/真值）；
-- 新增离线 replay 脚本 `experiments/replays/echo_pose_graph_replay.py`，在 `underbody_01` 的 2308 帧 Echo 和 461 个关键帧上运行，选出 150 条回环边；
-- 离线结果：关键帧 raw vs optimized 的 xy RMSE **6.126 → 3.383 cm**，末端 xy **7.961 → 1.956 cm**，航向 RMSE **0.308° → 0.133°**，passed=true；
-- 新增 `tests/b0/test_echo_pose_graph.py` 5 项测试，`tests/b0` 共 **17 passed**；
-- 目前只在线下验证，不改变在线 Echo/SVIn2 默认路径；详细记录见 `docs/experiments/20261221_echo_pose_graph_offline.md`，汇总见 `evidence/phase4/echo_pose_graph_offline_20261221.json`。
+- 核心模块 `src/b0/localization/echo_pose_graph.py`：从 `SonarScan` 提取 2D body 点、构建关键帧、点-线 ICP、回环筛选、SE(2) 姿态图优化和因果在线 `EchoPoseGraphOnline`（纯 NumPy/SciPy + contracts，不依赖 ROS/仿真/真值）；
+- 在线 ROS 适配器 `src/b0/adapters/ros2/echo_pose_graph_node.py`：订阅标准 `/b0/sensors/sonar/echo/scan` 和 `/stage3/provisional/odometry`，发布隔离的 `stage3_echo_map → stage3_odom` 修正 TF 到 `/stage3/echo_pose_graph/map_to_odom`，不修改 RTAB-Map 的 `stage3_map → stage3_odom`；
+- `stage3/run_b0_live_opti_acoustic.py` 新增 `--echo-pose-graph`（只发布修正，不影响控制）和 `--echo-pose-graph-feedback`（把修正接入 pilot admitted pose，不能与 `--rtab-pose-feedback` 同时开启）；
+- `experiments/replays/echo_pose_graph_replay.py` 在 `underbody_01` 的 2308 帧 Echo 和 461 个关键帧上同时评估离线姿态图和在线因果轨迹，选出 150 条回环边（在线与离线回环集合完全一致）；
+- 统一使用 raw 前 120 s 对齐后：离线 xy RMSE **6.126 → 3.551 cm**、末端 xy **7.961 → 2.865 cm**、yaw RMSE **0.308° → 0.297°**、末端 yaw **0.467° → 0.152°**；在线因果 xy RMSE **4.034 cm**、末端 xy **2.865 cm**、yaw RMSE **0.292°**、末端 yaw **0.152°**；
+- 回环 ICP 航向 P90 约 1.37°，比 raw 相对航向 0.89° 更差，因此默认 `use_loop_yaw=false`：回环只作为平移约束，航向只用 ICP 一致性门限筛选；这是修正此前“各自对齐”评分夸大的必要改动；
+- `tests/b0` 新增姿态图/在线 tracker/ROS 节点测试，共 **19 passed**；详细记录见 `docs/experiments/20261221_echo_pose_graph_offline.md` 和 `docs/experiments/20261221_echo_pose_graph_online.md`，汇总见 `evidence/phase4/echo_pose_graph_offline_20261221.json`。
+- 在线宽域真跑验证（原速 1×）：
+  - shadow `B0_live_opti_echo_omniscan3d_posegraph_shadow_01`：`completed=true`，65 次 tracking_loss 全部恢复；节点收到 2425 帧、关键帧 479、选中回环 138、发布修正 478 次，门限拒绝 0；录包离线评分 raw → Echo map 修正：xy RMSE **5.875 → 4.666 cm**，末端 **10.076 → 3.104 cm**，航向 RMSE **0.565° → 0.519°**，末端航向 **1.044° → 0.736°**；
+  - feedback `B0_live_opti_echo_omniscan3d_posegraph_feedback_01`：`completed=true`，51 次 tracking_loss 全部恢复；反馈 trace 464 行中 140 行实际改变 pilot pose；本轮 raw 漂移更大（xy RMSE 11.899、末端 20.763 cm），接收 2393 帧、关键帧 472、选中回环 51、发布修正 472 次，门限拒绝 0；录包评分 raw → Echo map 修正：xy RMSE **11.899 → 8.843 cm**，末端 **20.763 → 11.464 cm**，航向 RMSE **0.676° → 0.670°**，末端航向 **1.050° → 0.977°**；
+  - 两轮都是单次运行，raw 漂移和 tracking_loss 不同，不是严格配对 A/B；默认开关保持关闭，下一步需多组重复宽域 A/B 并考虑把 Echo 修正与 RTAB-Map/规划/建图统一 frame。
 
 ## 范围与限制
 
 - 新 subscription 已能真实订阅 Stonefish Echo 图像、调用 `on_scan` hook，并发布 `b0_msgs/SonarScan` 标准内部话题；live shadow 中消费者已验证能收到每一帧；
 - 在线 Echo mapping 节点可选切到标准 `SonarScan` 话题，3 组重复 A/B 功能链已跑通；默认仍是原始 Image 路径，保留回滚；
 - SVIn2 native Echo 消费端已实现标准话题模式，短程与完整宽域均完成验证；3 组宽域重复 A/B 未显示收益，默认仍为 `--echo-sonar-source image`；Omni 原生输入仍未迁移；
-- 新 factor 和 compat 层是 Python 参考/黄金实现，还没有接入 Ceres/SVIn2 在线求解器；离线 Echo 姿态图原型也尚未接入在线 `map→odom` 或 SVIn2 因子。
+- 新 factor 和 compat 层是 Python 参考/黄金实现，还没有接入 Ceres/SVIn2 在线求解器；Echo 姿态图已能发布隔离的在线 `map→odom` 修正，默认反馈关闭，仍需更多宽域重复在线验证。

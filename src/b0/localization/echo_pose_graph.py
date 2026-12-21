@@ -58,11 +58,14 @@ class EchoPoseGraphConfig:
 
     odom_xy_sigma_m: float = 0.005
     odom_yaw_sigma_rad: float = 0.0005
-    loop_xy_sigma_m: float = 0.035
+    loop_xy_sigma_m: float = 0.10
     loop_yaw_sigma_rad: float = 0.04
+    use_loop_yaw: bool = False
     huber_soft_threshold: float = 1.5
     huber_reject_threshold: float = 10.0
     graph_iterations: int = 25
+    correction_max_translation_m: float = 0.5
+    correction_max_rotation_rad: float = 0.25
 
     def __post_init__(self) -> None:
         if self.keyframe_stride < 1:
@@ -73,6 +76,8 @@ class EchoPoseGraphConfig:
             raise ValueError("voxel_size_m must be positive")
         if self.loop_radius_m <= 0.0:
             raise ValueError("loop_radius_m must be positive")
+        if self.correction_max_translation_m <= 0.0 or self.correction_max_rotation_rad <= 0.0:
+            raise ValueError("correction gate limits must be positive")
 
 
 @dataclass(frozen=True, slots=True)
@@ -125,6 +130,28 @@ class LoopClosureSearchResult:
     candidate_pairs: int
     accepted_pairs: int
     closures: tuple[LoopClosure, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class EchoMapCorrection:
+    """Current Echo pose-graph map->odom correction in FLU SE(2)."""
+
+    stamp_ns: int
+    keyframe_index: int
+    pose: np.ndarray
+    loop_count: int
+    updated: bool
+
+
+@dataclass(frozen=True, slots=True)
+class EchoOnlineUpdate:
+    """Result of one online scan update (normally a new keyframe)."""
+
+    keyframe_index: int | None
+    keyframe_count: int
+    new_closure: LoopClosure | None
+    optimized: bool
+    correction: EchoMapCorrection | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -202,6 +229,37 @@ def voxel_downsample(points: np.ndarray, voxel_size_m: float) -> np.ndarray:
     return pts[np.sort(indices)]
 
 
+def _build_keyframe_from_chunk(
+    chunk: Sequence[EchoScanSample],
+    config: EchoPoseGraphConfig,
+) -> EchoKeyframe | None:
+    if not chunk:
+        return None
+    first = chunk[0]
+    raw0 = np.asarray(first.raw_pose, dtype=float)
+    collected: list[np.ndarray] = []
+    for sample in chunk:
+        rawi = np.asarray(sample.raw_pose, dtype=float)
+        rel = compose_pose(invert_pose(raw0), rawi)
+        if (np.linalg.norm(rel[:2]) > config.max_keyframe_translation_m
+                or abs(wrap_angle(float(rel[2]))) > config.max_keyframe_yaw_rad):
+            continue
+        body = np.asarray(sample.points_xy_m, dtype=float)
+        if body.size == 0:
+            continue
+        collected.append(transform_points(rel, body))
+    if not collected:
+        return None
+    points = voxel_downsample(np.vstack(collected), config.voxel_size_m)
+    if len(points) < config.min_points_per_keyframe:
+        return None
+    return EchoKeyframe(
+        stamp_ns=int(first.stamp_ns),
+        raw_pose=raw0.copy(),
+        points_xy_m=points.copy(),
+    )
+
+
 def build_keyframes(
     samples: Sequence[EchoScanSample],
     config: EchoPoseGraphConfig | None = None,
@@ -210,32 +268,10 @@ def build_keyframes(
     cfg = EchoPoseGraphConfig() if config is None else config
     keyframes: list[EchoKeyframe] = []
     for start in range(0, len(samples), cfg.keyframe_stride):
-        chunk = samples[start:start + cfg.keyframe_stride]
-        if not chunk:
-            continue
-        first = chunk[0]
-        raw0 = np.asarray(first.raw_pose, dtype=float)
-        collected: list[np.ndarray] = []
-        for sample in chunk:
-            rawi = np.asarray(sample.raw_pose, dtype=float)
-            rel = compose_pose(invert_pose(raw0), rawi)
-            if (np.linalg.norm(rel[:2]) > cfg.max_keyframe_translation_m
-                    or abs(wrap_angle(float(rel[2]))) > cfg.max_keyframe_yaw_rad):
-                continue
-            body = np.asarray(sample.points_xy_m, dtype=float)
-            if body.size == 0:
-                continue
-            collected.append(transform_points(rel, body))
-        if not collected:
-            continue
-        points = voxel_downsample(np.vstack(collected), cfg.voxel_size_m)
-        if len(points) < cfg.min_points_per_keyframe:
-            continue
-        keyframes.append(EchoKeyframe(
-            stamp_ns=int(first.stamp_ns),
-            raw_pose=raw0.copy(),
-            points_xy_m=points.copy(),
-        ))
+        keyframe = _build_keyframe_from_chunk(
+            samples[start:start + cfg.keyframe_stride], cfg)
+        if keyframe is not None:
+            keyframes.append(keyframe)
     return keyframes
 
 
@@ -352,6 +388,45 @@ def match_scan_points(
         source_xy_m, target, _prepare_target(target, cfg), init_pose, cfg)
 
 
+def _loop_closure_for_pair(
+    target_index: int,
+    source_index: int,
+    keyframes: Sequence[EchoKeyframe],
+    raw_poses: np.ndarray,
+    targets: Sequence[_IcpTarget],
+    config: EchoPoseGraphConfig,
+) -> LoopClosure | None:
+    init = compose_pose(
+        invert_pose(raw_poses[target_index]), raw_poses[source_index])
+    result = _match_prepared(
+        keyframes[source_index].points_xy_m,
+        keyframes[target_index].points_xy_m,
+        targets[target_index],
+        init,
+        config,
+    )
+    if result is None:
+        return None
+    if (result.translation_correction_m > config.loop_max_translation_correction_m
+            or result.rotation_correction_rad > config.loop_max_rotation_correction_rad
+            or result.inlier_fraction < config.loop_min_inlier_fraction
+            or result.median_residual_m > config.loop_max_median_residual_m):
+        return None
+    raw_distance = float(np.linalg.norm(
+        raw_poses[source_index, :2] - raw_poses[target_index, :2]))
+    return LoopClosure(
+        target_index=target_index,
+        source_index=source_index,
+        measurement_pose=result.pose,
+        inliers=result.inliers,
+        inlier_fraction=result.inlier_fraction,
+        median_residual_m=result.median_residual_m,
+        translation_correction_m=result.translation_correction_m,
+        rotation_correction_rad=result.rotation_correction_rad,
+        raw_distance_m=raw_distance,
+    )
+
+
 def find_loop_closures(
     keyframes: Sequence[EchoKeyframe],
     raw_poses: np.ndarray,
@@ -389,30 +464,11 @@ def find_loop_closures(
     targets = [_prepare_target(kf.points_xy_m, cfg) for kf in keyframes]
     accepted: list[tuple[LoopClosure, float]] = []
     for j, k in candidates:
-        init = compose_pose(invert_pose(poses[j]), poses[k])
-        result = _match_prepared(
-            keyframes[k].points_xy_m, keyframes[j].points_xy_m, targets[j], init, cfg)
-        if result is None:
+        closure = _loop_closure_for_pair(j, k, keyframes, poses, targets, cfg)
+        if closure is None:
             continue
-        if (result.translation_correction_m > cfg.loop_max_translation_correction_m
-                or result.rotation_correction_rad > cfg.loop_max_rotation_correction_rad
-                or result.inlier_fraction < cfg.loop_min_inlier_fraction
-                or result.median_residual_m > cfg.loop_max_median_residual_m):
-            continue
-        raw_distance = float(np.linalg.norm(raw_xy[k] - raw_xy[j]))
-        closure = LoopClosure(
-            target_index=j,
-            source_index=k,
-            measurement_pose=result.pose,
-            inliers=result.inliers,
-            inlier_fraction=result.inlier_fraction,
-            median_residual_m=result.median_residual_m,
-            translation_correction_m=result.translation_correction_m,
-            rotation_correction_rad=result.rotation_correction_rad,
-            raw_distance_m=raw_distance,
-        )
-        score = (result.median_residual_m + 0.10 * raw_distance
-                 + 0.20 * result.translation_correction_m)
+        score = (closure.median_residual_m + 0.10 * closure.raw_distance_m
+                 + 0.20 * closure.translation_correction_m)
         accepted.append((closure, score))
 
     best_by_source: dict[int, tuple[float, LoopClosure]] = {}
@@ -475,24 +531,27 @@ def optimize_pose_graph(
             dx, dy = float(xj - xi), float(yj - yi)
             px, py = c * dx + s * dy, -s * dx + c * dy
             pth = wrap_angle(float(tj - ti))
+            use_yaw = (not is_loop) or cfg.use_loop_yaw
+            yaw_residual = wrap_angle(pth - float(measurement[2])) if use_yaw else 0.0
             residual = np.array([
                 px - measurement[0],
                 py - measurement[1],
-                wrap_angle(pth - float(measurement[2])),
+                yaw_residual,
             ])
-            whitened_norm = float(np.sqrt(
-                (residual[0] / sigma_xy) ** 2
-                + (residual[1] / sigma_xy) ** 2
-                + (residual[2] / sigma_yaw) ** 2
-            ))
+            whitened_sq = ((residual[0] / sigma_xy) ** 2
+                           + (residual[1] / sigma_xy) ** 2)
+            if use_yaw:
+                whitened_sq += (residual[2] / sigma_yaw) ** 2
+            whitened_norm = float(np.sqrt(whitened_sq))
             weight_scale = 1.0
             if is_loop and whitened_norm > cfg.huber_soft_threshold:
                 weight_scale = float(np.sqrt(
                     cfg.huber_soft_threshold / whitened_norm))
             if is_loop and whitened_norm > cfg.huber_reject_threshold:
                 continue
+            yaw_information = 1.0 / (sigma_yaw ** 2) if use_yaw else 0.0
             weight = (weight_scale ** 2) * np.diag([
-                1.0 / (sigma_xy ** 2), 1.0 / (sigma_xy ** 2), 1.0 / (sigma_yaw ** 2)])
+                1.0 / (sigma_xy ** 2), 1.0 / (sigma_xy ** 2), yaw_information])
             jacobian = np.zeros((3, 6), dtype=float)
             jacobian[0, 0], jacobian[0, 1], jacobian[0, 2] = -c, -s, py
             jacobian[1, 0], jacobian[1, 1], jacobian[1, 2] = s, -c, -px
@@ -533,15 +592,165 @@ def optimize_pose_graph(
     return estimate
 
 
+def correction_within_gate(
+    correction_pose: Sequence[float],
+    config: EchoPoseGraphConfig | None = None,
+) -> bool:
+    """Check a map->odom correction against the configured plausibility gate."""
+    cfg = EchoPoseGraphConfig() if config is None else config
+    pose = np.asarray(correction_pose, dtype=float).reshape(3)
+    return bool(
+        np.linalg.norm(pose[:2]) <= cfg.correction_max_translation_m
+        and abs(wrap_angle(float(pose[2]))) <= cfg.correction_max_rotation_rad
+    )
+
+
+class EchoPoseGraphOnline:
+    """Causal online keyframe Echo tracker exposing map->odom corrections.
+
+    Scans are accumulated with the configured keyframe stride.  Each new
+    keyframe is matched only against older keyframes, and the whole pose graph
+    is re-optimized only when a new verified loop closure is accepted.  The
+    latest map->odom SE(2) correction is held between optimizations, like a
+    normal pose-graph map->odom transform.
+    """
+
+    def __init__(self, config: EchoPoseGraphConfig | None = None) -> None:
+        self.config = EchoPoseGraphConfig() if config is None else config
+        self._pending: list[EchoScanSample] = []
+        self._keyframes: list[EchoKeyframe] = []
+        self._targets: list[_IcpTarget] = []
+        self._raw_poses: list[np.ndarray] = []
+        self._stamps_s: list[float] = []
+        self._closures: list[LoopClosure] = []
+        self._latest_correction = np.zeros(3, dtype=float)
+        self.candidate_pairs = 0
+        self.accepted_pairs = 0
+        self.optimizations = 0
+
+    @property
+    def keyframes(self) -> tuple[EchoKeyframe, ...]:
+        return tuple(self._keyframes)
+
+    @property
+    def closures(self) -> tuple[LoopClosure, ...]:
+        return tuple(self._closures)
+
+    @property
+    def raw_poses(self) -> np.ndarray:
+        if not self._raw_poses:
+            return np.empty((0, 3), dtype=float)
+        return np.asarray(self._raw_poses, dtype=float)
+
+    @property
+    def latest_correction(self) -> np.ndarray:
+        return self._latest_correction.copy()
+
+    def add_scan(
+        self,
+        stamp_ns: int,
+        raw_pose: Sequence[float],
+        points_xy_m: np.ndarray,
+    ) -> EchoOnlineUpdate:
+        cfg = self.config
+        pose = np.asarray(raw_pose, dtype=float).reshape(3)
+        points = np.asarray(points_xy_m, dtype=float).reshape(-1, 2)
+        if len(points) < cfg.min_sample_points:
+            return EchoOnlineUpdate(None, len(self._keyframes), None, False, None)
+        self._pending.append(EchoScanSample(int(stamp_ns), pose.copy(), points.copy()))
+        if len(self._pending) < cfg.keyframe_stride:
+            return EchoOnlineUpdate(None, len(self._keyframes), None, False, None)
+
+        chunk = self._pending[:cfg.keyframe_stride]
+        del self._pending[:cfg.keyframe_stride]
+        keyframe = _build_keyframe_from_chunk(chunk, cfg)
+        if keyframe is None:
+            return EchoOnlineUpdate(None, len(self._keyframes), None, False, None)
+        return self._process_keyframe(keyframe)
+
+    def flush(self) -> EchoOnlineUpdate | None:
+        """Finalize any partial keyframe at shutdown/replay end."""
+        if not self._pending:
+            return None
+        chunk = self._pending
+        self._pending = []
+        keyframe = _build_keyframe_from_chunk(chunk, self.config)
+        if keyframe is None:
+            return EchoOnlineUpdate(None, len(self._keyframes), None, False, None)
+        return self._process_keyframe(keyframe)
+
+    def _process_keyframe(self, keyframe: EchoKeyframe) -> EchoOnlineUpdate:
+        cfg = self.config
+        self._keyframes.append(keyframe)
+        self._raw_poses.append(keyframe.raw_pose.copy())
+        self._targets.append(_prepare_target(keyframe.points_xy_m, cfg))
+        self._stamps_s.append(keyframe.stamp_ns * 1e-9)
+        k = len(self._keyframes) - 1
+        poses = self.raw_poses
+
+        candidate_js: list[int] = []
+        for j in range(k):
+            if np.linalg.norm(poses[j, :2] - poses[k, :2]) > cfg.loop_radius_m:
+                continue
+            if self._stamps_s[k] - self._stamps_s[j] < cfg.loop_min_time_gap_s:
+                continue
+            if abs(wrap_angle(float(poses[k, 2] - poses[j, 2]))) > cfg.loop_max_yaw_diff_rad:
+                continue
+            candidate_js.append(j)
+        self.candidate_pairs += len(candidate_js)
+
+        new_closure: LoopClosure | None = None
+        best_score = float("inf")
+        for j in candidate_js:
+            closure = _loop_closure_for_pair(
+                j, k, self._keyframes, poses, self._targets, cfg)
+            if closure is None:
+                continue
+            self.accepted_pairs += 1
+            score = (closure.median_residual_m + 0.10 * closure.raw_distance_m
+                     + 0.20 * closure.translation_correction_m)
+            if score < best_score:
+                best_score = score
+                new_closure = closure
+
+        optimized = False
+        if new_closure is not None:
+            self._closures.append(new_closure)
+            optimized_poses = optimize_pose_graph(poses, self._closures, cfg)
+            self.optimizations += 1
+            self._latest_correction = compose_pose(
+                optimized_poses[k], invert_pose(poses[k]))
+            optimized = True
+
+        correction = EchoMapCorrection(
+            stamp_ns=int(keyframe.stamp_ns),
+            keyframe_index=k,
+            pose=self._latest_correction.copy(),
+            loop_count=len(self._closures),
+            updated=new_closure is not None,
+        )
+        return EchoOnlineUpdate(
+            keyframe_index=k,
+            keyframe_count=len(self._keyframes),
+            new_closure=new_closure,
+            optimized=optimized,
+            correction=correction,
+        )
+
+
 __all__ = [
     "EchoKeyframe",
+    "EchoMapCorrection",
+    "EchoOnlineUpdate",
     "EchoPoseGraphConfig",
+    "EchoPoseGraphOnline",
     "EchoScanSample",
     "IcpResult",
     "LoopClosure",
     "LoopClosureSearchResult",
     "build_keyframes",
     "compose_pose",
+    "correction_within_gate",
     "echo_scan_to_xy_points",
     "find_loop_closures",
     "invert_pose",

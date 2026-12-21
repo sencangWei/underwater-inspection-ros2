@@ -7,10 +7,12 @@ from b0.contracts import SensorProfile, SonarScan
 from b0.localization.echo_pose_graph import (
     EchoKeyframe,
     EchoPoseGraphConfig,
+    EchoPoseGraphOnline,
     EchoScanSample,
     LoopClosure,
     build_keyframes,
     compose_pose,
+    correction_within_gate,
     echo_scan_to_xy_points,
     find_loop_closures,
     invert_pose,
@@ -141,6 +143,7 @@ def test_find_loop_closures_and_optimize_pose_graph():
         odom_yaw_sigma_rad=0.05,
         loop_xy_sigma_m=0.02,
         loop_yaw_sigma_rad=0.02,
+        use_loop_yaw=True,
     )
     no_loop = optimize_pose_graph(raw_poses, [], graph_config)
     np.testing.assert_allclose(no_loop, raw_poses, atol=1e-6)
@@ -163,3 +166,46 @@ def test_find_loop_closures_and_optimize_pose_graph():
         raw_relative[:2] - closed.measurement_pose[:2])
     assert abs(wrap_angle(relative[2] - closed.measurement_pose[2])) < abs(
         wrap_angle(raw_relative[2] - closed.measurement_pose[2]))
+
+
+def test_online_tracker_emits_causal_correction_and_gates_outliers():
+    world = _rectangle_world()
+    config = EchoPoseGraphConfig(
+        keyframe_stride=1,
+        min_points_per_keyframe=10,
+        icp_min_inliers=25,
+        loop_radius_m=0.8,
+        loop_min_time_gap_s=25.0,
+        loop_max_translation_correction_m=0.12,
+        loop_max_rotation_correction_rad=0.08,
+        odom_xy_sigma_m=0.05,
+        odom_yaw_sigma_rad=0.05,
+        loop_xy_sigma_m=0.02,
+        loop_yaw_sigma_rad=0.02,
+    )
+    true_source_pose = np.array([0.35, -0.15, 0.2])
+    raw_source_pose = np.array([0.40, -0.12, 0.24])
+    tracker = EchoPoseGraphOnline(config)
+    first = tracker.add_scan(0, np.zeros(3), world)
+    assert first.keyframe_index == 0
+    assert first.correction is not None
+    assert first.correction.loop_count == 0
+    np.testing.assert_allclose(first.correction.pose, [0.0, 0.0, 0.0])
+
+    second = tracker.add_scan(
+        30_000_000_000,
+        raw_source_pose,
+        transform_points(invert_pose(true_source_pose), world),
+    )
+    assert second.keyframe_index == 1
+    assert second.new_closure is not None
+    assert second.optimized is True
+    assert len(tracker.closures) == 1
+    assert second.correction is not None
+    assert correction_within_gate(second.correction.pose, config)
+    corrected = compose_pose(second.correction.pose, raw_source_pose)
+    raw_error = np.linalg.norm(raw_source_pose[:2] - true_source_pose[:2])
+    corrected_error = np.linalg.norm(corrected[:2] - true_source_pose[:2])
+    assert corrected_error < raw_error
+    assert not correction_within_gate([0.6, 0.0, 0.0], config)
+    assert tracker.flush() is None
