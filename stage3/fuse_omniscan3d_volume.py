@@ -2,7 +2,8 @@
 """Add multi-frame Omniscan 3D side-scan endpoints to a planning volume.
 
 The simulated Omniscan 3D is two vertical side-scan fans (port/starboard)
-sharing a front-centre, nose-down mount.  Each strong beam peak is projected
+sharing an underside-centre mount, yawed 45 deg forward-outward and tilted
+12 deg down.  Each strong beam peak is projected
 into local_ned using admitted odometry and the live stage3_map correction.
 Only cells supported by at least --min-votes independent frames are marked
 occupied; free and unknown cells are never expanded by this script.

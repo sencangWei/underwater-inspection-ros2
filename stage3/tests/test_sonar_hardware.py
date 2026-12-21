@@ -46,7 +46,7 @@ def test_echo_omniscan3d_layout_installs_both_sonars(tmp_path):
     for spec in loaded.omniscan:
         assert (spec.beams, spec.bins, spec.horizontal_fov, spec.vertical_fov) == (128, 256, 90., .8)
         assert (spec.range_min, spec.range_max, spec.rate_hz, spec.hardware_rate_hz) == (.5, 30., 10., 20.)
-        assert spec.xyz == (.28, 0., .08)
+        assert spec.xyz == (0., 0., .22)
     assert ET.parse(path).findall(".//sensor[@type='msis']") == []
     assert len(ET.parse(path).findall(".//sensor[@type='fls']")) == 3
 
@@ -62,14 +62,15 @@ def test_echo_and_omniscan_mounts_have_expected_axes(tmp_path):
     world = r.apply(directions)
     assert np.allclose(world[:, 2], 0., atol=1e-9)
     assert world[:, 0].min() < .6 and world[:, 1].max() > .8
-    # Omniscan 3D side-scan fans look port/starboard and 12 deg down.
+    # Omniscan 3D dual fans share an underside-centre mount and look 45 deg
+    # forward-outward (port forward-left, stbd forward-right), 12 deg down.
     for spec, side in zip(layout.omniscan, ('port', 'stbd')):
         p, r = hardware.mount(spec)
-        assert p == pytest.approx((.28, 0., -.08))
+        assert p == pytest.approx((0., 0., -.22))
         boresight = r.apply([0., 0., 1.])  # FLU: x forward, y left, z up
-        assert boresight[1] == pytest.approx({'port': .9781476, 'stbd': -.9781476}[side], abs=1e-5)
+        assert boresight[0] == pytest.approx(.6916548, abs=1e-5)
+        assert boresight[1] == pytest.approx({'port': .6916548, 'stbd': -.6916548}[side], abs=1e-5)
         assert boresight[2] == pytest.approx(-.2079117, abs=1e-5)  # 12 deg down
-        assert abs(boresight[0]) < 1e-9
 
 
 def test_layout_reader_rejects_missing_omniscan_stream(tmp_path):

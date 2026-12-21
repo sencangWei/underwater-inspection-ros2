@@ -7,8 +7,10 @@ Two profiles are supported:
   (120 deg horizontal x 20 deg vertical, 256 beams, 0.2-30 m, 25 Hz) and a
   Cerulean Omniscan 3D 450 SS dual side-scan unit.  Stonefish has no
   interferometric side-scan sensor, so the Omniscan 3D is represented by two
-  90 deg vertical fan FLS sensors sharing one front-centre, 12 deg nose-down
-  mount.  Their 0.8 deg along-track fan thickness matches the datasheet.
+  90 deg vertical fan FLS sensors sharing one underside-centre mount
+  (x=0, y=0, z=0.22 m in base FRD), yawed 45 deg forward-outward on each side
+  and tilted 12 deg down.  Their 0.8 deg along-track fan thickness matches the
+  datasheet.
 
 Hardware numbers are taken from the public datasheets.  Stonefish's FLS
 range-bin count is a simulation choice; recorded manifests document both the
@@ -28,6 +30,9 @@ OMNISCAN3D_TOPICS = ('/bluerov2/omniscan3d/port/image',
                      '/bluerov2/omniscan3d/stbd/image')
 PROFILES = ('legacy', 'echo_omniscan3d')
 OMNISCAN_DOWN_TILT_DEG = 12.0
+OMNISCAN_FORWARD_YAW_DEG = 45.0
+# Base FRD (x forward, y right, z down): underside centre, below the hull/ballast.
+OMNISCAN_MOUNT_XYZ = (0.0, 0.0, 0.22)
 
 # FLU -> NED-style local stage3: x forward, right/down reversed.
 FLIP = Rotation.from_matrix(np.diag((1., -1., -1.)))
@@ -119,17 +124,28 @@ def _legacy(rate_hz=6.0):
 
 def _omniscan_side_rpy(side):
     # Local FLS: +Z boresight, X is the 90 deg fan spread, Y is the 0.8 deg
-    # along-track thickness.  Port looks to -Y, starboard to +Y, with the
-    # vehicle nose along +X; base_link is forward/right/down.
+    # along-track thickness.  The two fans share an underside-centre mount
+    # (base FRD: x forward, y right, z down) and look diagonally forward:
+    # port forward-left, starboard forward-right, both 12 deg down.
     if side == 'port':
-        base = np.column_stack([[0., 0., -1.], [1., 0., 0.], [0., -1., 0.]])
-        tilt = -OMNISCAN_DOWN_TILT_DEG
+        lateral = -1.0
     elif side == 'stbd':
-        base = np.column_stack([[0., 0., 1.], [1., 0., 0.], [0., 1., 0.]])
-        tilt = OMNISCAN_DOWN_TILT_DEG
+        lateral = 1.0
     else:
         raise ValueError('side must be port or stbd')
-    rotation = Rotation.from_euler('x', tilt, degrees=True).as_matrix() @ base
+    yaw = np.deg2rad(OMNISCAN_FORWARD_YAW_DEG)
+    tilt = np.deg2rad(OMNISCAN_DOWN_TILT_DEG)
+    horizontal = np.array([np.sin(yaw), lateral * np.cos(yaw), 0.0])
+    boresight = np.cos(tilt) * horizontal + np.sin(tilt) * np.array([0., 0., 1.])
+    boresight /= np.linalg.norm(boresight)
+    # Keep the 90 deg fan plane vertical-ish: local +X is the up direction
+    # projected orthogonal to the boresight; local +Y is the along-track
+    # thickness axis completing a right-handed frame (X x Y = Z = boresight).
+    up = np.array([0., 0., -1.])
+    x_axis = up - np.dot(up, boresight) * boresight
+    x_axis /= np.linalg.norm(x_axis)
+    y_axis = np.cross(boresight, x_axis)
+    rotation = np.column_stack([x_axis, y_axis, boresight])
     euler = Rotation.from_matrix(rotation).as_euler('xyz')
     return tuple(0. if abs(float(v)) < 1e-12 else float(v) for v in euler)
 
@@ -149,7 +165,7 @@ def _echo_omniscan3d():
             name=f'omniscan3d_{side}', topic=topic, role=f'omniscan3d_{side}_side_scan',
             beams=128, bins=256, horizontal_fov=90., vertical_fov=.8,
             range_min=.5, range_max=30., rate_hz=10.,
-            xyz=(.28, 0., .08), rpy=_omniscan_side_rpy(side),
+            xyz=OMNISCAN_MOUNT_XYZ, rpy=_omniscan_side_rpy(side),
             gain=1.1, noise_multiplicative=.01, noise_additive=.005,
             neighbor_bins=2, hardware_range_max_m=150., hardware_rate_hz=20.))
     return SonarLayout('echo_omniscan3d', echo, tuple(omni))

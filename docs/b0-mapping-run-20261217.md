@@ -449,7 +449,7 @@
 - 分支：`feat/b0-echo-omniscan3d-sonar`；所有修改前文件备份在 `.local/backups/b0-echo-omniscan3d-20261218/`。
 - 新增 `stage3/sonar_hardware.py`，集中定义两套声纳布局，`run_b0_live_opti_acoustic.py` 新增 `--sonar-profile {echo_omniscan3d,legacy}`，**默认 `echo_omniscan3d`**：
   - `optical_acoustic_fls`（前向 Echo）：256 束 / 水平 120° / 量程 0.2–30 m，水平扇面挂载在 `xyz=(0.24, 0, 0.04)`、`rpy=(90°, 0, 90°)`，频段与硬件 Echo 700 kHz 模式对齐；硬件 25 Hz、垂直扇面 20°，仿真为保持 1× 实时使用 256 个距离 bin、高程扇面厚度 1°、更新率 10 Hz，硬件值分别记录在 `sensor-profile.json` 的 `hardware_vertical_fov_deg` / `hardware_rate_hz` 中。
-  - `omniscan3d_port` / `omniscan3d_stbd`（Omniscan 3D 450 SS 双舷侧扫近似）：每个 128 束 / 90° 垂直扇面 / 0.8° 沿航迹厚度 / 0.5–30 m；硬件 20 Hz，仿真更新率 10 Hz 并记录 `hardware_rate_hz`；两个扇面共用一个车头中下安装点 `xyz=(0.28, 0, 0.08)`，向左右舷并向下倾斜 12°（`rpy=(0, ±78°, -90°)`）。
+  - `omniscan3d_port` / `omniscan3d_stbd`（Omniscan 3D 450 SS 双舷侧扫近似）：每个 128 束 / 90° 垂直扇面 / 0.8° 沿航迹厚度 / 0.5–30 m；硬件 20 Hz，仿真更新率 10 Hz 并记录 `hardware_rate_hz`；两个扇面共用一个机体下面中心安装点 `xyz=(0, 0, 0.22)`（base FRD，0.22 m 向下；位于艇体下方中部），分别向斜前方左右舷侧扫（航向偏角 45°，即 port 前左、stbd 前右），并向下倾斜 12°（`rpy=(0, 78°, ∓45°)`）。
   - 录制话题新增 `/bluerov2/omniscan3d/port/image`、`/bluerov2/omniscan3d/stbd/image`，与 `/bluerov2/optical_acoustic_fls/image` 一起记录。
 - 配套修改：
   - `live_opti_acoustic_cloud.py`：按场景布局解析 FLS 参数；Echo 作为主声纳生成 acoustic map；两个 Omniscan 3D 侧扫扇面也投影成 3D 端点，发布 `/stage3/omniscan3d/cloud_map` 并并入 fused cloud（source=3）；
