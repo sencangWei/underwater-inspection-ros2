@@ -552,3 +552,12 @@
     - 原始 SVIn2：xy RMSE **6.1 cm**；点-点低通（α=0.015–0.02）：**4.6–4.8 cm**；点-线（本地法线、α=0.02）：**4.7 cm**；
     - 分段看，晚段 120–180 s 从 8.7 cm 降到 **2.9–4.3 cm**，但早段 0–60 s 略变差（3.5→4.1 cm），末段 180–240 s 仍约 5.8–6.3 cm；
   - 结论：Echo 水平扇面确实能提供可用的二维几何约束（尤其对中后段漂移），但简单的增量 ICP/低通修正会引入早段偏置且不能修正 0.8° 级航向漂移，尚未达到在线集成标准；下一步需要把 Echo 扫描作为正式的因子/回环约束（带稳健外点拒绝、固定或可靠估计航向、并与 RTAB/视觉图联合优化），而不是只做平移低通。
+
+### Echo 完整扫描几何约束接入 SVIn2（`--sonar-factors echo-scan`）
+- 实现：保留默认 Echo `SonarError` 方向/距离因子，同时打开 Echo-only 完整 256 束扫描的局部 2D 线到地图几何因子：
+  - `--sonar-factors echo-scan`；新增 `--echo-scan-sigma`（默认 0.5 m）、`--echo-scan-voxel`（默认 0.12 m）、`--echo-scan-max-age`（默认 2.0 s）参数；
+  - 通过已有 `B0_NATIVE_SONAR=1`、`B0_NATIVE_SONAR_MASK=1` 路径把 Echo 图像所有 256 束峰值解码成体素地图；每帧采样最多 24 个端点，拟合局部二维直线并加入点-线 `MapPlaneError` 因子（Huber 1.5），地图只保留最近 2 s 端点。
+- 验证（新布局、宽域、原速 1×）：
+  - `B0_live_opti_echo_omniscan3d_underbody_echoscan05_01_failed`（σ=0.5 m）：累计约 2.26 万条地图几何因子 + 约 400 条 SonarError 因子；active 约 152.6 s 漂移过大并发生 `scene_contact: collision_storage_crate`；整段 raw xy RMSE **95 cm**、mapcorr **66 cm**，不安全，否决。
+  - `B0_live_opti_echo_omniscan3d_underbody_echoscan15_01_failed`（σ=1.5 m）：累计约 2.95 万条地图几何因子 + 约 600 条 SonarError 因子；路线上限约 216.9 s 时因最终跟踪恢复超时失败（69 次 tracking_loss 均恢复后最后一次未恢复）；raw xy RMSE **9.7 cm**、mapcorr **11.8 cm**，比默认 6.1/5.7 cm 更差。
+- 结论：当前“局部滑动地图 + 每帧点-线因子”的实现不稳定：地图用同一漂移位姿构建，强权重会把当前位姿拉向自洽但错误的地图（σ=0.5 时已出现 2 m 级漂移并撞箱），弱一些也没有收益；Huber 无法消除这种系统性地图偏置。`echo-scan` 选项保留为实验入口，默认仍使用 `--sonar-factors on`（仅 Echo SonarError），不改变现有安全/验收配置。

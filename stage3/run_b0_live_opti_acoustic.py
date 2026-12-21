@@ -94,8 +94,14 @@ def main():
     ap.add_argument('--imu-profile', choices=('industrial', 'legacy'), default='industrial', help='simulated IMU profile: industrial ADIS16495-class (default) or legacy generic white-noise IMU')
     ap.add_argument('--sonar-profile', choices=sonar_hardware.PROFILES, default='echo_omniscan3d',
                     help='simulated sonar layout: echo_omniscan3d (Echo forward + Omniscan 3D dual side-scan, default) or legacy vertical FLS')
-    ap.add_argument('--sonar-factors', choices=('on','map','off'), default='on',
-                    help='SVIn2 sonar aiding (default on = restored SonarError Echo measurement factor; map = Echo+Omniscan3D map-plane factors; off for A/B)')
+    ap.add_argument('--sonar-factors', choices=('on','map','echo-scan','off'), default='on',
+                    help='SVIn2 sonar aiding (default on = restored SonarError Echo range factor; map = Echo+Omniscan3D map-plane factors; echo-scan = Echo range factor + full Echo 2D scan-to-map geometry factors; off for A/B)')
+    ap.add_argument('--echo-scan-sigma', type=float, default=0.5,
+                    help='standard deviation m for Echo full-scan map-plane factors (default 0.5)')
+    ap.add_argument('--echo-scan-voxel', type=float, default=0.12,
+                    help='voxel size m for Echo full-scan map-plane factors (default 0.12)')
+    ap.add_argument('--echo-scan-max-age', type=float, default=2.0,
+                    help='map point max age s for Echo full-scan map-plane factors (default 2.0)')
     ap.add_argument('--fls-rate', type=int, default=None, help='override legacy FLS publication rate Hz (default 20 with --native-fls-orbit, otherwise 6)')
     ap.add_argument('--native-fls-orbit', action='store_true',
                     help='restore legacy native FLS adaptive orbit factor (forces legacy profile, 20 Hz FLS and b0-fls-front binary)')
@@ -236,9 +242,11 @@ def main():
             runner.NATIVE = optimized_native
             print(f'native SVIn2 optimized: {optimized_native}', flush=True)
     sonar_echo_restored = (options.sonar_profile == 'echo_omniscan3d'
-                           and options.sonar_factors == 'on')
+                           and options.sonar_factors in ('on', 'echo-scan'))
     sonar_map_factors = (options.sonar_profile == 'echo_omniscan3d'
                          and options.sonar_factors == 'map')
+    echo_scan_factors = (options.sonar_profile == 'echo_omniscan3d'
+                         and options.sonar_factors == 'echo-scan')
     sonar_layout = sonar_hardware.layout_for(options.sonar_profile)
     sonar_topics = sonar_layout.recording_topics
     safety_min_peak = 18
@@ -419,7 +427,12 @@ def main():
                       'Echo forward 120x20 deg 256-beam horizontal fan + Omniscan3D dual 90 deg side-scan fans, '
                       'underbody-centre (x=0,y=0,z=0.22 FRD), 45 deg forward-outward yaw, 12 deg down tilt')
         mode = dict(route=route_name, imu_profile=options.imu_profile,
-                    sonar_factors='echo' if sonar_echo_restored else 'map' if sonar_map_factors else 'off',
+                    sonar_factors=('echo-scan' if echo_scan_factors else
+                                   'echo' if sonar_echo_restored else
+                                   'map' if sonar_map_factors else 'off'),
+                    echo_scan_sigma=options.echo_scan_sigma if echo_scan_factors else None,
+                    echo_scan_voxel=options.echo_scan_voxel if echo_scan_factors else None,
+                    echo_scan_max_age=options.echo_scan_max_age if echo_scan_factors else None,
                     covariance_calibration=options.covariance_calibration,
                     native_fls_orbit=options.native_fls_orbit, native_echo_sonar=sonar_echo_restored,
                     native_svin2_binary=str(runner.NATIVE) if getattr(runner, 'NATIVE', None) else None,
@@ -615,7 +628,12 @@ def main():
             env['STAGE3_LIVE_ENTRY_OVERLAP_X_LOCK']='1' if entry_overlap_x_lock else '0'
             env['STAGE3_LIVE_FROZEN_PILOT']=str(output/'config_snapshot/pilot.py')
         if label=='svin2':
-            env['B0_NATIVE_SONAR']='1' if sonar_map_factors else '0'
+            env['B0_NATIVE_SONAR']='1' if (sonar_map_factors or echo_scan_factors) else '0'
+            if echo_scan_factors:
+                env['B0_NATIVE_SONAR_MASK']='1'
+                env['B0_NATIVE_SONAR_SIGMA']=str(options.echo_scan_sigma)
+                env['B0_NATIVE_SONAR_VOXEL']=str(options.echo_scan_voxel)
+                env['B0_NATIVE_SONAR_MAX_AGE']=str(options.echo_scan_max_age)
             if sonar_echo_restored:
                 env['B0_SVIN2_ECHO_SONAR']='1'
             if options.native_fls_orbit:
