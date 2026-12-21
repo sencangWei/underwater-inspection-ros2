@@ -185,13 +185,17 @@ PYTHONPATH=src python3 -m pytest -q tests/b0
 - 短程 contour survey 验证：
   - scan 模式 `B0_live_opti_echo_omniscan3d_svin2_scan_short_01`：completed=true，tracking_loss 6 次均恢复；`fls_received=694`，`fls_endpoints=60,993`，SonarError 因子日志达到 **200**；raw/mapcorr xy RMSE 1.9 cm；
   - image 对照 `..._svin2_scan_short_image_01`：completed=true，tracking_loss 3 次均恢复；`fls_received=688`，`fls_endpoints=60,212`，SonarError 因子日志达到 **300**；raw/mapcorr xy RMSE 2.5 cm；
-  - 宽域 scan 尝试 `svin2_scan_01/02` 分别被 Stonefish -11/clock watchdog 中断（非订阅逻辑失败），中断前已收到 1606/2075 帧并记录 200/400 个因子。
+  - 宽域早期尝试 `svin2_scan_01/02` 曾被 Stonefish -11/clock watchdog 中断；随后完整宽域轮 `B0_live_opti_echo_omniscan3d_svin2_scan_wide_01` 已跑通：
+    - `completed=true`，`capture_complete=true`，tracking_loss 44 次全部恢复，`task_finished=true`；
+    - `echo_sonar_source=scan`，`echo_scan_source=image`，`sonar_factors=echo`；
+    - SonarError 因子日志达到 **600**；
+    - publisher 发布 2377 帧 / 2377 个 SonarScan，cloud `fls_received=2377`，`fls_integrated=2355`，`fls_endpoints=273,834`；
+    - raw xy RMSE **9.2 cm**（max 22.7 / end 22.7 cm）、z RMSE 2.6 cm；mapcorr xy RMSE **6.2 cm**（max 19.0 / end 3.9 cm）、z RMSE 2.2 cm。
 - 汇总文件：`evidence/phase4/echo_svin2_scan_migration_20261221.json`。
 
 ## 范围与限制
 
 - 新 subscription 已能真实订阅 Stonefish Echo 图像、调用 `on_scan` hook，并发布 `b0_msgs/SonarScan` 标准内部话题；live shadow 中消费者已验证能收到每一帧；
 - 在线 Echo mapping 节点可选切到标准 `SonarScan` 话题，3 组重复 A/B 功能链已跑通；默认仍是原始 Image 路径，保留回滚；
-- SVIn2 native Echo 消费端已实现标准话题模式并在短程完成验证，默认仍为 `--echo-sonar-source image`；Omni 原生输入仍未迁移；
-- 宽域 SVIn2 scan 模式因仿真崩溃尚未取得完整完成轮次，需要在稳定环境下补跑；
+- SVIn2 native Echo 消费端已实现标准话题模式，短程与完整宽域均完成验证；默认仍为 `--echo-sonar-source image`；Omni 原生输入仍未迁移；
 - 新 factor 和 compat 层是 Python 参考/黄金实现，还没有接入 Ceres/SVIn2 在线求解器。

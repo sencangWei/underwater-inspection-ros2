@@ -46,6 +46,48 @@
   },
   "result": {
     "functional_migration_passed": true,
-    "default_echo_sonar_source": "image"
+    "default_echo_sonar_source": "image",
+    "wide_scan_completed": true
+  },
+  "wide_scan_arm": {
+    "run": "B0_live_opti_echo_omniscan3d_svin2_scan_wide_01",
+    "completed": true,
+    "capture_complete": true,
+    "tracking_loss_count": 44,
+    "tracking_recovery_count": 44,
+    "task_finished": true,
+    "raw_xy_rmse_m": 0.092,
+    "raw_xy_max_m": 0.227,
+    "raw_xy_end_m": 0.227,
+    "raw_z_rmse_m": 0.026,
+    "raw_z_end_m": 0.064,
+    "mapcorr_xy_rmse_m": 0.062,
+    "mapcorr_xy_max_m": 0.19,
+    "mapcorr_xy_end_m": 0.039,
+    "mapcorr_z_rmse_m": 0.022,
+    "mapcorr_z_end_m": 0.02,
+    "fls_received": 2377,
+    "fls_integrated": 2355,
+    "fls_without_pose": 21,
+    "fls_endpoints": 273834,
+    "fused_published": 337,
+    "sonar_factor_count_logged": 600,
+    "publisher": {
+      "frames": 2377,
+      "published_scans": 2377,
+      "valid_beams": 276184,
+      "compat_measurements": 34754,
+      "decode_errors": 0,
+      "timestamp_regressions": 0,
+      "decode_ms_p50": 0.362283,
+      "decode_ms_p95": 0.5692596,
+      "decode_ms_max": 1.766661,
+      "first_stamp_ns": 20203201000,
+      "last_stamp_ns": 261173201000
+    },
+    "process_exit_echo_scan_publisher": 0,
+    "echo_sonar_source": "scan",
+    "echo_scan_source": "image",
+    "sonar_factors": "echo"
   }
 }
