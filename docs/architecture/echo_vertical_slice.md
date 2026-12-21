@@ -98,16 +98,43 @@ PYTHONPATH=src python3 -m pytest -q tests/b0
   - 发布标准话题 `/b0/sensors/sonar/echo/scan`，类型 `b0_msgs/msg/SonarScan`；
   - 提供 `scan_to_ros_message` / `ros_message_to_scan` 契约双向转换；
   - `summary` 增加 `scan_topic`、`published_scans`。
-- `tests/b0/test_echo_node.py` 验证：
+- `src/b0/adapters/ros2/scan_codec.py` 提供 `to_ros_message` / `from_ros_message`；
+- `src/b0/adapters/ros2/echo_scan_consumer.py` 提供标准话题消费节点，订阅 `/b0/sensors/sonar/echo/scan`，重建 contract `SonarScan`，调用 `to_legacy_echo_measurements` 兼容 hook，并记录接收/回调时间；
+- `tests/b0/test_echo_node.py` / `tests/b0/test_echo_scan_consumer.py` 验证：
   - 真实 ROS2 publisher 发布 Echo 图像；
   - 新节点调用 `on_scan`；
   - 标准话题接收成功，header stamp/frame、profile、四个数组长度和往返转换字段正确；
-  - `tests/b0` 共 **11 passed**。
+  - 消费节点能重建 `SonarScan` 并产生兼容测量；
+  - `tests/b0` 共 **12 passed**。
+
+## Live Shadow 标准话题消费验证
+
+- 运行：`evidence/phase3/B0_live_opti_echo_omniscan3d_underbody_shadow_04`（`--echo-shadow --echo-scan-consumer`，宽域、原速 1×）；
+- 整轮 **`completed=true`**，`capture_complete=true`，tracking_loss 28 次均恢复，所有进程正常退出（`svin2=-6` 为正常关闭）。
+
+| 项目 | 结果 |
+|---|---:|
+| 生产者收到 Echo / 发布 SonarScan | **2330 / 2330** |
+| 标准话题消费者收到 SonarScan | **2330** |
+| 消费/生产时间戳一致 | **true** |
+| 缺帧 / 多帧 | **0 / 0** |
+| 与录包 Echo 帧数/时间戳一致 | **2330 / 2330，完全相同顺序** |
+| 原 cloud 节点 `fls_received` | **2330** |
+| 生产者有效波束 / 兼容测量 | 270,442 / 33,801 |
+| 消费者有效波束 / 兼容测量 | 270,442 / 33,801（完全一致） |
+| 解码错误 / 时间戳回归 | 0 / 0（生产者和消费者） |
+| 平均墙钟吞吐 | **9.966 Hz** |
+| 接收间隔 P50/P95/P99 | 98.90 / 113.92 / 117.29 ms |
+| 启动后 >200 ms 间隔 | **0 次**（仅启动阶段 785.8 ms 一次） |
+| 生产者解码耗时 P50/P95/max | 0.360 / 0.573 / 1.223 ms |
+| 消费者回调耗时 P50/P95/max | 0.086 / 0.133 / 0.298 ms |
+
+汇总文件：`evidence/phase4/echo_scan_topic_validation_20261221.json`。
 
 ## 范围与限制
 
-- 新 subscription 已能真实订阅 Stonefish Echo 图像、调用 `on_scan` hook，并发布 `b0_msgs/SonarScan` 标准内部话题；
+- 新 subscription 已能真实订阅 Stonefish Echo 图像、调用 `on_scan` hook，并发布 `b0_msgs/SonarScan` 标准内部话题；live shadow 中消费者已验证能收到每一帧；
 - 新 factor 和 compat 层是 Python 参考/黄金实现，还没有接入 Ceres/SVIn2 在线求解器；
 - 旧 `stage3` 入口默认行为完全未改；
 - 还没有替换 `stage3/live_opti_acoustic_cloud.py` 的在线点云节点；
-- 下一步可在 live shadow 运行中加一个标准 `SonarScan` 话题接收/消费节点，确认实时发布速率和端到端时间戳后再评估切换默认入口。
+- 下一步可以评估把在线 point cloud/mapping 或 localization 的 Echo 消费者切到标准 SonarScan 话题，同时保留旧路径 A/B 和回滚开关。

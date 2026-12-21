@@ -98,6 +98,8 @@ def main():
                     help='SVIn2 sonar aiding (default on = restored SonarError Echo range factor; map = Echo+Omniscan3D map-plane factors; echo-scan = Echo range factor + full Echo 2D scan-to-map geometry factors; off for A/B)')
     ap.add_argument('--echo-shadow', action='store_true',
                     help='run the new b0 Echo subscription adapter in shadow mode alongside the legacy cloud node; writes echo_shadow.jsonl/summary')
+    ap.add_argument('--echo-scan-consumer', action='store_true',
+                    help='with --echo-shadow, also run the b0_msgs/SonarScan consumer node and record its trace/summary')
     ap.add_argument('--echo-scan-sigma', type=float, default=0.5,
                     help='standard deviation m for Echo full-scan map-plane factors (default 0.5)')
     ap.add_argument('--echo-scan-voxel', type=float, default=0.12,
@@ -205,6 +207,8 @@ def main():
     runner = importlib.util.module_from_spec(loader)
     loader.loader.exec_module(runner)
     runner.CLOCK = FLS_LANE
+    if options.echo_scan_consumer and not options.echo_shadow:
+        ap.error('--echo-scan-consumer requires --echo-shadow')
     if options.native_fls_orbit and options.native_echo_sonar:
         ap.error('--native-fls-orbit cannot be combined with --native-echo-sonar')
     if options.native_fls_orbit and options.native_bin is not None:
@@ -331,6 +335,12 @@ def main():
                 sys.executable, str(ROOT/'src/b0/adapters/sim_stonefish/echo_node.py'),
                 '--trace', str(result/'echo_shadow.jsonl'),
                 '--summary', str(result/'echo_shadow_summary.json')]
+            if options.echo_scan_consumer:
+                jobs_out['echo_scan_consumer'] = [
+                    sys.executable, str(ROOT/'src/b0/adapters/ros2/echo_scan_consumer.py'),
+                    '--topic', '/b0/sensors/sonar/echo/scan',
+                    '--trace', str(result/'echo_scan_consumer.jsonl'),
+                    '--summary', str(result/'echo_scan_consumer_summary.json')]
         if options.nav_online:
             jobs_out.update({
                 'nav2_planner': ['ros2','run','nav2_planner','planner_server','--ros-args',
@@ -447,6 +457,7 @@ def main():
                     individual_loss_timeout_s=2, acoustic_voxel_m=voxel_m, truth_odom_for_postrun_scoring=bool(route),
                     sonar_profile=options.sonar_profile, sonar_layout=sonar_layout.as_dict(),
                     echo_shadow=bool(options.echo_shadow),
+                    echo_scan_consumer=bool(options.echo_scan_consumer),
                     simulated_fls_mount=mount_note)
         if loop:
             mode.update(upper_lap_s=[loop.UPPER_START_S,loop.UPPER_END_S],lower_lap_s=[loop.LOWER_START_S,loop.LOWER_END_S],

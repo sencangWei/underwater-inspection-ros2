@@ -1,0 +1,65 @@
+{
+  "run": "evidence/phase3/B0_live_opti_echo_omniscan3d_underbody_shadow_04",
+  "purpose": "live shadow validation: Echo image -> b0 Echo adapter -> SonarScan contract -> b0_msgs/SonarScan topic -> standardization consumer + compat hook",
+  "run_result": {
+    "completed": true,
+    "capture_complete": true,
+    "tracking_loss_count": 28,
+    "tracking_recovery_count": 28,
+    "task_finished": true,
+    "process_exit_shadow": 0,
+    "process_exit_consumer": 0
+  },
+  "producer": {
+    "topic": "/bluerov2/optical_acoustic_fls/image",
+    "scan_topic": "/b0/sensors/sonar/echo/scan",
+    "frames": 2330,
+    "valid_beams": 270442,
+    "compat_measurements": 33801,
+    "published_scans": 2330,
+    "decode_errors": 0,
+    "timestamp_regressions": 0,
+    "decode_ms_p50": 0.359685,
+    "decode_ms_p95": 0.5726077,
+    "decode_ms_max": 1.223139,
+    "first_stamp_ns": 128355369000,
+    "last_stamp_ns": 364575369000
+  },
+  "consumer": {
+    "topic": "/b0/sensors/sonar/echo/scan",
+    "frames": 2330,
+    "valid_beams": 270442,
+    "compat_measurements": 33801,
+    "decode_errors": 0,
+    "timestamp_regressions": 0,
+    "callback_ms_p50": 0.085725,
+    "callback_ms_p95": 0.13331105000000001,
+    "callback_ms_max": 0.29783,
+    "first_stamp_ns": 128355369000,
+    "last_stamp_ns": 364575369000
+  },
+  "comparison": {
+    "producer_consumer_stamp_equal": true,
+    "producer_consumer_missing": 0,
+    "bag_echo_frames": 2330,
+    "missing_in_producer_trace": 0,
+    "extra_in_producer_trace": 0,
+    "same_stamp_order": true,
+    "legacy_cloud_fls_received": 2330,
+    "legacy_cloud_fls_integrated": 2304,
+    "legacy_cloud_fls_without_pose": 26
+  },
+  "timing": {
+    "wall_span_s": 233.694687351,
+    "avg_wall_rate_hz": 9.965994633425003,
+    "receive_interval_ms_p50": 98.896873,
+    "receive_interval_ms_p95": 113.9238698,
+    "receive_interval_ms_p99": 117.29465632,
+    "receive_gap_over_200ms_count_excluding_startup": 0,
+    "startup_gap_ms": 785.798411
+  },
+  "result": {
+    "shadow_passed": true,
+    "note": "Completed live wide run; producer and consumer matched every Echo frame and source timestamp; no decode errors or timestamp regressions."
+  }
+}
