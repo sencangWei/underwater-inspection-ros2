@@ -88,7 +88,7 @@ def _components(mask):
 
 def filter_slab_mask(counts, min_cell_leaves=1, min_neighbors=0, min_component_cells=1,
                      static_distance_m=None, static_consistency_m=0.0,
-                     static_min_component_cells=1):
+                     static_min_component_cells=1, static_fraction_threshold=None):
     """Keep dense, locally supported, non-speckle obstacle cells.
 
     A cell enters the frame mask when it accumulates at least
@@ -100,14 +100,20 @@ def filter_slab_mask(counts, min_cell_leaves=1, min_neighbors=0, min_component_c
     the static occupied volume. Components smaller than
     ``static_min_component_cells`` whose leaves all lie within
     ``static_consistency_m`` of static occupancy are treated as residual/ghost
-    static leakage and dropped; larger static-consistent components are kept so
-    a real dynamic obstacle near a structure is not silently discarded.
+    static leakage and dropped. If ``static_fraction_threshold`` is set, any
+    component with at least that fraction of cells inside the static shell is
+    also dropped as a larger residual cloud, while open-water dynamic obstacle
+    components keep a low static fraction and survive.
     """
     min_cell_leaves = int(min_cell_leaves)
     min_neighbors = int(min_neighbors)
     min_component_cells = int(min_component_cells)
     static_consistency_m = float(static_consistency_m)
     static_min_component_cells = int(static_min_component_cells)
+    if static_fraction_threshold is not None:
+        static_fraction_threshold = float(static_fraction_threshold)
+        if not 0. < static_fraction_threshold <= 1.:
+            raise ValueError('static_fraction_threshold must be in (0, 1]')
     if min_cell_leaves < 1:
         raise ValueError('min_cell_leaves must be >= 1')
     if min_neighbors < 0:
@@ -128,9 +134,16 @@ def filter_slab_mask(counts, min_cell_leaves=1, min_neighbors=0, min_component_c
     for comp in _components(mask):
         if len(comp) < min_component_cells:
             continue
-        if (static_distance is not None and len(comp) < static_min_component_cells
-                and all(static_distance[y, x] <= static_consistency_m for y, x in comp)):
-            continue
+        if static_distance is not None:
+            if (len(comp) < static_min_component_cells
+                    and all(static_distance[y, x] <= static_consistency_m for y, x in comp)):
+                continue
+            if static_fraction_threshold is not None:
+                static_fraction = (sum(1 for y, x in comp
+                                       if static_distance[y, x] <= static_consistency_m)
+                                   / len(comp))
+                if static_fraction >= static_fraction_threshold:
+                    continue
         for y, x in comp:
             kept[y, x] = True
     return kept

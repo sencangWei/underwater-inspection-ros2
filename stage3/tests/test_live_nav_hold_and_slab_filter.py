@@ -177,6 +177,52 @@ def test_static_consistency_drops_only_small_ghost_components():
     assert relaxed[1:3, 1:3].all() and relaxed[9:11, 6:9].all()
 
 
+def test_static_consistency_drops_observed_14_cell_goal_ghost_at_default16():
+    counts = np.zeros((20, 20), dtype=np.uint16)
+    counts[2:4, 3:10] = 3  # 14-cell static-consistent residual seen around the goal
+    distance = np.full((20, 20), 2.0)
+    distance[2:4, 3:10] = 0.8
+    kept8 = filter_slab_mask(
+        counts, min_cell_leaves=3, min_neighbors=1, min_component_cells=4,
+        static_distance_m=distance, static_consistency_m=0.9,
+        static_min_component_cells=8)
+    kept16 = filter_slab_mask(
+        counts, min_cell_leaves=3, min_neighbors=1, min_component_cells=4,
+        static_distance_m=distance, static_consistency_m=0.9,
+        static_min_component_cells=16)
+    assert kept8[2:4, 3:10].all()
+    assert not kept16.any()
+
+
+def test_static_fraction_threshold_drops_large_ghost_cloud_but_keeps_mixed_obstacle():
+    counts = np.zeros((20, 20), dtype=np.uint16)
+    counts[2:4, 2:5] = 3               # 6 cells, 100% static shell
+    counts[6:8, 2:6] = 3               # 8 cells, 7/8 = 87.5% static shell
+    counts[10:12, 2:6] = 3             # 8 cells, 6/8 = 75% static shell
+    distance = np.full((20, 20), 2.0)
+    distance[2:4, 2:5] = 0.8
+    distance[6:8, 2:6] = 0.8
+    distance[6, 5] = 1.2
+    distance[10:12, 2:6] = 0.8
+    distance[10:11, 4:6] = 1.2
+
+    out = filter_slab_mask(
+        counts, min_cell_leaves=3, min_neighbors=0, min_component_cells=4,
+        static_distance_m=distance, static_consistency_m=0.9,
+        static_min_component_cells=4, static_fraction_threshold=0.85)
+    assert not out[2:4, 2:5].any()
+    assert not out[6:8, 2:6].any()
+    assert out[10:12, 2:6].all()
+
+    old_behavior = filter_slab_mask(
+        counts, min_cell_leaves=3, min_neighbors=0, min_component_cells=4,
+        static_distance_m=distance, static_consistency_m=0.9,
+        static_min_component_cells=4)
+    assert old_behavior[2:4, 2:5].all()
+    assert old_behavior[6:8, 2:6].all()
+    assert old_behavior[10:12, 2:6].all()
+
+
 def test_projection_metric_takes_cell_maximum():
     rows = [(0.5, 0.5, -2.2, .06, 0.8), (0.5, 0.5, -2.2, .06, 1.4)]
     counts = project_leaf_counts(rows, shape=(10, 10), origin=(0., 0.), res=.06)

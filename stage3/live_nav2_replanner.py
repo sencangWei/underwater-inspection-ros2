@@ -62,11 +62,14 @@ class LiveNav2Replanner(Node):
         self.vol_occ_dilated = (binary_dilation(self.volume.voxels == 1, iterations=static_filter)
                                 if self.volume is not None else None)
         self.slab_static_consistency_m = float(getattr(args, 'slab_static_consistency_m', 0.90))
-        self.slab_static_min_component_cells = int(getattr(args, 'slab_static_min_component_cells', 8))
+        self.slab_static_min_component_cells = int(getattr(args, 'slab_static_min_component_cells', 16))
+        self.slab_static_fraction_threshold = float(getattr(args, 'slab_static_fraction_threshold', 0.85))
         if self.slab_static_consistency_m < 0.:
             raise ValueError('slab static consistency distance cannot be negative')
         if self.slab_static_min_component_cells < 1:
             raise ValueError('slab static consistency component size must be >= 1')
+        if not 0. < self.slab_static_fraction_threshold <= 1.:
+            raise ValueError('slab static consistency fraction threshold must be in (0, 1]')
         self.vol_occ_distance_m = None
         if self.volume is not None and self.slab_static_consistency_m > 0.:
             occupied = self.volume.voxels == 1
@@ -172,7 +175,8 @@ class LiveNav2Replanner(Node):
                 min_component_cells=self.slab_min_component_cells,
                 static_distance_m=static_distance,
                 static_consistency_m=self.slab_static_consistency_m,
-                static_min_component_cells=self.slab_static_min_component_cells)
+                static_min_component_cells=self.slab_static_min_component_cells,
+                static_fraction_threshold=self.slab_static_fraction_threshold)
             self.slab = rows
             self.slab_history.append(mask)
             self.slab_confirmed = confirm_slab_mask(
@@ -190,6 +194,7 @@ class LiveNav2Replanner(Node):
                             min_component_cells=self.slab_min_component_cells,
                             static_consistency_m=self.slab_static_consistency_m,
                             static_min_component_cells=self.slab_static_min_component_cells,
+                            static_fraction_threshold=self.slab_static_fraction_threshold,
                             require_current=self.slab_require_current)
         except Exception as exc:
             if not self.slab_error_logged:
@@ -494,8 +499,10 @@ def main():
                     help='minimum 8-connected component size for projected slab cells')
     ap.add_argument('--slab-static-consistency-m', type=float, default=0.90,
                     help='distance to static occupied volume within which weak small slab components are ghost-filtered')
-    ap.add_argument('--slab-static-min-component-cells', type=int, default=8,
+    ap.add_argument('--slab-static-min-component-cells', type=int, default=16,
                     help='minimum component size that may survive inside the static-consistency shell')
+    ap.add_argument('--slab-static-fraction-threshold', type=float, default=0.85,
+                    help='drop a slab component if at least this fraction of its cells lie inside the static shell')
     ap.add_argument('--slab-require-current', action=argparse.BooleanOptionalAction,
                     default=True,
                     help='confirmed cells must also be occupied in the current slab frame')
