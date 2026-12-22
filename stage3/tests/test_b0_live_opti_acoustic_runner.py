@@ -64,3 +64,27 @@ def test_global_map_backend_presets_leave_visual_default_unchanged():
     resolve_global_map_backend(explicit)
     assert explicit.echo_pose_graph_omni_scans is False
     assert explicit.map_fusion_echo_weight == 0.25
+
+
+def test_apply_water_jerlov_updates_scene_and_condition(tmp_path):
+    import yaml
+    from run_b0_live_opti_acoustic import apply_water_jerlov
+
+    (tmp_path / "world.scn").write_text(
+        "<scenario><environment><ocean><water density=\"1031.0\" jerlov=\"0.1\" />"
+        "</ocean></environment></scenario>")
+    (tmp_path / "condition.yaml").write_text(
+        yaml.safe_dump({"case": "B0", "jerlov": 0.1, "current": {"ned_mps": [0, 0, 0]}}))
+    apply_water_jerlov(tmp_path, None)
+    assert 'jerlov="0.1"' in (tmp_path / "world.scn").read_text()
+    apply_water_jerlov(tmp_path, 0.2)
+    assert 'jerlov="0.2"' in (tmp_path / "world.scn").read_text()
+    cond = yaml.safe_load((tmp_path / "condition.yaml").read_text())
+    assert cond["jerlov"] == 0.2
+    assert cond["water_override"] == {"base_case": "B0", "jerlov": 0.2}
+    try:
+        apply_water_jerlov(tmp_path, 1.5)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("expected invalid jerlov rejection")

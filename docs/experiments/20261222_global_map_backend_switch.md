@@ -81,3 +81,25 @@
 - 本轮对照包含预设差异（声纳预设启用 Echo/Omni 回环、`map->odom` 反馈和 `echo_weight=1.0`）；后续浑水实验继续用同一开关对比。
 - 离线汇总：`evidence/phase3/B0_clear_visual_vs_sonar_compare_01.json`。
 
+## 20261222 浑水（参考档 Jerlov 0.20、无流）两组实跑
+
+新增 `--water-jerlov` 仅覆盖快照 `world.scn` 的 `<water jerlov>` 和 `condition.yaml` 的 `jerlov`，保留原来无流、路线、相机和声纳布局；清水档默认仍为 0.10。两组条件快照均记录 `jerlov: 0.2`、`current.ned_mps: [0,0,0]`，`completed=true`。
+
+| 指标 | visual_rtab（浑水视觉主图） | sonar_graph（浑水声纳优先预设） |
+|---|---:|---:|
+| 运行目录 | `B0_live_opti_echo_omniscan3d_turbid_visual_rtab_01` | `B0_live_opti_echo_omniscan3d_turbid_sonar_graph_01` |
+| tracking_loss / 恢复 | 59 / 59 | 69 / 69 |
+| 任务时长 s | 232.11 | 234.59 |
+| raw xy RMSE / max / end (m) | 0.1405 / 0.3059 / 0.3048 | 0.1650 / 0.2934 / 0.2429 |
+| mapcorr xy RMSE / max / end (m) | 0.1074 / 0.3088 / 0.2468 | 0.1163 / 0.1969 / 0.1605 |
+| mapcorr z RMSE / end (m) | 0.0119 / 0.0200 | 0.0481 / 0.0933 |
+| mapcorr yaw RMSE / end (deg) | 0.288 / 0.444 | 0.850 / 1.310 |
+| RTAB 节点 | 411 | 368 |
+| RTAB user closure 对 | 0 | 21（Link type=4 共42行） |
+| Echo/Omni | 未启用 | 关键帧482、回环37、链接发送26；Omni port/stbd 2445/2447 帧，匹配2407/2403 |
+
+对比小结（单轮）：
+- 相对清水，两组 xy 误差都明显变大：`visual_rtab` mapcorr xy RMSE 3.05→10.74 cm，max 8.93→30.88 cm，end 2.13→24.68 cm；`sonar_graph` 4.96→11.63 cm，max 10.65→19.69 cm，end 5.79→16.05 cm。
+- 这档浑水下 `sonar_graph` 的 xy max/end 漂移更小（19.69/16.05 cm vs 30.88/24.68 cm），但 xy RMSE、z 和 yaw 误差暂不占优，回环数也从 108 降到 37（user closure 66→21 对）；说明 v0 声纳优先预设还需改进声纳主图/滤波与回环稳定性，不能据此宣称声纳后端已胜出。
+- 离线汇总：`evidence/phase3/B0_turbid_visual_vs_sonar_compare_01.json`。
+

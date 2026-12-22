@@ -97,6 +97,27 @@ def resolve_global_map_backend(options):
     return options
 
 
+def apply_water_jerlov(conf, jerlov):
+    """Override only the snapshot water Jerlov coefficient (None leaves B0 0.10)."""
+    if jerlov is None:
+        return
+    value = float(jerlov)
+    if not 0.0 <= value <= 1.0:
+        raise ValueError('water jerlov must be in [0, 1]')
+    world = Path(conf) / 'world.scn'
+    tree = ET.parse(world)
+    water = tree.getroot().find('./environment/ocean/water')
+    if water is None:
+        raise ValueError('world.scn has no environment/ocean/water element')
+    water.set('jerlov', f'{value:g}')
+    tree.write(world, encoding='utf-8', xml_declaration=True)
+    cond_path = Path(conf) / 'condition.yaml'
+    cond = yaml.safe_load(cond_path.read_text())
+    cond['jerlov'] = value
+    cond['water_override'] = {'base_case': cond.get('case'), 'jerlov': value}
+    cond_path.write_text(yaml.safe_dump(cond, sort_keys=False, allow_unicode=True))
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('output', type=Path)
@@ -118,6 +139,9 @@ def main():
     ap.add_argument('--global-map-backend', choices=GLOBAL_MAP_BACKENDS, default='visual_rtab',
                     help='global map backend preset (default visual_rtab keeps the existing RTAB visual main graph; '
                          'sonar_graph enables the acoustic-primary preset: Echo/Omni loops, feedback, RTAB user links and Echo-only fusion weight)')
+    ap.add_argument('--water-jerlov', type=float, default=None,
+                    help='override scene water Jerlov coefficient for an isolated turbidity run '
+                         '(e.g. 0.20 reference turbid, 0.35 heavy turbid; default keeps scene B0 0.10)')
     ap.add_argument('--sonar-factors', choices=('on','map','echo-scan','off'), default='on',
                     help='SVIn2 sonar aiding (default on = restored SonarError Echo range factor; map = Echo+Omniscan3D map-plane factors; echo-scan = Echo range factor + full Echo 2D scan-to-map geometry factors; off for A/B)')
     ap.add_argument('--echo-shadow', action='store_true',
@@ -241,6 +265,8 @@ def main():
         ap.error('--echo-pose-graph-omni-scans requires --sonar-profile echo_omniscan3d')
     if not 0.0 <= options.map_fusion_echo_weight <= 1.0:
         ap.error('--map-fusion-echo-weight must be in [0, 1]')
+    if options.water_jerlov is not None and not 0.0 <= options.water_jerlov <= 1.0:
+        ap.error('--water-jerlov must be in [0, 1]')
     if raw_only and options.echo_pose_graph:
         ap.error('--echo-pose-graph requires mapping mode, not a raw-only route')
     if entry_trace and (options.full_qr_build is None or options.pace_build is None):
@@ -467,6 +493,7 @@ def main():
             sonar_hardware.install(directory/'robot.scn', options.sonar_profile)
         prepare(directory,[*runner.TOPICS,*extra_topics],profile=options.sonar_profile,
                 live_orbit=options.native_fls_orbit)
+        apply_water_jerlov(directory, options.water_jerlov)
         if options.native_fls_orbit:
             app = directory/'svin2-application.yaml'
             text = app.read_text()
@@ -542,6 +569,7 @@ def main():
                       'Echo forward 120x20 deg 256-beam horizontal fan + Omniscan3D dual 90 deg side-scan fans, '
                       'underbody-centre (x=0,y=0,z=0.22 FRD), 45 deg forward-outward yaw, 12 deg down tilt')
         mode = dict(route=route_name, global_map_backend=options.global_map_backend,
+                    water_jerlov=options.water_jerlov,
                     imu_profile=options.imu_profile,
                     sonar_factors=('echo-scan' if echo_scan_factors else
                                    'echo' if sonar_echo_restored else
