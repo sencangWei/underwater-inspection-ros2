@@ -114,8 +114,8 @@ def configure(node):
             else:
                 if not NO_PATH and NODE is not None:
                     NODE.report('nav_plan_stop', reason='empty_path')
-                PLAN_STAGE = []
-                PLAN_Z_STAGE = None
+                # Keep the last valid path geometry for hold/corridor checks;
+                # NO_PATH alone switches control to the fixed hold pose.
                 NO_PATH = True
         node.create_subscription(Path, '/stage3/nav/plan_path', on_path, 10)
         return
@@ -350,6 +350,8 @@ def reference(anchor, elapsed):
         if PLANNER_MODE != 'nav2':
             _replan_if_needed(elapsed)
         cur_l = (CURRENT_STAGE[0], -CURRENT_STAGE[1])
+        if GOAL_HOLD_LOCAL is not None:
+            return GOAL_HOLD_LOCAL.copy()
         if NO_PATH:
             if HOLD_LOCAL is None:
                 x, y, yaw = ((CURRENT_LOCAL[0], CURRENT_LOCAL[1], CURRENT_LOCAL[2])
@@ -365,8 +367,6 @@ def reference(anchor, elapsed):
         if HOLD_LOCAL is not None:
             HOLD_LOCAL = None
             _reset_position_controller()
-        if GOAL_HOLD_LOCAL is not None:
-            return GOAL_HOLD_LOCAL.copy()
         goal_l = (GOAL_STAGE[0], -GOAL_STAGE[1])
         if math.dist(cur_l, goal_l) <= GOAL_ARRIVAL_M:
             z_goal = (-PLAN_Z_STAGE[-1] if PLAN_STAGE and PLAN_Z_STAGE

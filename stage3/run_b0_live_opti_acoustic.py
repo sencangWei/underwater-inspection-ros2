@@ -149,9 +149,10 @@ def write_blind_goal_assets(directory, goal, *, resolution=0.06, margin=2.0):
     local_x, local_y = stage_x, -stage_y
     dx = np.maximum(0.0, np.abs(local_x - BOX_CENTER[0]) - BOX_HALF_WIDTH)
     dy = np.maximum(0.0, np.abs(local_y - BOX_CENTER[1]) - BOX_HALF_WIDTH)
-    exclusion = np.hypot(dx, dy) < 0.45
-    exclusion |= np.hypot(local_x - MAIN_PILLAR[0], local_y - MAIN_PILLAR[1]) < 1.20
-    exclusion |= np.hypot(local_x - SIDE_PILLAR[0], local_y - SIDE_PILLAR[1]) < 1.00
+    # Add a 0.35 m tracking/control buffer outside the pilot's hard corridor.
+    exclusion = np.hypot(dx, dy) < 0.45 + 0.35
+    exclusion |= np.hypot(local_x - MAIN_PILLAR[0], local_y - MAIN_PILLAR[1]) < 1.20 + 0.35
+    exclusion |= np.hypot(local_x - SIDE_PILLAR[0], local_y - SIDE_PILLAR[1]) < 1.00 + 0.35
     grid[exclusion] = 100
     np.savez(base_path, grid=grid,
              resolution=res, origin=np.array([min_x, min_y, 0.0], dtype=float),

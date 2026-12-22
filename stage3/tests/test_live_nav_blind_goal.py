@@ -38,3 +38,58 @@ def test_blind_goal_waits_for_plan_before_moving(monkeypatch, tmp_path):
     hold = route.reference(anchor, 0.0)
     np.testing.assert_allclose(hold, [0.1, -0.02, 2.1, 0.25])
     assert route.GOAL_STAGE == (7.0, 0.2)
+
+
+def test_goal_hold_has_priority_over_empty_path_hold(monkeypatch, tmp_path):
+    route = _load_route(monkeypatch, tmp_path, [[7.0, 0.2]])
+    route.PLAN_STAGE = [(0.5, 0.0), (7.0, 0.2)]
+    route.GOAL_HOLD_LOCAL = np.array([7.0, -0.2, 2.1, 0.2])
+    route.HOLD_LOCAL = None
+    route.NO_PATH = True
+    route.CURRENT_STAGE = (6.9, 0.18)
+    route.CURRENT_LOCAL = (6.9, -0.18, 0.3)
+    anchor = np.array([0.0, 0.0, 2.5, 0.0])
+    np.testing.assert_allclose(route.reference(anchor, 80.0), [7.0, -0.2, 2.1, 0.2])
+    assert route.HOLD_LOCAL is None
+
+
+def test_empty_nav2_path_keeps_last_geometry_while_holding(monkeypatch, tmp_path):
+    route = _load_route(monkeypatch, tmp_path, [[7.0, 0.2]])
+    old_plan = [(0.5, 0.0), (1.0, 0.1), (7.0, 0.2)]
+    route.PLAN_STAGE = old_plan
+    route.NO_PATH = False
+    captured = {}
+
+    class _Subscription:
+        def create_subscription(self, _type, topic, callback, _qos):
+            captured[topic] = callback
+            return object()
+        def report(self, *args, **kwargs):
+            pass
+
+    fake = _Subscription()
+    fake.admitted = lambda: None
+    route.configure(fake)
+
+    class _Pos:
+        def __init__(self, x, y, z=0.0):
+            self.x, self.y, self.z = x, y, z
+
+    class _Pose:
+        def __init__(self, x, y):
+            self.position = _Pos(x, y, -2.1)
+
+    class _Point:
+        def __init__(self, x, y):
+            self.pose = _Pose(x, y)
+
+    class _Msg:
+        def __init__(self, pts):
+            self.poses = [_Point(*p) for p in pts]
+
+    captured['/stage3/nav/plan_path'](_Msg([]))
+    assert route.NO_PATH is True
+    assert route.PLAN_STAGE == old_plan
+    captured['/stage3/nav/plan_path'](_Msg([(0.0, 0.0), (1.0, 0.0)]))
+    assert route.NO_PATH is False
+    assert route.PLAN_STAGE == [(0.0, 0.0), (1.0, 0.0)]

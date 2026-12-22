@@ -65,3 +65,22 @@ bash .local/run_echo_short_opts.sh B0_live_opti_echo_omniscan3d_blind_goal_clear
 - Nav2 目标请求 25 次、成功 23 次、失败 2 次，无 `nav_plan_stop`；
 - `goal_arrival_latched`：本地位置 `[7.0, -0.2]`，深度 `2.097 m`，yaw `0.2039 rad`；随后保持到 task_finished；
 - 说明：这是干净 GPU 下的一次验证，后续仍需在 GPU 干净环境做重复统计；游戏/GPU 竞争会直接破坏相机帧与反馈时效，不能当作算法失败。
+
+### 重复稳定性测试与后续修复
+
+- 干净 GPU 后首批 `blind_goal_clear_09/10/11`：0/3 完成。
+  - `09`：到点锁存后在保持期真实位置缓慢漂到侧柱，触发 `scene_contact: collision_pillar_side`；反馈估计仍停在目标附近。
+  - `10/11`：Nav2 短暂发布空路径时 `on_path` 清空 `PLAN_STAGE`，pilot 走廊检查退回起点—目标直线，而机器人在绕柱路径上，误触发 `survey_corridor_exceeded`。
+- 修复：`on_path` 空路径只置 `NO_PATH=True` 保持，保留上一条有效路径几何用于保持/走廊检查；新增单测。
+- 修复后 `12/13/14`：1/3 完成；`12` 仍绕主柱切内到离柱心 1.19 m，`13` 空路径保持期间漂到主柱；`14` 成功但暴露到点锁存后 `NO_PATH` 分支会按当前位置重新锁 hold。
+- 再修复：
+  - `live_opti_acoustic_nav_route.reference()`：`GOAL_HOLD_LOCAL` 优先级高于 `NO_PATH/HOLD_LOCAL`，到点后不会再改 hold 目标；
+  - 盲设合成底图安全禁入区在 pilot 硬走廊外统一加 0.35 m 跟踪/控制余量（箱体 0.80 m、主柱 1.55 m、侧柱 1.35 m）。
+- 最终配置重复 `15/16/17`：**2/3 完成**。
+  - `15`：`completed=true`，tracking_loss 6/6 恢复（全部 `stale_source_stamp`），累计暂停 1.57 s，到点 `[7.0, -0.2]`，depth 2.098 m，保持到 task_finished；
+  - `16`：`completed=true`，tracking_loss 15/15 恢复，累计暂停 3.44 s，到点 `[7.0, -0.2]`，保持到 task_finished；
+  - `17`：Stonefish 进程 `-11` 崩溃（Mesa/显示环境侧），pilot `survey_clock_watchdog`，未完成；不是导航/反馈补丁报错。
+- 当前剩余问题：
+  - tracking_loss 已主要收敛为 SVIn2 输出 `stale_source_stamp`，仍会在每轮造成 1.6～3.4 s 累计暂停，丝滑度仍受 SVIn2/反馈输出延迟影响；
+  - Stonefish 偶发 `-11` 仍会打断重复轮次；
+  - 长保持期真实位姿漂移/碰撞（`09` 类）需要继续查 SVIn2 在静止/低纹理视角下的估计与持续输出行为。
