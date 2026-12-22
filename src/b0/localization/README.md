@@ -10,7 +10,8 @@
 - `factors/echo_range.py`：Echo 波束-地标唯一关联与距离残差参考实现；
 - `compat/legacy_echo.py`：从标准 `SonarScan` 还原旧 native Echo `(range, heading)` 测量；
 - `echo_pose_graph.py`：离线/在线 Echo 2D 点提取、关键帧构建、点-线 ICP、回环筛选、SE(2) 姿态图优化和因果在线 `map→odom` 修正（纯 NumPy/SciPy + `contracts`）；
-- `map_frame_fusion.py`：把 RTAB 与 Echo 的 `map→odom` 估计融合为单个 SE(2) 修正，含源门限、RTAB 跳变门限和两源分歧门限（纯 NumPy + `echo_pose_graph`）。
+- `map_frame_fusion.py`：把 RTAB 与 Echo 的 `map→odom` 估计融合为单个 SE(2) 修正，含源门限、RTAB 跳变门限和两源分歧门限（纯 NumPy + `echo_pose_graph`）；
+- `rtab_loop_link.py`：把验证通过的 Echo/Omni 2D 回环转换为 RTAB-Map `kUserClosure` 6-DoF 链接，含 RTAB 节点时间匹配、原始 odometry 时间戳偏移补偿和信息矩阵构造（纯 NumPy）。
 
 ## 不负责
 

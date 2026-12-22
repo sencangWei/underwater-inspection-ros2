@@ -35,10 +35,15 @@ from b0.localization.echo_pose_graph import (
     echo_scan_to_xy_points,
     wrap_angle,
 )
+from b0.localization.rtab_loop_link import build_rtab_loop_link, nearest_node
 
 DEFAULT_SCAN_TOPIC = "/b0/sensors/sonar/echo/scan"
 DEFAULT_ODOM_TOPIC = "/stage3/provisional/odometry"
 DEFAULT_TF_TOPIC = "/stage3/echo_pose_graph/map_to_odom"
+DEFAULT_RTAB_INFO_TOPIC = "/stage3/map/info"
+DEFAULT_RTAB_ADD_LINK_SERVICE = "/stage3/map/rtabmap/add_link"
+DEFAULT_RTAB_NODE_TOLERANCE_S = 0.35
+RTAB_PENDING_TIMEOUT_S = 15.0
 MAP_FRAME = "stage3_map"
 ODOM_FRAME = "stage3_odom"
 MAX_ODOM_GAP_NS = 220_000_000
@@ -87,6 +92,13 @@ class EchoPoseGraphNode:
         config: EchoPoseGraphConfig | None = None,
         trace_path: Path | None = None,
         summary_path: Path | None = None,
+        rtab_add_link: bool = False,
+        rtab_info_topic: str = DEFAULT_RTAB_INFO_TOPIC,
+        rtab_add_link_service: str = DEFAULT_RTAB_ADD_LINK_SERVICE,
+        rtab_node_time_tolerance_s: float = DEFAULT_RTAB_NODE_TOLERANCE_S,
+        extra_scan_topics: tuple[str, ...] = (),
+        extra_scan_sync_tolerance_s: float = 0.08,
+        extra_scan_wait_s: float = 0.08,
     ) -> None:
         import rclpy
         from b0_msgs.msg import SonarScan as RosSonarScan
@@ -101,6 +113,43 @@ class EchoPoseGraphNode:
         self.scan_topic = scan_topic
         self.odom_topic = odom_topic
         self.tf_topic = tf_topic
+        self.rtab_add_link = bool(rtab_add_link)
+        self.rtab_info_topic = rtab_info_topic
+        self.rtab_add_link_service = rtab_add_link_service
+        self.rtab_node_tolerance_ns = int(round(float(rtab_node_time_tolerance_s) * 1e9))
+        if self.rtab_node_tolerance_ns < 0:
+            raise ValueError("rtab node time tolerance cannot be negative")
+        self.rtab_nodes_seen = 0
+        self.rtab_links_queued = 0
+        self.rtab_links_sent = 0
+        self.rtab_links_failed = 0
+        self.rtab_links_no_node = 0
+        self.rtab_links_timed_out = 0
+        self.rtab_service_unavailable = 0
+        self.rtab_last_link: dict | None = None
+        self._rtab_node_stamps: list[int] = []
+        self._rtab_node_ids: list[int] = []
+        self._rtab_latest_stamp_ns = 0
+        self._rtab_pending: list[tuple[object, float]] = []
+        self._rtab_info_subscription = None
+        self._rtab_add_link_client = None
+        self._rtab_add_link_type = None
+        self._rtab_info_type = None
+        self.extra_scan_topics = tuple(
+            dict.fromkeys(str(topic) for topic in extra_scan_topics if str(topic)))
+        self.extra_scan_sync_tolerance_ns = int(round(float(extra_scan_sync_tolerance_s) * 1e9))
+        self.extra_scan_wait_ns = int(round(float(extra_scan_wait_s) * 1e9))
+        if self.extra_scan_sync_tolerance_ns < 0 or self.extra_scan_wait_ns < 0:
+            raise ValueError("extra scan sync limits cannot be negative")
+        self._extra_scans: dict[str, deque] = {
+            topic: deque(maxlen=40) for topic in self.extra_scan_topics}
+        self._extra_last_stamps: dict[str, int] = {}
+        self._extra_subscriptions = []
+        self.extra_scan_stats = {
+            topic: {"received": 0, "decode_errors": 0, "timestamp_regressions": 0,
+                    "matched": 0, "missed": 0, "points": 0}
+            for topic in self.extra_scan_topics}
+        self._sync_timer = None
         self.scan_count = 0
         self.decode_errors = 0
         self.first_error: str | None = None
@@ -132,8 +181,23 @@ class EchoPoseGraphNode:
             Odometry, self.odom_topic, self._on_odom, qos_profile_sensor_data)
         self._scan_subscription = self.node.create_subscription(
             RosSonarScan, self.scan_topic, self._on_scan, 10)
+        for topic in self.extra_scan_topics:
+            self._extra_subscriptions.append(self.node.create_subscription(
+                RosSonarScan, topic,
+                lambda msg, topic=topic: self._on_extra_scan(topic, msg), 10))
+        self._sync_timer = self.node.create_timer(0.02, self._drain_pending_scans)
         self._tf_publisher = self.node.create_publisher(TFMessage, self.tf_topic, 10)
         self._tf_message_type = TFMessage
+        if self.rtab_add_link:
+            from rtabmap_msgs.msg import Info as RtabInfo
+            from rtabmap_msgs.srv import AddLink as RtabAddLink
+
+            self._rtab_info_type = RtabInfo
+            self._rtab_add_link_type = RtabAddLink
+            self._rtab_info_subscription = self.node.create_subscription(
+                RtabInfo, self.rtab_info_topic, self._on_rtab_info, 10)
+            self._rtab_add_link_client = self.node.create_client(
+                RtabAddLink, self.rtab_add_link_service)
 
     def _on_odom(self, msg) -> None:
         tick = _odom_source_ns(msg.header)
@@ -151,10 +215,12 @@ class EchoPoseGraphNode:
         self._odom_stamps.append(tick)
         self._odom_poses.append(pose)
         self.odom_samples += 1
-        if len(self._odom_stamps) > 4000:
-            self._odom_stamps = self._odom_stamps[-3000:]
-            self._odom_poses = self._odom_poses[-3000:]
+        if len(self._odom_stamps) > 20000:
+            self._odom_stamps = self._odom_stamps[-18000:]
+            self._odom_poses = self._odom_poses[-18000:]
         self._drain_pending_scans()
+        if self.rtab_add_link:
+            self._resolve_rtab_links(time.monotonic())
 
     def _odom_at(self, tick: int) -> np.ndarray | None:
         if not self._odom_stamps:
@@ -174,6 +240,122 @@ class EchoPoseGraphNode:
         yaw = wrap_angle(
             float(p0[2]) + fraction * wrap_angle(float(p1[2] - p0[2])))
         return np.array([x, y, yaw], dtype=float)
+
+    def _on_rtab_info(self, msg) -> None:
+        if not self.rtab_add_link:
+            return
+        stamp_ns = _odom_source_ns(msg.header)
+        ref_id = int(getattr(msg, "ref_id", 0))
+        if stamp_ns <= 0 or ref_id <= 0:
+            return
+        if ref_id not in self._rtab_node_ids:
+            index = bisect_left(self._rtab_node_stamps, stamp_ns)
+            self._rtab_node_stamps.insert(index, stamp_ns)
+            self._rtab_node_ids.insert(index, ref_id)
+            self.rtab_nodes_seen += 1
+        if stamp_ns > self._rtab_latest_stamp_ns:
+            self._rtab_latest_stamp_ns = stamp_ns
+        self._resolve_rtab_links(time.monotonic())
+
+    def _queue_rtab_link(self, closure) -> None:
+        if not self.rtab_add_link or closure is None:
+            return
+        self._rtab_pending.append((closure, time.monotonic()))
+        self.rtab_links_queued += 1
+        self._resolve_rtab_links(time.monotonic())
+
+    def _resolve_rtab_links(self, now: float) -> None:
+        if not self.rtab_add_link or not self._rtab_pending:
+            return
+        pending: list[tuple[object, float]] = []
+        for closure, queued_at in self._rtab_pending:
+            if now - queued_at > RTAB_PENDING_TIMEOUT_S:
+                self.rtab_links_timed_out += 1
+                continue
+            keyframes = self.tracker.keyframes
+            if not (0 <= closure.target_index < len(keyframes)
+                    and 0 <= closure.source_index < len(keyframes)):
+                self.rtab_links_failed += 1
+                continue
+            target_kf = keyframes[closure.target_index]
+            source_kf = keyframes[closure.source_index]
+            needed_stamp = max(target_kf.stamp_ns, source_kf.stamp_ns)
+            # Wait until the RTAB node stream has bracketed the keyframe stamps,
+            # so a premature match cannot pick the older neighbor too early.
+            if self._rtab_latest_stamp_ns < needed_stamp + self.rtab_node_tolerance_ns:
+                pending.append((closure, queued_at))
+                continue
+            target_match = nearest_node(
+                self._rtab_node_stamps, self._rtab_node_ids,
+                target_kf.stamp_ns, self.rtab_node_tolerance_ns)
+            source_match = nearest_node(
+                self._rtab_node_stamps, self._rtab_node_ids,
+                source_kf.stamp_ns, self.rtab_node_tolerance_ns)
+            if (target_match is None or source_match is None
+                    or target_match[0] == source_match[0]):
+                if now - queued_at > 1.5:
+                    self.rtab_links_no_node += 1
+                else:
+                    pending.append((closure, queued_at))
+                continue
+            target_node_id, target_node_stamp = target_match
+            source_node_id, source_node_stamp = source_match
+            target_node_pose = self._odom_at(target_node_stamp)
+            source_node_pose = self._odom_at(source_node_stamp)
+            if target_node_pose is None or source_node_pose is None:
+                pending.append((closure, queued_at))
+                continue
+            try:
+                link = build_rtab_loop_link(
+                    target_node_id=target_node_id,
+                    source_node_id=source_node_id,
+                    target_node_raw_pose=target_node_pose,
+                    source_node_raw_pose=source_node_pose,
+                    closure=closure,
+                    keyframes=keyframes,
+                    raw_poses=self.tracker.raw_poses,
+                    config=self.config,
+                )
+            except ValueError:
+                self.rtab_links_failed += 1
+                continue
+            if (self._rtab_add_link_client is None
+                    or not self._rtab_add_link_client.service_is_ready()):
+                self.rtab_service_unavailable += 1
+                pending.append((closure, queued_at))
+                continue
+            request = self._rtab_add_link_type.Request()
+            request.link.from_id = link.from_id
+            request.link.to_id = link.to_id
+            request.link.type = link.type
+            request.link.transform.translation.x = float(link.pose[0])
+            request.link.transform.translation.y = float(link.pose[1])
+            request.link.transform.translation.z = 0.0
+            yaw = float(wrap_angle(float(link.pose[2])))
+            request.link.transform.rotation.x = 0.0
+            request.link.transform.rotation.y = 0.0
+            request.link.transform.rotation.z = math.sin(yaw * 0.5)
+            request.link.transform.rotation.w = math.cos(yaw * 0.5)
+            request.link.information = link.information.reshape(-1).tolist()
+            future = self._rtab_add_link_client.call_async(request)
+            future.add_done_callback(self._on_rtab_link_done)
+            self.rtab_links_sent += 1
+            self.rtab_last_link = {
+                "from_id": link.from_id,
+                "to_id": link.to_id,
+                "pose": [float(v) for v in link.pose],
+                "source_keyframe": int(closure.source_index),
+                "target_keyframe": int(closure.target_index),
+                "source_node_stamp_ns": int(source_node_stamp),
+                "target_node_stamp_ns": int(target_node_stamp),
+            }
+        self._rtab_pending = pending
+
+    def _on_rtab_link_done(self, future) -> None:
+        try:
+            future.result()
+        except Exception:
+            self.rtab_links_failed += 1
 
     def _publish_correction(self, stamp_ns: int, correction: np.ndarray) -> None:
         from builtin_interfaces.msg import Time
@@ -215,17 +397,65 @@ class EchoPoseGraphNode:
             return
         self._last_stamp_ns = scan.stamp_ns
         self.scan_count += 1
-        if self._odom_stamps and scan.stamp_ns <= self._odom_stamps[-1]:
-            self._process_scan(scan, receive_ns)
-        else:
-            if len(self._pending_scans) == self._pending_scans.maxlen:
-                self.pending_scans_dropped += 1
-            self._pending_scans.append((scan, receive_ns))
+        if len(self._pending_scans) == self._pending_scans.maxlen:
+            self.pending_scans_dropped += 1
+        self._pending_scans.append((scan, receive_ns))
+        self._drain_pending_scans()
+
+    def _on_extra_scan(self, topic: str, msg) -> None:
+        stat = self.extra_scan_stats[topic]
+        try:
+            scan = from_ros_message(msg)
+        except Exception:
+            stat["decode_errors"] += 1
+            return
+        if scan.stamp_ns <= self._extra_last_stamps.get(topic, -1):
+            stat["timestamp_regressions"] += 1
+            return
+        self._extra_last_stamps[topic] = scan.stamp_ns
+        points = echo_scan_to_xy_points(scan, self.config)
+        queue = self._extra_scans[topic]
+        queue.append((scan.stamp_ns, points))
+        while queue and scan.stamp_ns - queue[0][0] > 1_000_000_000:
+            queue.popleft()
+        stat["received"] += 1
+        stat["points"] += len(points)
+        self._drain_pending_scans()
+
+    def _extras_ready(self, stamp_ns: int) -> bool:
+        for queue in self._extra_scans.values():
+            if not queue:
+                return False
+            if min(abs(item[0] - stamp_ns) for item in queue) > self.extra_scan_sync_tolerance_ns:
+                return False
+        return True
+
+    def _take_extra_points(self, stamp_ns: int) -> list[np.ndarray]:
+        collected = []
+        for topic, queue in self._extra_scans.items():
+            if not queue:
+                self.extra_scan_stats[topic]["missed"] += 1
+                continue
+            candidates = [(abs(item[0] - stamp_ns), index, item)
+                          for index, item in enumerate(queue)]
+            distance, index, item = min(candidates, key=lambda value: (value[0], value[1]))
+            if distance <= self.extra_scan_sync_tolerance_ns:
+                collected.append(item[1])
+                del queue[index]
+                self.extra_scan_stats[topic]["matched"] += 1
+            else:
+                self.extra_scan_stats[topic]["missed"] += 1
+        return collected
 
     def _drain_pending_scans(self) -> None:
+        now_ns = time.monotonic_ns()
         while self._pending_scans:
             scan, receive_ns = self._pending_scans[0]
             if not self._odom_stamps or scan.stamp_ns > self._odom_stamps[-1]:
+                break
+            if (self.extra_scan_topics
+                    and now_ns - receive_ns < self.extra_scan_wait_ns
+                    and not self._extras_ready(scan.stamp_ns)):
                 break
             self._pending_scans.popleft()
             self._process_scan(scan, receive_ns)
@@ -236,6 +466,11 @@ class EchoPoseGraphNode:
             self.missing_pose += 1
             return
         points = echo_scan_to_xy_points(scan, self.config)
+        if self.extra_scan_topics:
+            extras = self._take_extra_points(scan.stamp_ns)
+            if extras:
+                points = (np.vstack((points, *extras)) if len(points)
+                          else np.vstack(extras))
         if len(points) < self.config.min_sample_points:
             self.low_point_scans += 1
         started = time.perf_counter()
@@ -245,6 +480,8 @@ class EchoPoseGraphNode:
         if update.keyframe_index is None or update.correction is None:
             return
 
+        if self.rtab_add_link and update.new_closure is not None:
+            self._queue_rtab_link(update.new_closure)
         correction_meta: EchoMapCorrection = update.correction
         correction = np.asarray(correction_meta.pose, dtype=float)
         gate_ok = correction_within_gate(correction, self.config)
@@ -280,8 +517,18 @@ class EchoPoseGraphNode:
 
     def close(self) -> dict:
         tail = self.tracker.flush()
+        if tail is not None and tail.new_closure is not None and self.rtab_add_link:
+            self._queue_rtab_link(tail.new_closure)
         self.node.destroy_subscription(self._odom_subscription)
         self.node.destroy_subscription(self._scan_subscription)
+        for subscription in self._extra_subscriptions:
+            self.node.destroy_subscription(subscription)
+        if self._sync_timer is not None:
+            self.node.destroy_timer(self._sync_timer)
+        if self._rtab_info_subscription is not None:
+            self.node.destroy_subscription(self._rtab_info_subscription)
+        if self._rtab_add_link_client is not None:
+            self.node.destroy_client(self._rtab_add_link_client)
         self.node.destroy_publisher(self._tf_publisher)
         self.node.destroy_node()
         if self._trace_file is not None:
@@ -317,6 +564,23 @@ class EchoPoseGraphNode:
             "last_stamp_ns": self._last_stamp_ns,
             "latest_correction_pose": [
                 float(v) for v in self._latest_safe_correction],
+            "rtab_add_link": self.rtab_add_link,
+            "rtab_info_topic": self.rtab_info_topic,
+            "rtab_add_link_service": self.rtab_add_link_service,
+            "rtab_node_tolerance_s": self.rtab_node_tolerance_ns * 1e-9,
+            "rtab_nodes_seen": self.rtab_nodes_seen,
+            "rtab_links_queued": self.rtab_links_queued,
+            "rtab_links_sent": self.rtab_links_sent,
+            "rtab_links_failed": self.rtab_links_failed,
+            "rtab_links_no_node": self.rtab_links_no_node,
+            "rtab_links_timed_out": self.rtab_links_timed_out,
+            "rtab_service_unavailable": self.rtab_service_unavailable,
+            "rtab_links_pending": len(self._rtab_pending),
+            "rtab_last_link": self.rtab_last_link,
+            "extra_scan_topics": list(self.extra_scan_topics),
+            "extra_scan_sync_tolerance_s": self.extra_scan_sync_tolerance_ns * 1e-9,
+            "extra_scan_wait_s": self.extra_scan_wait_ns * 1e-9,
+            "extra_scan_stats": self.extra_scan_stats,
         }
         if self._summary_path is not None:
             self._summary_path.parent.mkdir(parents=True, exist_ok=True)
@@ -332,6 +596,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--tf-topic", default=DEFAULT_TF_TOPIC)
     parser.add_argument("--trace", type=Path, default=None)
     parser.add_argument("--summary", type=Path, default=None)
+    parser.add_argument("--rtab-add-link", action="store_true",
+                        help="add verified Echo loop closures to RTAB-Map as user-closure links")
+    parser.add_argument("--rtab-info-topic", default=DEFAULT_RTAB_INFO_TOPIC)
+    parser.add_argument("--rtab-add-link-service", default=DEFAULT_RTAB_ADD_LINK_SERVICE)
+    parser.add_argument("--rtab-node-time-tolerance-s", type=float,
+                        default=DEFAULT_RTAB_NODE_TOLERANCE_S)
+    parser.add_argument("--extra-scan-topic", action="append", default=[],
+                        help="additional standard SonarScan topic (e.g. Omni port/stbd) merged into Echo keyframes")
+    parser.add_argument("--extra-scan-sync-tolerance-s", type=float, default=0.08)
+    parser.add_argument("--extra-scan-wait-s", type=float, default=0.08)
     args, ros_args = parser.parse_known_args(argv)
 
     import rclpy
@@ -343,6 +617,13 @@ def main(argv: list[str] | None = None) -> int:
         tf_topic=args.tf_topic,
         trace_path=args.trace,
         summary_path=args.summary,
+        rtab_add_link=args.rtab_add_link,
+        rtab_info_topic=args.rtab_info_topic,
+        rtab_add_link_service=args.rtab_add_link_service,
+        rtab_node_time_tolerance_s=args.rtab_node_time_tolerance_s,
+        extra_scan_topics=tuple(args.extra_scan_topic),
+        extra_scan_sync_tolerance_s=args.extra_scan_sync_tolerance_s,
+        extra_scan_wait_s=args.extra_scan_wait_s,
     )
     try:
         node.spin()

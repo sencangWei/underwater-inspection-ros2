@@ -161,3 +161,137 @@ def test_echo_pose_graph_node_publishes_map_to_odom_correction():
             publisher_node.destroy_node()
         if rclpy.ok():
             rclpy.shutdown()
+
+
+def test_echo_pose_graph_node_adds_rtab_user_closure_link():
+    rtab_info_mod = pytest.importorskip("rtabmap_msgs.msg")
+    rtab_srv_mod = pytest.importorskip("rtabmap_msgs.srv")
+    Info = rtab_info_mod.Info
+    AddLink = rtab_srv_mod.AddLink
+    world = _rectangle_world()
+    profile = SensorProfile(
+        sensor_id="echo", sensor_type="fls", topic="/test/echo2",
+        frame_id="body", beams=len(world), mount_xyz_m=(0.0, 0.0, 0.0))
+    true_source_pose = np.array([0.35, -0.15, 0.2])
+    raw_source_pose = np.array([0.40, -0.12, 0.24])
+    config = EchoPoseGraphConfig(
+        keyframe_stride=1, min_points_per_keyframe=10, icp_min_inliers=25,
+        loop_radius_m=0.8, loop_min_time_gap_s=25.0,
+        loop_max_translation_correction_m=0.12,
+        loop_max_rotation_correction_rad=0.08,
+        odom_xy_sigma_m=0.05, odom_yaw_sigma_rad=0.05,
+        loop_xy_sigma_m=0.02, loop_yaw_sigma_rad=0.02)
+    scan_topic = "/b0/test/echo_pose_graph/scan2"
+    odom_topic = "/b0/test/echo_pose_graph/odom2"
+    tf_topic = "/b0/test/echo_pose_graph/map_to_odom2"
+    info_topic = "/b0/test/echo_pose_graph/rtab_info"
+    service_name = "/b0/test/echo_pose_graph/rtab_add_link"
+    rclpy.init()
+    node = publisher_node = service_node = None
+    try:
+        node = EchoPoseGraphNode(
+            node_name="b0_echo_pose_graph_link_test",
+            scan_topic=scan_topic, odom_topic=odom_topic, tf_topic=tf_topic,
+            config=config, rtab_add_link=True, rtab_info_topic=info_topic,
+            rtab_add_link_service=service_name,
+            rtab_node_time_tolerance_s=0.05)
+        publisher_node = rclpy.create_node("b0_echo_pose_graph_link_test_pub")
+        service_node = rclpy.create_node("b0_echo_pose_graph_link_test_srv")
+        received = []
+        service_node.create_service(
+            AddLink, service_name,
+            lambda request, response: (received.append(request), response)[1])
+        scan_pub = publisher_node.create_publisher(RosSonarScan, scan_topic, 10)
+        odom_pub = publisher_node.create_publisher(Odometry, odom_topic, 10)
+        info_pub = publisher_node.create_publisher(Info, info_topic, 10)
+
+        def info_msg(stamp_ns, ref_id):
+            msg = Info()
+            msg.header.stamp.sec = int(stamp_ns) // 1_000_000_000
+            msg.header.stamp.nanosec = int(stamp_ns) % 1_000_000_000
+            msg.ref_id = int(ref_id)
+            return msg
+
+        stamp0, stamp1 = 1_000_000_000, 31_000_000_000
+        scan_pub.publish(_scan_message(stamp0, world, profile))
+        scan_pub.publish(_scan_message(
+            stamp1, transform_points(invert_pose(true_source_pose), world), profile))
+        odom_pub.publish(_odom_message(stamp0, np.zeros(3)))
+        odom_pub.publish(_odom_message(stamp1, raw_source_pose))
+        deadline = time.monotonic() + 6.0
+        published_stamps = set()
+        while time.monotonic() < deadline and not received:
+            for msg_stamp, ref_id in ((stamp0, 1), (stamp1, 2), (31_500_000_000, 3)):
+                if msg_stamp not in published_stamps:
+                    info_pub.publish(info_msg(msg_stamp, ref_id))
+                    published_stamps.add(msg_stamp)
+            for item in (publisher_node, service_node, node.node):
+                rclpy.spin_once(item, timeout_sec=0.03)
+        assert received
+        request = received[0]
+        assert request.link.from_id == 2
+        assert request.link.to_id == 1
+        assert request.link.type == 4
+        expected = invert_pose(true_source_pose)
+        assert request.link.transform.translation.x == pytest.approx(expected[0], abs=0.03)
+        assert request.link.transform.translation.y == pytest.approx(expected[1], abs=0.03)
+    finally:
+        if node is not None:
+            summary = node.close()
+            assert summary["rtab_add_link"] is True
+            assert summary["rtab_links_sent"] >= 1
+        for item in (service_node, publisher_node):
+            if item is not None:
+                item.destroy_node()
+        if rclpy.ok():
+            rclpy.shutdown()
+
+
+def test_echo_pose_graph_node_merges_extra_omni_scan_topic():
+    world = _rectangle_world()
+    profile = SensorProfile(
+        sensor_id="echo", sensor_type="fls", topic="/test/echo3",
+        frame_id="body", beams=len(world), mount_xyz_m=(0.0, 0.0, 0.0))
+    extra_profile = SensorProfile(
+        sensor_id="omniscan3d_port", sensor_type="sonar",
+        topic="/test/omni3", frame_id="body", beams=3,
+        mount_xyz_m=(0.0, 0.0, 0.0))
+    scan_topic = "/b0/test/echo_pose_graph/scan3"
+    extra_topic = "/b0/test/echo_pose_graph/omni3"
+    odom_topic = "/b0/test/echo_pose_graph/odom3"
+    tf_topic = "/b0/test/echo_pose_graph/map_to_odom3"
+    config = EchoPoseGraphConfig(
+        keyframe_stride=1, min_points_per_keyframe=5)
+    rclpy.init()
+    node = publisher_node = None
+    try:
+        node = EchoPoseGraphNode(
+            node_name="b0_echo_pose_graph_extra_test",
+            scan_topic=scan_topic, odom_topic=odom_topic, tf_topic=tf_topic,
+            config=config, extra_scan_topics=(extra_topic,),
+            extra_scan_sync_tolerance_s=0.05, extra_scan_wait_s=0.05)
+        publisher_node = rclpy.create_node("b0_echo_pose_graph_extra_pub")
+        scan_pub = publisher_node.create_publisher(RosSonarScan, scan_topic, 10)
+        extra_pub = publisher_node.create_publisher(RosSonarScan, extra_topic, 10)
+        odom_pub = publisher_node.create_publisher(Odometry, odom_topic, 10)
+        stamp0, stamp1 = 1_000_000_000, 2_000_000_000
+        extra_points = np.array([[1.0, 0.0], [2.0, 0.0], [3.0, 0.0]])
+        for stamp in (stamp0, stamp1):
+            scan_pub.publish(_scan_message(stamp, world, profile))
+            extra_pub.publish(_scan_message(stamp + 20_000_000, extra_points, extra_profile))
+            odom_pub.publish(_odom_message(stamp, np.zeros(3)))
+        deadline = time.monotonic() + 4.0
+        while time.monotonic() < deadline and len(node.tracker.keyframes) < 2:
+            for item in (publisher_node, node.node):
+                rclpy.spin_once(item, timeout_sec=0.03)
+        assert len(node.tracker.keyframes) == 2
+        assert node.extra_scan_stats[extra_topic]["matched"] >= 2
+        assert node.extra_scan_stats[extra_topic]["points"] >= 6
+        assert len(node.tracker.keyframes[0].points_xy_m) >= len(world)
+    finally:
+        if node is not None:
+            node.close()
+        if publisher_node is not None:
+            publisher_node.destroy_node()
+        if rclpy.ok():
+            rclpy.shutdown()

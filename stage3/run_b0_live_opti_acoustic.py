@@ -111,6 +111,10 @@ def main():
                     help='enable unified stage3_map frame: run Echo pose graph + fuse its map->odom with RTAB-Map for mapping/Nav2/planning (no pilot feedback yet)')
     ap.add_argument('--echo-pose-graph-feedback', action='store_true',
                     help='feed the unified stage3_map->stage3_odom correction into pilot admitted pose (implies --echo-pose-graph)')
+    ap.add_argument('--echo-pose-graph-rtab-links', action='store_true',
+                    help='add verified Echo acoustic loop closures into the RTAB-Map pose graph via add_link (implies --echo-pose-graph)')
+    ap.add_argument('--echo-pose-graph-omni-scans', action='store_true',
+                    help='merge standard Omniscan3D port/stbd scans into the Echo keyframe pose graph (implies --echo-pose-graph, requires echo_omniscan3d)')
     ap.add_argument('--map-fusion-echo-weight', type=float, default=0.5,
                     help='weight of Echo map->odom in unified stage3_map fusion (0=RTAB only, 1=Echo only; default 0.5)')
     ap.add_argument('--echo-scan-sigma', type=float, default=0.5,
@@ -208,8 +212,11 @@ def main():
     corner_anchor_enabled = options.box_entry_corner_anchor or corner_transfer_enabled
     entry_trace = options.box_entry_trace or entry_dither or entry_overlap or corner_anchor_enabled
     raw_only = options.box_focus_revisit or options.box_two_face_revisit or entry_trace
-    if options.echo_pose_graph_feedback:
+    if (options.echo_pose_graph_feedback or options.echo_pose_graph_rtab_links
+            or options.echo_pose_graph_omni_scans):
         options.echo_pose_graph = True
+    if options.echo_pose_graph_omni_scans and options.sonar_profile != 'echo_omniscan3d':
+        ap.error('--echo-pose-graph-omni-scans requires --sonar-profile echo_omniscan3d')
     if not 0.0 <= options.map_fusion_echo_weight <= 1.0:
         ap.error('--map-fusion-echo-weight must be in [0, 1]')
     if raw_only and options.echo_pose_graph:
@@ -378,13 +385,23 @@ def main():
                 sys.executable, str(ROOT/'src/b0/adapters/sim_stonefish/echo_node.py'),
                 '--summary', str(result/'echo_scan_publisher_summary.json')]
         if options.echo_pose_graph:
+            extra_omni_args = []
+            if options.echo_pose_graph_omni_scans:
+                jobs_out['omni_scan_publisher'] = [
+                    sys.executable, str(ROOT/'src/b0/adapters/sim_stonefish/omni_node.py'),
+                    '--summary', str(result/'omni_scan_publisher_summary.json')]
+                extra_omni_args = [
+                    '--extra-scan-topic', '/b0/sensors/sonar/omniscan3d_port/scan',
+                    '--extra-scan-topic', '/b0/sensors/sonar/omniscan3d_stbd/scan']
             jobs_out['echo_pose_graph'] = [
                 sys.executable, str(ROOT/'src/b0/adapters/ros2/echo_pose_graph_node.py'),
                 '--scan-topic', '/b0/sensors/sonar/echo/scan',
                 '--odom-topic', '/stage3/provisional/odometry',
                 '--tf-topic', ECHO_POSE_GRAPH_TF_TOPIC,
                 '--trace', str(result/'echo_pose_graph.jsonl'),
-                '--summary', str(result/'echo_pose_graph_summary.json')]
+                '--summary', str(result/'echo_pose_graph_summary.json'),
+                *extra_omni_args,
+                *(['--rtab-add-link'] if options.echo_pose_graph_rtab_links else [])]
             jobs_out['unified_map_tf'] = [
                 sys.executable, str(ROOT/'src/b0/adapters/ros2/unified_map_tf_node.py'),
                 '--rtab-tf-topic', RTAB_TF_TOPIC,
@@ -521,6 +538,8 @@ def main():
                     echo_scan_consumer=bool(options.echo_scan_consumer),
                     echo_pose_graph=bool(options.echo_pose_graph),
                     echo_pose_graph_feedback=bool(options.echo_pose_graph_feedback),
+                    echo_pose_graph_rtab_links=bool(options.echo_pose_graph_rtab_links),
+                    echo_pose_graph_omni_scans=bool(options.echo_pose_graph_omni_scans),
                     map_frame_unification=bool(options.echo_pose_graph),
                     map_fusion_echo_weight=(options.map_fusion_echo_weight
                                             if options.echo_pose_graph else None),
