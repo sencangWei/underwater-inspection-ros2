@@ -204,6 +204,23 @@
 - 对比静态一致性过滤前：`hold_05` 曾因目标格被 slab 残影占据而停在 `[5.951,1.071]`，过滤后 `hold_10/11/12/14` 均到达目标 `(7.47,-0.27)`，目标区残影阻塞问题未再出现。
 - 安全约束保持不变：FLS 安全触发/解除阈值、0.55 m 认证净空、250 ms 反馈年龄、速度 sigma 等合同未修改；静态壳内达到 8 格的强连通占据仍保留给 Nav2。
 
+### 第二批重复验证（hold_15～hold_19）
+
+继续使用相同最终配置和静态一致性过滤追加 5 组：
+
+| 序号 | run | 结果 | 关键统计 |
+|---|---|---|---|
+| 1 | `dynamic_hold_15` | **到达目标** | `completed=true`；8/8 loss 恢复；Nav2 42 成功 / 10 次 status=4 points=1（kept_path=true）；closest-to-goal 0.0049 m；0 次 stop |
+| 2 | `dynamic_hold_16` | **到达目标** | `completed=true`；6/6 loss 恢复；Nav2 37/37 成功；closest-to-goal 0.0021 m；0 次 stop |
+| 3 | `dynamic_hold_17` | **到达目标** | `completed=true`；4/4 loss 恢复；Nav2 41 成功 / 2 次 status=4 points=1（kept_path=true）；closest-to-goal 0.0152 m；0 次 stop |
+| 4 | `dynamic_hold_18_failed` | 仿真环境失败 | `stonefish=-11` → `survey_clock_watchdog`/`clock_stale_or_regressed`；崩溃前 closest-to-goal 0.0070 m，但未完成 task_finished，按环境失败统计 |
+| 5 | `dynamic_hold_19` | **到达目标** | `completed=true`；4/4 loss 恢复；Nav2 40 成功 / 3 次 status=4 points=1（kept_path=true）；closest-to-goal 0.0050 m；0 次 stop |
+
+- 第二批 5 组：4 组到达目标，1 组 Stonefish `-11` 环境崩溃。
+- 合并静态一致性过滤后的两批 10 次尝试（`hold_10`～`hold_19`）：**8 次到达目标、2 次 Stonefish `-11` 环境崩溃、0 次算法/规划/保持失败**；剔除环境崩溃后到达目标率 **8/8 = 100%**，含环境崩溃的端到端完成率 **8/10 = 80%**。
+- 所有 8 次到达目标的运行均无 `nav_plan_stop`、无 `survey_corridor_exceeded`，closest-to-goal 范围 0.0015～0.0368 m；Nav2 偶发 status=4 points=1 均 `kept_path=true`，没有出现空路径导致停让失败。
+- 当前主要剩余失败源是 Stonefish 仿真进程偶发 `SIGSEGV -11`（两批 10 次中 2 次），不是规划、slab 过滤或保持控制逻辑；后续若要继续提高端到端稳定性，应排查 Stonefish/渲染环境崩溃，而不是再改导航过滤。
+
 ## 复现
 
 ```bash
