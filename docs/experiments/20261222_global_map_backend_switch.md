@@ -130,3 +130,25 @@
 - 运行目录：`...clear_sonar_graph_02`、`...turbid_sonar_graph_02`、`...turbid_sonar_graph_03`
 - 备份：`.local/backups/sonar-backend-tune-20261222/`
 
+## 20261222 声纳尾段兜底与 RTAB 用户闭环入图成功率
+
+实现：
+- `unified_map_tf_node.py` 新增 `--max-echo-update-age-s`：Echo 修正位姿超过该时间没有变化时，统一 TF 临时退回 RTAB-only；收到新的声纳回环修正后自动恢复使用 Echo。`sonar_graph` 预设设为 10 s，`visual_rtab` 默认关闭（不改变原行为）。
+- `rtab_loop_link.py` 的 `nearest_node` 支持 `allowed_ids`，优先匹配仍在 RTAB Working Memory 的节点，最近节点不在 WM 时回退到容差内最近的 WM 节点。
+- `echo_pose_graph_node.py`：
+  - 订阅 `Info.wm_state` 维护 WM 节点集合；
+  - 记录 `rtab_wm_nodes_last / rtab_links_not_in_wm / rtab_links_duplicates / rtab_link_pairs_sent`；
+  - 同一 `(from,to)` 节点对只调用一次 `add_link`；
+  - `sonar_graph` 预设把 RTAB 节点时间匹配容差从 0.35 s 提到 0.60 s。
+
+在线验证：
+- 浑水第4组 `turbid_sonar_graph_04`：`no_node=0`，发送86条、RTAB 写入80对（93%）；10 s 尾段兜底实际触发181次（`stale_echo_update_publishes`）。该轮原始视觉里程计自身漂到0.83 m，RTAB 也漂，兜底无法凭空修复；mapcorr xy20.17/81.64 cm，yaw0.262/0.052°，但链路行为验证通过。
+- 浑水第5组 `turbid_sonar_graph_05`：`completed=true`，tracking_loss 15/15 恢复；关键帧458、回环144、队列144、发送97、`no_node=0`、`not_in_wm=27`、`duplicates=15`、RTAB user closure **89 对**（发送成功率92%；此前 `clear_sonar_graph_02` 为68/97=70%，`turbid_sonar_graph_03` 为93/116=80%）；mapcorr xy RMSE/max/end = **5.08/15.85/15.83 cm**，yaw 0.475/0.073°，z 2.71/6.33 cm。对比浑水视觉主图 xy 10.74/30.88/24.68 cm，xy 仍明显更好；本轮声纳更新持续到末段，兜底未触发（0 次）。
+- 测试：`tests/b0` 35 passed，stage3 runner 相关通过；新增 unified TF 更新超时退回测试与 WM 节点回退单测。
+
+证据：
+- `evidence/phase3/B0_turbid_visual_vs_sonar_compare_04.json`
+- `evidence/phase3/B0_turbid_visual_vs_sonar_compare_05.json`
+- 运行目录：`...turbid_sonar_graph_04`、`...turbid_sonar_graph_05`
+- 备份：`.local/backups/tail-fallback-rtab-links-20261222/`
+

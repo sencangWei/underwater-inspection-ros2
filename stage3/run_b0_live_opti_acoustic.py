@@ -100,6 +100,12 @@ def resolve_global_map_backend(options):
             options.echo_loop_max_translation_correction_m = 0.30
         if options.echo_loop_max_rotation_correction_rad is None:
             options.echo_loop_max_rotation_correction_rad = 0.15
+        # Fall back to RTAB when acoustic corrections stop updating for 10 s,
+        # and allow a wider RTAB node timestamp window for user-closure links.
+        if options.map_fusion_echo_hold_timeout_s is None:
+            options.map_fusion_echo_hold_timeout_s = 10.0
+        if options.echo_rtab_node_tolerance_s is None:
+            options.echo_rtab_node_tolerance_s = 0.60
     elif options.map_fusion_echo_weight is None:
         options.map_fusion_echo_weight = 0.5
     return options
@@ -174,6 +180,10 @@ def main():
                     help='override maximum accepted acoustic loop translation innovation (sonar_graph preset 0.30 m)')
     ap.add_argument('--echo-loop-max-rotation-correction-rad', type=float, default=None,
                     help='override maximum accepted acoustic loop yaw innovation (sonar_graph preset 0.15 rad)')
+    ap.add_argument('--map-fusion-echo-hold-timeout-s', type=float, default=None,
+                    help='fallback to RTAB when Echo correction has not updated for this many seconds (sonar_graph preset 10 s; default off)')
+    ap.add_argument('--echo-rtab-node-tolerance-s', type=float, default=None,
+                    help='RTAB node timestamp matching tolerance for acoustic user-closure links (sonar_graph preset 0.60 s)')
     ap.add_argument('--map-fusion-echo-weight', type=float, default=None,
                     help='weight of Echo map->odom in unified stage3_map fusion (0=RTAB only, 1=Echo only; default 0.5 for visual_rtab, 1.0 for sonar_graph)')
     ap.add_argument('--echo-scan-sigma', type=float, default=0.5,
@@ -281,7 +291,8 @@ def main():
         ap.error('--map-fusion-echo-weight must be in [0, 1]')
     if options.water_jerlov is not None and not 0.0 <= options.water_jerlov <= 1.0:
         ap.error('--water-jerlov must be in [0, 1]')
-    for name in ('echo_loop_max_translation_correction_m', 'echo_loop_max_rotation_correction_rad'):
+    for name in ('echo_loop_max_translation_correction_m', 'echo_loop_max_rotation_correction_rad',
+                 'map_fusion_echo_hold_timeout_s', 'echo_rtab_node_tolerance_s'):
         value = getattr(options, name)
         if value is not None and value <= 0.0:
             ap.error(f'--{name.replace("_", "-")} must be positive')
@@ -468,6 +479,9 @@ def main():
             if options.echo_loop_max_rotation_correction_rad is not None:
                 echo_loop_args += ['--loop-max-rotation-correction-rad',
                                    str(options.echo_loop_max_rotation_correction_rad)]
+            if options.echo_rtab_node_tolerance_s is not None:
+                echo_loop_args += ['--rtab-node-time-tolerance-s',
+                                   str(options.echo_rtab_node_tolerance_s)]
             jobs_out['echo_pose_graph'] = [
                 sys.executable, str(ROOT/'src/b0/adapters/ros2/echo_pose_graph_node.py'),
                 '--scan-topic', '/b0/sensors/sonar/echo/scan',
@@ -483,6 +497,8 @@ def main():
                 '--echo-tf-topic', ECHO_POSE_GRAPH_TF_TOPIC,
                 '--out-tf-topic', LIVE_MAP_TF_TOPIC,
                 '--echo-weight', str(options.map_fusion_echo_weight),
+                *(['--max-echo-update-age-s', str(options.map_fusion_echo_hold_timeout_s)]
+                  if options.map_fusion_echo_hold_timeout_s is not None else []),
                 '--trace', str(result/'unified_map_tf.jsonl'),
                 '--summary', str(result/'unified_map_tf_summary.json')]
         if options.nav_online:
@@ -621,6 +637,8 @@ def main():
                     echo_loop_yaw=options.echo_loop_yaw,
                     echo_loop_max_translation_correction_m=options.echo_loop_max_translation_correction_m,
                     echo_loop_max_rotation_correction_rad=options.echo_loop_max_rotation_correction_rad,
+                    map_fusion_echo_hold_timeout_s=options.map_fusion_echo_hold_timeout_s,
+                    echo_rtab_node_tolerance_s=options.echo_rtab_node_tolerance_s,
                     map_frame_unification=bool(options.echo_pose_graph),
                     map_fusion_echo_weight=(options.map_fusion_echo_weight
                                             if options.echo_pose_graph else None),

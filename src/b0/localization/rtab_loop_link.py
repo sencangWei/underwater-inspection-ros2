@@ -9,7 +9,6 @@ adapter only calls the RTAB-Map ``add_link`` service.
 
 from __future__ import annotations
 
-from bisect import bisect_left
 from dataclasses import dataclass
 from math import isfinite
 from typing import Sequence
@@ -44,26 +43,37 @@ def nearest_node(
     ids: Sequence[int],
     stamp_ns: int,
     tolerance_ns: int,
+    allowed_ids: Sequence[int] | set[int] | None = None,
 ) -> tuple[int, int] | None:
-    """Return ``(node_id, node_stamp_ns)`` nearest to ``stamp_ns`` in tolerance."""
+    """Return ``(node_id, node_stamp_ns)`` nearest to ``stamp_ns`` in tolerance.
+
+    ``allowed_ids`` optionally restricts matching to nodes currently present
+    in RTAB-Map's working memory; a missing nearest node then falls back to the
+    nearest allowed node still inside the tolerance.
+    """
     if len(stamps_ns) != len(ids):
         raise ValueError("stamps_ns and ids length mismatch")
     if not stamps_ns or tolerance_ns < 0:
         return None
     target = int(stamp_ns)
-    index = bisect_left(stamps_ns, target)
-    candidates = []
-    if index < len(stamps_ns):
-        candidates.append(index)
-    if index > 0:
-        candidates.append(index - 1)
-    if not candidates:
+    limit = int(tolerance_ns)
+    allowed = None if allowed_ids is None else {int(value) for value in allowed_ids}
+    best_index = None
+    best_key = None
+    for index, (stamp, node_id) in enumerate(zip(stamps_ns, ids)):
+        node_id = int(node_id)
+        if node_id <= 0 or (allowed is not None and node_id not in allowed):
+            continue
+        distance = abs(int(stamp) - target)
+        if distance > limit:
+            continue
+        key = (distance, node_id)
+        if best_key is None or key < best_key:
+            best_key = key
+            best_index = index
+    if best_index is None:
         return None
-    best = min(candidates, key=lambda i: (abs(int(stamps_ns[i]) - target), int(ids[i])))
-    distance = abs(int(stamps_ns[best]) - target)
-    if distance > int(tolerance_ns) or int(ids[best]) <= 0:
-        return None
-    return int(ids[best]), int(stamps_ns[best])
+    return int(ids[best_index]), int(stamps_ns[best_index])
 
 
 def rtab_link_information(config: EchoPoseGraphConfig | None = None) -> np.ndarray:

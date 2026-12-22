@@ -118,3 +118,55 @@ def test_unified_map_tf_node_fuses_and_publishes_canonical_stage3_map():
             publisher_node.destroy_node()
         if rclpy.ok():
             rclpy.shutdown()
+
+
+def test_unified_map_tf_node_falls_back_to_rtab_when_echo_update_expires():
+    rtab_topic = "/b0/test/unified_map_expire/rtab_tf"
+    echo_topic = "/b0/test/unified_map_expire/echo_tf"
+    out_topic = "/b0/test/unified_map_expire/live_tf"
+    rclpy.init()
+    node = publisher_node = None
+    try:
+        node = UnifiedMapTfNode(
+            node_name="b0_unified_map_tf_expire_test",
+            rtab_tf_topic=rtab_topic, echo_tf_topic=echo_topic,
+            out_tf_topic=out_topic,
+            config=MapFusionConfig(echo_weight=1.0),
+            max_echo_update_age_s=0.2)
+        publisher_node = rclpy.create_node("b0_unified_map_tf_expire_pub")
+        rtab_pub = publisher_node.create_publisher(TFMessage, rtab_topic, 10)
+        echo_pub = publisher_node.create_publisher(TFMessage, echo_topic, 10)
+        rtab_msg = _tf_message("stage3_map", "stage3_odom", 0.02, 0.0,
+                               stamp_ns=10_000_000_000)
+        echo_msg = _tf_message("stage3_map", "stage3_odom", 0.10, 0.10,
+                               stamp_ns=10_000_000_000)
+        deadline = time.monotonic() + 4.0
+        while time.monotonic() < deadline and node.source_counts.get("fused", 0) < 1:
+            echo_pub.publish(echo_msg)
+            rtab_pub.publish(rtab_msg)
+            for item in (publisher_node, node.node):
+                rclpy.spin_once(item, timeout_sec=0.03)
+        assert node.source_counts.get("fused", 0) >= 1
+        assert node._last_fused_pose is not None
+        assert node._last_fused_pose[0] == pytest.approx(0.10, abs=1e-3)
+        time.sleep(0.3)
+        rtab_before = node.published
+        deadline = time.monotonic() + 3.0
+        while time.monotonic() < deadline and node.stale_echo_update_publishes < 1:
+            rtab_pub.publish(_tf_message("stage3_map", "stage3_odom", 0.02, 0.0,
+                                         stamp_ns=11_000_000_000))
+            for item in (publisher_node, node.node):
+                rclpy.spin_once(item, timeout_sec=0.03)
+        assert node.published > rtab_before
+        assert node.stale_echo_update_publishes >= 1
+        assert node.source_counts.get("rtab_only", 0) >= 1
+        assert node._last_fused_pose[0] == pytest.approx(0.02, abs=1e-3)
+    finally:
+        if node is not None:
+            summary = node.close()
+            assert summary["max_echo_update_age_s"] == 0.2
+            assert summary["stale_echo_update_publishes"] >= 1
+        if publisher_node is not None:
+            publisher_node.destroy_node()
+        if rclpy.ok():
+            rclpy.shutdown()

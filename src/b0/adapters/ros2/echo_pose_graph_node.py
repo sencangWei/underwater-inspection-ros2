@@ -124,11 +124,16 @@ class EchoPoseGraphNode:
         self.rtab_links_sent = 0
         self.rtab_links_failed = 0
         self.rtab_links_no_node = 0
+        self.rtab_links_not_in_wm = 0
+        self.rtab_links_duplicates = 0
         self.rtab_links_timed_out = 0
         self.rtab_service_unavailable = 0
+        self.rtab_wm_nodes_last = 0
         self.rtab_last_link: dict | None = None
         self._rtab_node_stamps: list[int] = []
         self._rtab_node_ids: list[int] = []
+        self._rtab_wm_ids: set[int] = set()
+        self._rtab_link_pairs_sent: set[tuple[int, int]] = set()
         self._rtab_latest_stamp_ns = 0
         self._rtab_pending: list[tuple[object, float]] = []
         self._rtab_info_subscription = None
@@ -248,6 +253,10 @@ class EchoPoseGraphNode:
         ref_id = int(getattr(msg, "ref_id", 0))
         if stamp_ns <= 0 or ref_id <= 0:
             return
+        wm_state = getattr(msg, "wm_state", None)
+        if wm_state is not None and len(wm_state) > 0:
+            self._rtab_wm_ids = {int(node_id) for node_id in wm_state if int(node_id) > 0}
+            self.rtab_wm_nodes_last = len(self._rtab_wm_ids)
         if ref_id not in self._rtab_node_ids:
             index = bisect_left(self._rtab_node_stamps, stamp_ns)
             self._rtab_node_stamps.insert(index, stamp_ns)
@@ -285,21 +294,40 @@ class EchoPoseGraphNode:
             if self._rtab_latest_stamp_ns < needed_stamp + self.rtab_node_tolerance_ns:
                 pending.append((closure, queued_at))
                 continue
+            allowed_ids = self._rtab_wm_ids or None
             target_match = nearest_node(
                 self._rtab_node_stamps, self._rtab_node_ids,
-                target_kf.stamp_ns, self.rtab_node_tolerance_ns)
+                target_kf.stamp_ns, self.rtab_node_tolerance_ns,
+                allowed_ids=allowed_ids)
             source_match = nearest_node(
                 self._rtab_node_stamps, self._rtab_node_ids,
-                source_kf.stamp_ns, self.rtab_node_tolerance_ns)
-            if (target_match is None or source_match is None
-                    or target_match[0] == source_match[0]):
+                source_kf.stamp_ns, self.rtab_node_tolerance_ns,
+                allowed_ids=allowed_ids)
+            if target_match is None or source_match is None:
+                if allowed_ids is not None:
+                    raw_target = nearest_node(
+                        self._rtab_node_stamps, self._rtab_node_ids,
+                        target_kf.stamp_ns, self.rtab_node_tolerance_ns)
+                    raw_source = nearest_node(
+                        self._rtab_node_stamps, self._rtab_node_ids,
+                        source_kf.stamp_ns, self.rtab_node_tolerance_ns)
+                    if raw_target is not None or raw_source is not None:
+                        self.rtab_links_not_in_wm += 1
+                        continue
                 if now - queued_at > 1.5:
                     self.rtab_links_no_node += 1
                 else:
                     pending.append((closure, queued_at))
                 continue
+            if target_match[0] == source_match[0]:
+                self.rtab_links_no_node += 1
+                continue
             target_node_id, target_node_stamp = target_match
             source_node_id, source_node_stamp = source_match
+            pair = (source_node_id, target_node_id)
+            if pair in self._rtab_link_pairs_sent:
+                self.rtab_links_duplicates += 1
+                continue
             target_node_pose = self._odom_at(target_node_stamp)
             source_node_pose = self._odom_at(source_node_stamp)
             if target_node_pose is None or source_node_pose is None:
@@ -339,6 +367,7 @@ class EchoPoseGraphNode:
             request.link.information = link.information.reshape(-1).tolist()
             future = self._rtab_add_link_client.call_async(request)
             future.add_done_callback(self._on_rtab_link_done)
+            self._rtab_link_pairs_sent.add(pair)
             self.rtab_links_sent += 1
             self.rtab_last_link = {
                 "from_id": link.from_id,
@@ -573,6 +602,10 @@ class EchoPoseGraphNode:
             "rtab_links_sent": self.rtab_links_sent,
             "rtab_links_failed": self.rtab_links_failed,
             "rtab_links_no_node": self.rtab_links_no_node,
+            "rtab_links_not_in_wm": self.rtab_links_not_in_wm,
+            "rtab_links_duplicates": self.rtab_links_duplicates,
+            "rtab_wm_nodes_last": self.rtab_wm_nodes_last,
+            "rtab_link_pairs_sent": len(self._rtab_link_pairs_sent),
             "rtab_links_timed_out": self.rtab_links_timed_out,
             "rtab_service_unavailable": self.rtab_service_unavailable,
             "rtab_links_pending": len(self._rtab_pending),

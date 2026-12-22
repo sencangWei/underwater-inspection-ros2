@@ -37,6 +37,10 @@ def test_nearest_rtab_node_respects_tolerance():
     assert nearest_node(stamps, ids, 160, 50) == (12, 200)
     assert nearest_node(stamps, ids, 290, 15) == (13, 300)
     assert nearest_node([], [], 100, 50) is None
+    assert nearest_node(stamps, ids, 120, 50, allowed_ids={11}) == (11, 100)
+    assert nearest_node(stamps, ids, 120, 50, allowed_ids={11, 13}) == (11, 100)
+    assert nearest_node(stamps, ids, 120, 50, allowed_ids={13}) is None
+    assert nearest_node(stamps, ids, 120, 50, allowed_ids=set()) is None
 
 
 def test_rtab_link_compensates_node_timestamp_offsets():

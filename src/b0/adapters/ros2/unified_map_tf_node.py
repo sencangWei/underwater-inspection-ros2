@@ -70,6 +70,7 @@ class UnifiedMapTfNode:
         out_tf_topic: str = DEFAULT_OUT_TF_TOPIC,
         config: MapFusionConfig | None = None,
         max_echo_age_s: float = 1.5,
+        max_echo_update_age_s: float | None = None,
         trace_path: Path | None = None,
         summary_path: Path | None = None,
     ) -> None:
@@ -81,6 +82,10 @@ class UnifiedMapTfNode:
         self._rclpy = rclpy
         self.config = MapFusionConfig() if config is None else config
         self.max_echo_age_s = float(max_echo_age_s)
+        if max_echo_update_age_s is not None and max_echo_update_age_s <= 0.0:
+            raise ValueError("max_echo_update_age_s must be positive")
+        self.max_echo_update_age_s = (
+            None if max_echo_update_age_s is None else float(max_echo_update_age_s))
         self.rtab_tf_topic = rtab_tf_topic
         self.echo_tf_topic = echo_tf_topic
         self.out_tf_topic = out_tf_topic
@@ -91,6 +96,7 @@ class UnifiedMapTfNode:
         self.published = 0
         self.source_counts: dict[str, int] = {}
         self.stale_echo_publishes = 0
+        self.stale_echo_update_publishes = 0
         self.source_gate_rejections = 0
         self.rtab_step_rejections = 0
         self.max_discrepancy_translation_m = 0.0
@@ -102,6 +108,7 @@ class UnifiedMapTfNode:
         self._last_echo_pose: np.ndarray | None = None
         self._last_echo_stamp_ns: int | None = None
         self._last_echo_wall: float | None = None
+        self._last_echo_update_wall: float | None = None
         self._echo_has_correction = False
         self._last_fused_pose: np.ndarray | None = None
         self._last_output_transform: np.ndarray | None = None
@@ -145,15 +152,23 @@ class UnifiedMapTfNode:
             if parsed is None:
                 continue
             stamp_ns, _, _, pose = parsed
+            now_wall = time.monotonic()
+            previous_pose = self._last_echo_pose
+            changed = bool(
+                previous_pose is None
+                or np.linalg.norm(pose[:2] - previous_pose[:2]) > 1e-6
+                or abs(wrap_angle(float(pose[2] - previous_pose[2]))) > 1e-6)
             self._last_echo_pose = pose
             self._last_echo_stamp_ns = stamp_ns
-            self._last_echo_wall = time.monotonic()
+            self._last_echo_wall = now_wall
             self.echo_messages += 1
             if not self._echo_has_correction and (
                     np.linalg.norm(pose[:2]) > 1e-6
                     or abs(pose[2]) > 1e-6):
                 self._echo_has_correction = True
                 self.echo_first_correction_stamp_ns = stamp_ns
+            if self._echo_has_correction and changed:
+                self._last_echo_update_wall = now_wall
             return
 
     def _publish(self, stamp_override_ns: int | None = None) -> None:
@@ -164,6 +179,7 @@ class UnifiedMapTfNode:
         now = time.monotonic()
         echo_pose = None
         echo_stale = False
+        echo_update_stale = False
         if (self._echo_has_correction and self._last_echo_pose is not None
                 and self._last_echo_wall is not None):
             if now - self._last_echo_wall <= self.max_echo_age_s:
@@ -171,6 +187,12 @@ class UnifiedMapTfNode:
             else:
                 echo_stale = True
                 self.stale_echo_publishes += 1
+        if echo_pose is not None and self.max_echo_update_age_s is not None:
+            if (self._last_echo_update_wall is None
+                    or now - self._last_echo_update_wall > self.max_echo_update_age_s):
+                echo_pose = None
+                echo_update_stale = True
+                self.stale_echo_update_publishes += 1
         try:
             result = fuse_map_to_odom(rtab_pose, echo_pose, self.config)
         except ValueError:
@@ -235,6 +257,7 @@ class UnifiedMapTfNode:
                 "rtab_stamp_ns": rtab_stamp_ns,
                 "source": result.source,
                 "echo_stale": echo_stale,
+                "echo_update_stale": echo_update_stale,
                 "rtab_pose": [round(float(v), 6) for v in rtab_pose],
                 "echo_pose": (None if echo_pose is None
                               else [round(float(v), 6) for v in echo_pose]),
@@ -264,11 +287,13 @@ class UnifiedMapTfNode:
             "frame_pair": [MAP_FRAME, ODOM_FRAME],
             "config": asdict(self.config),
             "max_echo_age_s": self.max_echo_age_s,
+            "max_echo_update_age_s": self.max_echo_update_age_s,
             "rtab_messages": self.rtab_messages,
             "echo_messages": self.echo_messages,
             "published": self.published,
             "source_counts": self.source_counts,
             "stale_echo_publishes": self.stale_echo_publishes,
+            "stale_echo_update_publishes": self.stale_echo_update_publishes,
             "source_gate_rejections": self.source_gate_rejections,
             "rtab_step_rejections": self.rtab_step_rejections,
             "max_discrepancy_translation_m": round(
@@ -299,6 +324,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out-tf-topic", default=DEFAULT_OUT_TF_TOPIC)
     parser.add_argument("--echo-weight", type=float, default=0.5)
     parser.add_argument("--max-echo-age-s", type=float, default=1.5)
+    parser.add_argument("--max-echo-update-age-s", type=float, default=None,
+                        help="fallback to RTAB when Echo correction has not changed for this many seconds (default off)")
     parser.add_argument("--trace", type=Path, default=None)
     parser.add_argument("--summary", type=Path, default=None)
     args, ros_args = parser.parse_known_args(argv)
@@ -312,6 +339,7 @@ def main(argv: list[str] | None = None) -> int:
         out_tf_topic=args.out_tf_topic,
         config=MapFusionConfig(echo_weight=args.echo_weight),
         max_echo_age_s=args.max_echo_age_s,
+        max_echo_update_age_s=args.max_echo_update_age_s,
         trace_path=args.trace,
         summary_path=args.summary,
     )

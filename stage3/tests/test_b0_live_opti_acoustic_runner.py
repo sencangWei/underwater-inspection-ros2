@@ -39,6 +39,7 @@ def test_global_map_backend_presets_leave_visual_default_unchanged():
             echo_pose_graph_rtab_links=False, echo_pose_graph_omni_scans=False,
             echo_loop_yaw=None, echo_loop_max_translation_correction_m=None,
             echo_loop_max_rotation_correction_rad=None,
+            map_fusion_echo_hold_timeout_s=None, echo_rtab_node_tolerance_s=None,
             map_fusion_echo_weight=None)
         values.update(overrides)
         return Namespace(**values)
@@ -52,6 +53,8 @@ def test_global_map_backend_presets_leave_visual_default_unchanged():
     assert visual.echo_loop_yaw is None
     assert visual.echo_loop_max_translation_correction_m is None
     assert visual.echo_loop_max_rotation_correction_rad is None
+    assert visual.map_fusion_echo_hold_timeout_s is None
+    assert visual.echo_rtab_node_tolerance_s is None
     assert visual.map_fusion_echo_weight == 0.5
 
     sonar = backend_namespace(global_map_backend="sonar_graph")
@@ -63,17 +66,23 @@ def test_global_map_backend_presets_leave_visual_default_unchanged():
     assert sonar.echo_loop_yaw is True
     assert sonar.echo_loop_max_translation_correction_m == 0.30
     assert sonar.echo_loop_max_rotation_correction_rad == 0.15
+    assert sonar.map_fusion_echo_hold_timeout_s == 10.0
+    assert sonar.echo_rtab_node_tolerance_s == 0.60
     assert sonar.map_fusion_echo_weight == 1.0
 
     explicit = backend_namespace(
         global_map_backend="sonar_graph", sonar_profile="legacy",
         map_fusion_echo_weight=0.25, echo_loop_yaw=False,
-        echo_loop_max_translation_correction_m=0.2)
+        echo_loop_max_translation_correction_m=0.2,
+        map_fusion_echo_hold_timeout_s=3.0,
+        echo_rtab_node_tolerance_s=0.4)
     resolve_global_map_backend(explicit)
     assert explicit.echo_pose_graph_omni_scans is False
     assert explicit.echo_loop_yaw is False
     assert explicit.echo_loop_max_translation_correction_m == 0.2
     assert explicit.echo_loop_max_rotation_correction_rad == 0.15
+    assert explicit.map_fusion_echo_hold_timeout_s == 3.0
+    assert explicit.echo_rtab_node_tolerance_s == 0.4
     assert explicit.map_fusion_echo_weight == 0.25
 
 
