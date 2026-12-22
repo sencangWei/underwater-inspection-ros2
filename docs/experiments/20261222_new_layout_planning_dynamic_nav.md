@@ -114,6 +114,25 @@
   2. 对 3D slab 继续保留 static-filter=10 + 时间一致性确认；
   3. 再做 5–10 次重复，统计稳定后的成功率。
 
+## hard_corridor_m12 动态闭环重复验证（5 次）
+
+使用 `hard_corridor_m12/stitched_octomap_grid.npz` 作为 Nav2 底图，初始路径由同一硬走廊底图的静态探测生成（115 点、8.058 m），其余动态配置与前述 5 次完全一致。
+
+先确认一个重要事实：`mask_hard_safety_corridor.py` 对本轮底图 `removed=0`，hard_corridor_m12 与 safe_union 的 grid 数组逐元素相同；静态路径到主柱/侧柱最小距离分别为 1.467 m / 1.365 m，已高于 1.2 m / 1.0 m 硬走廊阈值加 0.12 m 余量，因此该硬走廊掩膜没有进一步改变规划路径。
+
+| 序号 | run | 结果 | 时长 s | tracking_loss | Nav2 请求/成功/失败 | pilot 路径/stop | 失败原因 |
+|---|---|---|---:|---:|---:|---:|---|
+| 1 | `dynamic_hc_01` | 完成 | 82.6 | 2/2 | 29 / 29 / 0 | 28 / 0 | 到达目标 |
+| 2 | `dynamic_hc_02_failed` | 失败 | 34.6 | 1/1 | 26 / 24 / 2 | 25 / 1 | `survey_corridor_exceeded`，Nav2 出现 status=6 空路径 |
+| 3 | `dynamic_hc_03_failed` | 失败 | 31.4 | 1/1 | 20 / 15 / 5 | 16 / 1 | 同上，Nav2 status=6 |
+| 4 | `dynamic_hc_04_failed` | 失败 | 31.6 | 1/1 | 15 / 13 / 2 | 14 / 1 | 同上，Nav2 status=6 |
+| 5 | `dynamic_hc_05_failed` | 失败 | 29.9 | 1/1 | 18 / 14 / 4 | 15 / 1 | 同上，Nav2 status=6 |
+
+- hard_corridor_m12 组成功率 **1 / 5 = 20%**；
+- 4 次失败均发生在约 30～35 s，Nav2 10 次中分别出现 2/5/2/4 次 status=6 空路径（`kept_path=false`），pilot 收到 `nav_plan_stop` 后停让/偏移并触发 `survey_corridor_exceeded`；失败位置集中在目标附近 `x≈6.4～7.7, y≈0.1～1.5`，不是 3D slab 误挡后无替代路径之外的碰撞；
+- hard_corridor_m12 与之前 safe_union 的 grid 数组完全相同，因此可以把两批 5 次视为同一配置的 10 次重复：**10 次中完成 4 次，成功率 40%**；其中 5 次失败与动态障碍/实时 slab 导致 Nav2 空路径后停让偏移有关，1 次为 Stonefish `-11` 环境崩溃；
+- 结论：**hard_corridor_m12 掩膜没有提供额外路径余量**（因为当前静态路径本身已经远离主柱/侧柱），没有改善动态闭环成功率。当前主要瓶颈是动态障碍进入南侧窄分支/实时 slab 后 Nav2 返回空路径时 pilot 停让策略与走廊边界不兼容，以及南侧安全分支宽度不足；下一步应优先加宽/增加替代分支，或改进 `nav_plan_stop` 后的保持控制，而不是继续重复同一底图。
+
 ## 复现
 
 ```bash
