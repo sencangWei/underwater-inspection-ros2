@@ -315,6 +315,22 @@
   - tracking_loss 分别 19/15/14/3/16，全部恢复；均无 `nav_plan_stop`、无 `survey_corridor_exceeded`、无 `stonefish=-11`；Nav2 偶发 status=4 points=1 均 `kept_path=true`。
 - 结论：目标锁存修复了 `hold_27` 的绕圈/越目标行为，积分清零补上了停让瞬间的残余积分冲击；目标锁存后 8 个到达目标的轮次全部稳定停在目标 0.005 m 内（其中第二批 5/5）。仍待处理的是 `hold_31` 那种目标前 Nav2 status=6 空路径阻塞，与目标锁存无关。
 
+### 追加重复验证（hold_38～hold_42）
+
+使用最终配置（目标锁存 + 积分清零 + `STAGE1_SKIP_GL_FLUSH=1` + 静态一致性 slab 过滤）继续跑 5 组：
+
+| run | 结果 | tracking_loss | Nav2 | closest-to-goal | 说明 |
+|---|---|---:|---|---:|---|
+| `dynamic_hold_38` | 到达目标并锁存 | 3/3 | 28 成功 / 20 status=4 points=1（kept_path=true） | 0.0021 m | 无 stop、无 `-11` |
+| `dynamic_hold_39` | 到达目标并锁存 | 2/2 | 32 成功 / 15 status=4 points=1（kept_path=true） | 0.0020 m | 无 stop、无 `-11` |
+| `dynamic_hold_40` | 到达目标并锁存 | 4/4 | 28 成功 / 14 status=4 points=1（kept_path=true） | 0.0000 m | 无 stop、无 `-11` |
+| `dynamic_hold_41` | 到达目标并锁存 | 22/22 | 34 成功 / 17 status=4 points=1（kept_path=true） | 0.0029 m | 无 stop、无 `-11` |
+| `dynamic_hold_42` | 到达目标并锁存 | 9/9 | 57 成功 / 11 失败（含 1 次 `nav_plan_stop` 后保持并恢复） | 0.0060 m | 触发一次 `nav_plan_stop`/`nav_plan_hold` 后路径恢复，继续到达目标并锁存；无 `-11` |
+
+- 本批 **5/5 completed=true、5/5 触发 `goal_arrival_latched`、5/5 在目标点结束**，closest-to-goal 0.0000～0.0060 m，无 `survey_corridor_exceeded`、无 `stonefish=-11`。
+- 合并积分清零后的 `hold_33～hold_42` 共 10 次：**10/10 完成并触发目标锁存、10/10 在目标点附近稳定结束**，closest 全部 ≤0.006 m；`hold_42` 的停让也由保持控制成功恢复。跟踪丢失全部恢复（每轮 2～22 次）。
+- 仍存在但本批未导致失败的边缘问题：Nav2 偶发 status=4 points=1 会通过 `kept_path=true` 保留原路径；极少数轮次可能出现短暂 status=6 空路径并触发停让保持（`hold_42` 已恢复，`hold_31` 此前未恢复），这是后续可继续优化的路径阻塞/残影问题。
+
 ## 复现
 
 ```bash
