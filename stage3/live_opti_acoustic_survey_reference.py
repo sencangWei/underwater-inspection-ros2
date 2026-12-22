@@ -11,7 +11,103 @@ from contour_survey_reference import PHASE2
 RECOVERY_DEADLINE_S = 75
 
 
-def survey_pilot_source(source, recovery_deadline=RECOVERY_DEADLINE_S, *, settle_y=False):
+PILOT_ADMITTED = '''    def admitted(self):
+        self.admit_cause='ok'
+        if not self.health:
+            self.admit_cause='no_status'
+            return None
+        newest=self.health[next(reversed(self.health))]
+        if newest.get('horizontal_valid') is not True:
+            self.admit_cause='status_invalid:'+str(newest.get('reason'))
+            return None
+        ticks=[t for t in self.health.keys() & self.odom.keys() if 0<=self.tick-t<=POSE_AGE_NS
+               and self.health[t].get('horizontal_valid') is True]
+        if not ticks:
+            latest_health=max(self.health)
+            latest_odom=max(self.odom) if self.odom else None
+            if latest_odom is None or latest_odom < latest_health:
+                self.admit_cause='pair_pending'
+            elif self.tick-latest_health>POSE_AGE_NS:
+                self.admit_cause='stale_age'
+            else:
+                self.admit_cause='no_fresh_pair'
+            return None
+        chosen=max(ticks)
+        m=self.odom[chosen]
+        p,q=m.pose.pose.position,m.pose.pose.orientation
+        v,w=m.twist.twist.linear,m.twist.twist.angular
+        try:
+            euler=Rotation.from_quat([q.x,q.y,q.z,q.w]).as_euler('xyz')
+        except ValueError:
+            self.admit_cause='bad_quaternion'
+            return None
+        pose=np.array([p.x,p.y,p.z,*euler]); vel=np.array([v.x,v.y,v.z,w.x,w.y,w.z])
+        if self.health[chosen].get('pose_valid_axes') == [0,1,5]:
+            pose[3:5]=0.
+        if not (np.isfinite(pose).all() and np.isfinite(vel).all()):
+            self.admit_cause='nonfinite'
+            return None
+        return (pose,vel,chosen)'''
+
+
+def patch_pilot_feedback(source):
+    """Add feedback-cause diagnostics, pair grace and short-hold control."""
+    marker = '        self.loss=False\n        self.loss_count=0\n'
+    if source.count(marker) != 1:
+        raise ValueError('unexpected frozen pilot loss counters')
+    source = source.replace(marker, marker + (
+        "        self.admit_cause='ok'\n"
+        "        self.pair_pending_since=None\n"
+        "        self.pair_grace_active=False\n"
+        "        self.pair_grace_count=0\n"
+        "        self.last_xy_yaw=(0.0,0.0,0.0)\n"), 1)
+    start = source.index('    def admitted(self):\n')
+    end = source.index('\n    def send(self, fx=0.', start)
+    source = source[:start] + PILOT_ADMITTED + source[end:]
+    loss_start = source.index("        if self.finished is None and sample is None and not self.loss:\n")
+    loss_end = source.index('\n        if self.args.resume_bench_task', loss_start)
+    loss_new = """        if self.finished is None and sample is None and not self.loss:
+            grace=False
+            if self.admit_cause=='pair_pending':
+                if self.pair_pending_since is None:
+                    self.pair_pending_since=self.tick
+                if self.tick-self.pair_pending_since<=120_000_000:
+                    grace=True
+                    self.pair_grace_count+=1
+            else:
+                self.pair_pending_since=None
+            self.pair_grace_active=grace
+            if not grace:
+                self.pair_pending_since=None
+                self.loss=True
+                self.loss_count+=1
+                self.pause_source_ns=self.tick
+                self.recovery_stamps.clear()
+                self.position.reset()
+                self.report('tracking_loss',depth_still_valid=depth is not None,
+                            cause=self.admit_cause)
+        elif sample is not None:
+            self.pair_grace_active=False
+            self.pair_pending_since=None"""
+    source = source[:loss_start] + loss_new + source[loss_end:]
+    ctl_start = source.index('        xy,yaw=(0.,0.),0.\n')
+    ctl_end = source.index('\n        if depth:\n', ctl_start)
+    ctl_new = """        xy,yaw=(0.,0.),0.
+        if sample is not None and not self.loss:
+            pose,vel,_=sample
+            planar_pose=pose.copy(); planar_pose[2]=target[2]
+            planar_vel=vel.copy(); planar_vel[2]=0.
+            tau,_=self.position.compute_control(target,planar_pose,planar_vel,dt)
+            xy,yaw=tau[:2],tau[-1]
+            self.last_xy_yaw=(float(xy[0]),float(xy[1]),float(yaw))
+        elif not self.loss and self.pair_grace_active:
+            xy,yaw=self.last_xy_yaw[:2],self.last_xy_yaw[2]"""
+    source = source[:ctl_start] + ctl_new + source[ctl_end:]
+    return source
+
+
+def survey_pilot_source(source, recovery_deadline=RECOVERY_DEADLINE_S, *, settle_y=False,
+                        feedback_patch=False):
     deadline = 'self.tick-self.started>45*NS'
     if source.count(deadline)!=1 or recovery_deadline<=survey.TASK_SECONDS:
         raise ValueError('unexpected frozen pilot recovery boundary')
@@ -21,6 +117,8 @@ def survey_pilot_source(source, recovery_deadline=RECOVERY_DEADLINE_S, *, settle
         if source.count(target)!=1:
             raise ValueError('unexpected frozen pilot target call site')
         source = source.replace(target,'target=self.settled_reference(self.anchor,elapsed,sample)')
+    if feedback_patch:
+        source = patch_pilot_feedback(source)
     return source
 
 
@@ -115,7 +213,9 @@ if __name__=='__main__':
             if _base is not None:
                 _base(node)
             _cfg(node)
-    exec(compile(survey_pilot_source(source.read_text(),deadline,settle_y=settled_reference is not None),
+    exec(compile(survey_pilot_source(source.read_text(),deadline,
+                                     settle_y=settled_reference is not None,
+                                     feedback_patch=True),
                  str(source),'exec'),pilot.__dict__)
     if settled_reference is not None:
         pilot.Pilot.settled_reference=settled_reference

@@ -183,10 +183,13 @@ class FeedbackNode(Node):
                       output_time_reference='latest_source_clock_at_publish',odometry_published=publish_odometry)
         if self.dispatch_on_pair:
             status['snapshot_dispatch'] = trigger
-        self.status.publish(String(data=json.dumps(status,allow_nan=False)))
+        # Publish the paired odometry before its status snapshot so a consumer
+        # processing the status first cannot observe a transient valid-status /
+        # missing-odometry window.
         if publish_odometry:
             self.odom.publish(ros_odom(state))
             self.applied_odom = key
+        self.status.publish(String(data=json.dumps(status,allow_nan=False)))
         # Keep pressure delivery on the original periodic path. This probe
         # changes only dispatch of the estimator's status and odometry.
         pressure = self.contract.emitted_pressure(now) if trigger=='periodic' else None

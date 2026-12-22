@@ -44,3 +44,24 @@ bash .local/run_echo_short_opts.sh B0_live_opti_echo_omniscan3d_blind_goal_clear
 ## 与调研资料的差距
 
 当前盲设实现是“已证实清水场景 + 合成安全底图 + Nav2 在线重规划 + 到点锁存”的第一版。资料中建议的未知区有限代价 κ（D* Lite/乐观搜索）、死胡同拓扑记账与 frontier 回溯、停车距离声呐限速、定位协方差膨胀等尚未接入；后续在清水稳定后按层补。
+
+## 20261222 反馈时序与 tracking_loss 平滑改进
+
+定位：
+- `blind_goal_clear_05` 的 41 次 tracking_loss 中，6 次是反馈契约明确 `stale_source_stamp`，35 次触发前后状态仍为 `selected_source_admitted / horizontal_valid=true`；整轮状态快照里 `estimator_reported_invalid` 只有 7 个，说明主要不是视觉前端持续丢特征，而是反馈新鲜度/配对时序触发 pilot 的 admitted 空窗。
+- 后续 `blind_goal_clear_06/07` 期间检测到 `NarakaBladepoint` 占用 GPU 88.7%，`06` 的 82 次 tracking_loss 全部是 `stale_source_stamp`，`07` 启动阶段 `not_ready_before_start_deadline`；确认 GPU 竞争会造成相机不 ready 和源时间戳过期。
+
+改动：
+- `stage2/feedback_contract_node.py`：`publish_snapshot()` 先发布配对 odometry，再发布 status，避免消费端先看到新有效状态但配对 odometry 尚未到达的瞬时窗口。
+- `stage3/live_opti_acoustic_survey_reference.py`：通过源码补丁给冻结 pilot 增加：
+  - `admitted()` 诊断 `admit_cause`（`no_status`、`status_invalid:<reason>`、`pair_pending`、`stale_age`、`no_fresh_pair`、`bad_quaternion`、`nonfinite`）；
+  - 当新 status 已有效但同时间戳 odometry 尚未到达（`pair_pending`）时，最多 120 ms 保持上一 XY/yaw 控制指令，不超龄使用旧位姿、不改变 350 ms 准入合同；超过宽限仍按原逻辑丢失；
+  - `tracking_loss` 事件记录 `cause`。
+- 新增源码补丁编译/关键标记测试，stage3 runner/blind goal 测试通过；随机图形负载必须干净。
+
+验证（清 GPU 环境，`blind_goal_clear_08`）：
+- `completed=true`、`trial_run_completed=true`、`task_reference_completed=true`；
+- tracking_loss **1/1 恢复**（`status_invalid:stale_source_stamp`），累计暂停 **0.35 s**；相比补丁前 `blind_goal_clear_05` 的 41/41 次、累计 12.86 s 明显下降；
+- Nav2 目标请求 25 次、成功 23 次、失败 2 次，无 `nav_plan_stop`；
+- `goal_arrival_latched`：本地位置 `[7.0, -0.2]`，深度 `2.097 m`，yaw `0.2039 rad`；随后保持到 task_finished；
+- 说明：这是干净 GPU 下的一次验证，后续仍需在 GPU 干净环境做重复统计；游戏/GPU 竞争会直接破坏相机帧与反馈时效，不能当作算法失败。

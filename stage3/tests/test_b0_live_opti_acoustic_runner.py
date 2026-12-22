@@ -141,3 +141,17 @@ def test_write_blind_goal_assets_creates_free_prior_and_single_goal(tmp_path):
         pass
     else:
         raise AssertionError("expected invalid margin rejection")
+
+
+def test_feedback_patch_compiles_and_adds_pair_grace_diagnostics():
+    from contour_survey_reference import PHASE2
+    from live_opti_acoustic_survey_reference import survey_pilot_source
+
+    original = (PHASE2 / "pilot.py").read_text()
+    patched = survey_pilot_source(original, feedback_patch=True)
+    compile(patched, str(PHASE2 / "pilot.py"), "exec")
+    assert "admit_cause" in patched
+    assert "pair_pending" in patched
+    assert "pair_grace_count" in patched
+    assert "cause=self.admit_cause" in patched
+    assert "self.last_xy_yaw" in patched
