@@ -355,6 +355,19 @@
 - 本批 **5/5 completed=true、5/5 触发 goal_arrival_latched、5/5 稳定停在目标点 0.003 m 内**；全部无 `nav_plan_stop`、无 `survey_corridor_exceeded`、无 `stonefish=-11`，所有 tracking_loss 恢复。
 - 之前 0.85 阈值下 `hold_48/51` 曾在目标前出现连续 status=6 空路径；0.75 阈值下当前 5 轮没有再出现 status=6（仅出现 `status=4 points=1, kept_path=true` 的保留原路径提示），目标格被残影占据的问题消除。
 
+### 0.75 阈值追加重复验证（hold_58～hold_62）
+
+| run | 结果 | tracking_loss | Nav2 | closest-to-goal | 说明 |
+|---|---|---:|---|---:|---|
+| `dynamic_hold_58` | 到达目标并锁存 | 19/19 | 31 成功 / 12 status=4 points=1（kept_path=true） | 0.0041 m | 无 stop、无 status=6、无 `-11` |
+| `dynamic_hold_59` | 到达目标并锁存 | 6/6 | 47 成功 / 11 status=4 points=1 | 0.0008 m | 无 stop、无 status=6、无 `-11` |
+| `dynamic_hold_60` | 到达目标并锁存 | 25/25 | 44 成功 / 15 status=4 points=1 | 0.0008 m | 无 stop、无 status=6、无 `-11` |
+| `dynamic_hold_61` | 到达目标并锁存 | 3/3 | 38 成功 / 7 status=4 points=1 | 0.0058 m | 无 stop、无 status=6、无 `-11` |
+| `dynamic_hold_62` | 到达目标并锁存 | 37/37 | 42 成功 / 20 status=4 points=1 | 0.0007 m | 无 stop、无 status=6、无 `-11` |
+
+- 合并 `hold_53～hold_62`：**10/10 completed=true、10/10 触发目标锁存，10/10 在目标 0.0058 m 内稳定结束**；全部无 `nav_plan_stop`、无 `status=6` 空路径、无 `survey_corridor_exceeded`、无 `stonefish=-11`；所有 tracking_loss 均恢复（每轮 1～37 次）。
+- `status=4 points=1`（kept_path=true）仍偶发，但不影响路径更新和到达目标。
+
 ## 复现
 
 ```bash
