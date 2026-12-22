@@ -305,8 +305,16 @@ def _lookahead_target(current_stage):
         d = math.dist(current_stage, proj)
         if best is None or d < best[0]:
             best = (d, i, t)
-    if best is None or best[0] > 1.2:
+    if best is None:
         return PLAN_STAGE[0], PLAN_STAGE[0], _z_lerp(0, 0.0)
+    if best[0] > 1.2:
+        # Rejoin the nearest point on the current path; returning the path
+        # start here causes a backward pull / limit cycle once tracking error
+        # grows near a detour or the goal.
+        _, idx, t = best
+        a, b = PLAN_STAGE[idx], PLAN_STAGE[idx + 1]
+        proj = (a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]))
+        return PLAN_STAGE[-1], proj, _z_lerp(idx, t)
     _, idx, t = best
     a, b = PLAN_STAGE[idx], PLAN_STAGE[idx + 1]
     seg_len = math.dist(a, b)

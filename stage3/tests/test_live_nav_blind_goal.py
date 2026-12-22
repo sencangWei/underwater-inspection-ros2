@@ -5,6 +5,7 @@ from pathlib import Path
 import tempfile
 
 import numpy as np
+import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -51,6 +52,15 @@ def test_goal_hold_has_priority_over_empty_path_hold(monkeypatch, tmp_path):
     anchor = np.array([0.0, 0.0, 2.5, 0.0])
     np.testing.assert_allclose(route.reference(anchor, 80.0), [7.0, -0.2, 2.1, 0.2])
     assert route.HOLD_LOCAL is None
+
+
+def test_lookahead_rejoins_nearest_point_when_far_from_path(monkeypatch, tmp_path):
+    route = _load_route(monkeypatch, tmp_path, [[4.0, 0.0]])
+    route.PLAN_STAGE = [(0.0, 0.0), (2.0, 0.0), (4.0, 0.0)]
+    route.PLAN_Z_STAGE = None
+    route.NO_PATH = False
+    _, target, _ = route._lookahead_target((2.0, 3.0))
+    assert target == pytest.approx((2.0, 0.0))
 
 
 def test_empty_nav2_path_keeps_last_geometry_while_holding(monkeypatch, tmp_path):

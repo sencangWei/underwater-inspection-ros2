@@ -107,3 +107,10 @@ bash .local/run_echo_short_opts.sh B0_live_opti_echo_omniscan3d_blind_goal_clear
 - pilot 在盲设任务结束时检查 `GOAL_HOLD_LOCAL`：未到点不再报 `task_finished` 成功，而是 `run_failed reason=blind_goal_not_reached`。
 
 最终这批 `22/23/24`：**2/3 完成**（23、24 成功；22 在靠近目标处路径跟踪偏到 0.9 m 外触发 `survey_corridor_exceeded`，属于剩余导航跟踪稳定性问题，不是上面三个已修问题中的 Stonefish 崩溃或保持碰撞）。
+
+### 22 路径跟踪偏离修复
+
+- 根因：`live_opti_acoustic_nav_route._lookahead_target()` 在机器人偏离当前路径超过 1.2 m 时返回 `PLAN_STAGE[0]`（路径起点），不是最近路径点；目标附近或绕柱误差增大后会把机器人往起点拉，形成来回摆动极限环，最终偏离超过 0.8 m 触发 `survey_corridor_exceeded`。
+- 修复：偏离超过 1.2 m 时返回当前路径上的最近投影点（`proj`）及对应深度插值，新增单测。
+- 另修复：Stonefish 加载画面线程里的 `SDL_GL_SwapWindow` 也纳入 `STAGE1_SKIP_GL_SWAP`，解决偶发启动加载阶段 `-11`。
+- 验证：`26/27/28/29` 均在路径跟踪修复后完成并到点保持；`25` 是加载画面 swap 修复前的崩溃；`30` 到点成功后因末尾一次持续 >2 s 的 `stale_source_stamp` 触发 `bench_reference_recovery_not_available`，未再出现路径跟踪偏离/`survey_corridor_exceeded`。
