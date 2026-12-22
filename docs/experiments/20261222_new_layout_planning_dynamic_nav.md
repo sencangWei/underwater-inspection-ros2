@@ -221,6 +221,34 @@
 - 所有 8 次到达目标的运行均无 `nav_plan_stop`、无 `survey_corridor_exceeded`，closest-to-goal 范围 0.0015～0.0368 m；Nav2 偶发 status=4 points=1 均 `kept_path=true`，没有出现空路径导致停让失败。
 - 当前主要剩余失败源是 Stonefish 仿真进程偶发 `SIGSEGV -11`（两批 10 次中 2 次），不是规划、slab 过滤或保持控制逻辑；后续若要继续提高端到端稳定性，应排查 Stonefish/渲染环境崩溃，而不是再改导航过滤。
 
+## Stonefish 偶发 SIGSEGV 根因定位（20261222）
+
+- 现象：动态闭环中多次出现 `stonefish` 退出码 `-11`，随后约 0.5 s 触发 pilot `survey_clock_watchdog` / `clock_stale_or_regressed`。崩溃轮包括 `hold_03`、`hold_06`、`hold_09`、`hold_13`、`hold_18`（以及早期 `dynamic_04` 等），任务开始后 6～64 s 均可发生，与是否到达目标、是否触发 Nav2 stop、tracking_loss 次数无固定关系；不是 OOM、接触碰撞或正常 shutdown 触发。
+- 核心证据：WSL 的 `/wsl-capture-crash` 在 `C:\Users\winer\AppData\Local\Temp\wsl-crashes\` 留下了两份 Stonefish ELF core：
+  - `wsl-crash-1797904282-59-...stonefish_simulator-11.dmp`（`hold_13_failed` 对应时间）
+  - `wsl-crash-1797905181-59-...stonefish_simulator-11.dmp`（`hold_18_failed` 对应时间）
+- 用匹配的 Mesa/容器库符号还原后，两份 core 的崩溃栈完全一致：
+  - 信号：`SIGSEGV`，`si_code=SEGV_MAPERR (1)`，`si_addr=0xa8`；
+  - 崩溃线程：主线程 LWP 59；故障指令 `mov 0xa8(%rbx),%rdi`，当时 `rbx=0`，即 Mesa 内部空指针解引用；
+  - 故障地址位于 `/opt/mesa25/libgallium-25.0.7 - kisak-mesa PPA.so` 的 `+0xce022c`（Mesa 25.0.7 kisak PPA）；
+  - 调用栈（两份 core 相同）：
+    ```text
+    #0 libgallium-25.0.7 +0xce022c
+    #1 libgallium-25.0.7 +0x72ff57
+    #2 libgallium-25.0.7 +0x73213b
+    #3 libgallium-25.0.7 +0x732f18
+    #4 libgallium-25.0.7 +0x161547
+    #5 sf::GraphicalSimulationApp::RenderLoop()
+    #6 sf::GraphicalSimulationApp::LoopInternal()
+    #7 ROS2GraphicalSimulationApp 调用入口
+    ```
+  - 反汇编 `libStonefish.so` 确认：`RenderLoop` 在调用 `OpenGLPipeline::Render()` 之后执行 `glad_glFlush` 间接调用，返回地址正是栈上的 `RenderLoop+0x17e`（`0x1cf0de`）；崩溃发生在这次 `glFlush()` 内部，其余线程均在 futex/cond/recvfrom 等待，没有应用层栈损坏迹象。
+- 结论：**Stonefish 的 `-11` 是 WSL 下 Mesa 25.0.7 kisak PPA 的 Gallium/D3D12 OpenGL 驱动在 `glFlush` 路径里的空指针崩溃**，不是 Stonefish 物理/ROS 节点、Nav2、slab 过滤或 pilot 代码的问题。运行环境固定使用 `LD_LIBRARY_PATH=/opt/mesa25`、`LIBGL_DRIVERS_PATH=/opt/mesa25/dri`、`GALLIUM_DRIVER=d3d12`、`MESA_D3D12_DEFAULT_ADAPTER_NAME=NVIDIA`，该 Mesa 版本/路径在渲染 sensor OpenGL pipeline 时偶发踩到驱动内部空上下文/空状态；两处 core 的故障地址和栈完全一致，说明是同一条确定性驱动缺陷路径被时序触发。
+- 建议的下一步（尚未改动运行配置）：
+  1. 先做对照验证：将 `GALLIUM_DRIVER` 从 `d3d12` 切到 `llvmpipe`（或换成系统/另一版 Mesa），确认 `-11` 是否消失，以区分 kisak Mesa 25.0.7 与 WSL D3D12 适配器问题；
+  2. 若确认是 Mesa 25.0.7 D3D12 路径，可固定到稳定 Mesa 版本，或在 Stonefish 局部构建中评估避免每帧 `glFlush`/改用合适的同步调用，但需单独验证渲染正确性和实时性；
+  3. 在未解决该仿真层崩溃前，动态重复统计应继续将 `stonefish=-11` 单列为环境失败，不混入算法失败率。
+
 ## 复现
 
 ```bash
