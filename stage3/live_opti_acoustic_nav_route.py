@@ -15,9 +15,10 @@ from live_opti_acoustic_box_loop import (
 PATH_FILE = os.environ['STAGE3_LIVE_NAV_PATH']
 SPEED_MPS = float(os.environ.get('STAGE3_LIVE_NAV_SPEED', '0.12'))
 DOWN_M = float(os.environ.get('STAGE3_LIVE_NAV_DOWN', '-0.40'))
-HOLD_S = 4.0
+HOLD_S = float(os.environ.get('STAGE3_LIVE_NAV_HOLD_S', '4.0'))
 PLANNER_MODE = os.environ.get('STAGE3_LIVE_NAV_PLANNER', 'astar')
 REPLAN_ENABLED = os.environ.get('STAGE3_LIVE_NAV_REPLAN') == '1' or PLANNER_MODE == 'nav2'
+WAIT_FOR_PLAN = os.environ.get('STAGE3_LIVE_NAV_WAIT_FOR_PLAN') == '1'
 BASE_MAP_FILE = os.environ.get('STAGE3_LIVE_NAV_BASE_MAP')
 CLEARANCE_M = float(os.environ.get('STAGE3_LIVE_NAV_CLEARANCE', '0.30'))
 LOOKAHEAD_M = 0.25
@@ -27,13 +28,15 @@ GOAL_ARRIVAL_M = 0.15
 with open(PATH_FILE) as f:
     _doc = json.load(f)
 _stage_xy = _doc.get('path_xy') or []
-if len(_stage_xy) < 2:
-    raise ValueError('navigation path needs at least two points')
-PLAN_STAGE = [(float(x), float(y)) for x, y in _stage_xy]
+if len(_stage_xy) < 2 and not (WAIT_FOR_PLAN and len(_stage_xy) == 1):
+    raise ValueError('navigation path needs at least two points (or one blind goal with WAIT_FOR_PLAN)')
+PLAN_STAGE = ([(float(x), float(y)) for x, y in _stage_xy]
+              if len(_stage_xy) >= 2 else [])
 PLAN_Z_STAGE = None
 LAST_LOCAL_Z = None
-GOAL_STAGE = PLAN_STAGE[-1]
-WAYPOINTS = [(x, -y) for x, y in PLAN_STAGE]   # local NED for initial route
+GOAL_STAGE = (float(_stage_xy[-1][0]), float(_stage_xy[-1][1]))
+WAYPOINTS = ([(x, -y) for x, y in PLAN_STAGE] if PLAN_STAGE
+             else [(GOAL_STAGE[0], -GOAL_STAGE[1])])   # local NED for initial route
 
 BASE_GRID = BASE_RES = BASE_ORIGIN = None
 if BASE_MAP_FILE:
@@ -49,7 +52,7 @@ HOLD_LOCAL = None
 GOAL_HOLD_LOCAL = None
 LIVE_GRID = None
 LIVE_WALL = 0.0
-NO_PATH = False
+NO_PATH = bool(WAIT_FOR_PLAN and len(PLAN_STAGE) < 2)
 STOP_REPORTED = False
 REPLAN_COUNT = 0
 LAST_REPLAN_WALL = 0.0
@@ -57,8 +60,12 @@ LAST_PLAN_CHECK = None
 START_LOCAL = None
 TASK_SECONDS = float(os.environ.get('STAGE3_LIVE_NAV_SECONDS', '0'))
 if TASK_SECONDS <= 0:
-    TASK_SECONDS = max(12.0, sum(math.dist(a, b) for a, b in zip(
-        [(0., 0.), *WAYPOINTS][:-1], [(0., 0.), *WAYPOINTS][1:])) / SPEED_MPS + HOLD_S)
+    _route_length = sum(math.dist(a, b) for a, b in zip(
+        [(0., 0.), *WAYPOINTS][:-1], [(0., 0.), *WAYPOINTS][1:]))
+    if WAIT_FOR_PLAN:
+        TASK_SECONDS = max(80.0, 2.0 * _route_length / SPEED_MPS + 30.0 + HOLD_S)
+    else:
+        TASK_SECONDS = max(12.0, _route_length / SPEED_MPS + HOLD_S)
 RECOVERY_DEADLINE_S = int(TASK_SECONDS + 20.)
 
 
@@ -333,6 +340,12 @@ def _reset_position_controller():
 def reference(anchor, elapsed):
     global START_LOCAL, LAST_LOCAL_Z, HOLD_LOCAL, GOAL_HOLD_LOCAL
     z = float(anchor[2]) + DOWN_M
+    if WAIT_FOR_PLAN and len(PLAN_STAGE) < 2:
+        x, y, yaw = ((CURRENT_LOCAL[0], CURRENT_LOCAL[1], CURRENT_LOCAL[2])
+                     if CURRENT_LOCAL is not None
+                     else (float(anchor[0]), float(anchor[1]), float(anchor[3])))
+        zhold = float(LAST_LOCAL_Z if LAST_LOCAL_Z is not None else z)
+        return np.array([x, y, zhold, yaw], dtype=float)
     if REPLAN_ENABLED and CURRENT_STAGE is not None:
         if PLANNER_MODE != 'nav2':
             _replan_if_needed(elapsed)

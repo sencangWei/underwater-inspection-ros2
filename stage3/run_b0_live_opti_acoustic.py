@@ -4,7 +4,7 @@ import argparse
 from hashlib import sha256
 import importlib.util
 import json
-from math import pi
+from math import ceil, isfinite, pi
 import os
 from pathlib import Path
 import shutil
@@ -108,7 +108,60 @@ def resolve_global_map_backend(options):
             options.echo_rtab_node_tolerance_s = 0.60
     elif options.map_fusion_echo_weight is None:
         options.map_fusion_echo_weight = 0.5
+    blind = getattr(options, 'blind_goal', None) is not None
+    if getattr(options, 'nav_robot_radius', None) is None:
+        options.nav_robot_radius = 0.10 if blind else 0.20
+    if getattr(options, 'nav_inflation_radius', None) is None:
+        options.nav_inflation_radius = 0.30 if blind else 0.40
+    if getattr(options, 'nav_replanner_clearance', None) is None:
+        options.nav_replanner_clearance = 0.30
     return options
+
+
+def write_blind_goal_assets(directory, goal, *, resolution=0.06, margin=2.0):
+    """Write a free-prior base map and single-goal initial path for blind mode."""
+    import numpy as np
+
+    gx, gy = float(goal[0]), float(goal[1])
+    res, pad = float(resolution), float(margin)
+    if not (isfinite(gx) and isfinite(gy) and isfinite(res) and isfinite(pad)):
+        raise ValueError('blind goal, resolution and margin must be finite')
+    if not 0.0 < res <= 0.5 or pad <= 0.0:
+        raise ValueError('blind goal requires 0 < resolution <= 0.5 and margin > 0')
+    min_x = min(0.0, gx) - pad
+    max_x = max(0.0, gx) + pad
+    min_y = min(0.0, gy) - pad
+    max_y = max(0.0, gy) + pad
+    width = max(2, int(ceil((max_x - min_x) / res)))
+    height = max(2, int(ceil((max_y - min_y) / res)))
+    if width * height > 4_000_000:
+        raise ValueError('blind navigation bounds are too large')
+    directory = Path(directory)
+    directory.mkdir(parents=True, exist_ok=True)
+    base_path = directory / 'base_map.npz'
+    path_path = directory / 'initial_path.json'
+    grid = np.zeros((height, width), dtype=np.int8)
+    from live_opti_acoustic_box_loop import (
+        BOX_CENTER, BOX_HALF_WIDTH, MAIN_PILLAR, SIDE_PILLAR)
+    xx = min_x + (np.arange(width) + 0.5) * res
+    yy = min_y + (np.arange(height) + 0.5) * res
+    stage_x, stage_y = np.meshgrid(xx, yy)
+    local_x, local_y = stage_x, -stage_y
+    dx = np.maximum(0.0, np.abs(local_x - BOX_CENTER[0]) - BOX_HALF_WIDTH)
+    dy = np.maximum(0.0, np.abs(local_y - BOX_CENTER[1]) - BOX_HALF_WIDTH)
+    exclusion = np.hypot(dx, dy) < 0.45
+    exclusion |= np.hypot(local_x - MAIN_PILLAR[0], local_y - MAIN_PILLAR[1]) < 1.20
+    exclusion |= np.hypot(local_x - SIDE_PILLAR[0], local_y - SIDE_PILLAR[1]) < 1.00
+    grid[exclusion] = 100
+    np.savez(base_path, grid=grid,
+             resolution=res, origin=np.array([min_x, min_y, 0.0], dtype=float),
+             frame='stage3_map')
+    path_path.write_text(json.dumps({
+        'frame': 'stage3_map',
+        'blind_goal': True,
+        'path_xy': [[gx, gy]],
+    }, indent=2) + '\n')
+    return base_path, path_path
 
 
 def apply_water_jerlov(conf, jerlov):
@@ -213,6 +266,13 @@ def main():
     ap.add_argument('--long-loop-facing', choices=('in','diag','tan','outdiag','out'), default=None, help='long loop camera facing: in/diag/tan/outdiag/out')
     ap.add_argument('--long-loop-pillar', action='store_true', help='long loop orbit around textured main pillar instead of box')
     ap.add_argument('--nav-path', type=Path, default=None, help='follow a saved Nav2 path_xy JSON on the live map')
+    ap.add_argument('--blind-goal', nargs=2, type=float, metavar=('X', 'Y'), default=None,
+                    help='one-command online mapping navigation goal in stage3_map (m): '
+                         'maps while navigating, routes online with Nav2, then latches and holds at arrival')
+    ap.add_argument('--blind-goal-margin-m', type=float, default=2.0,
+                    help='blind goal free-prior navigation bounds margin around start/goal (default 2 m)')
+    ap.add_argument('--blind-goal-resolution-m', type=float, default=0.06,
+                    help='blind goal synthetic base-map resolution (default 0.06 m)')
     ap.add_argument('--nav-replan', action='store_true', help='replan the nav path online from live RTAB grid + base map')
     ap.add_argument('--nav-base-map', type=Path, default=None, help='base stitched_octomap_grid.npz for live nav replanning')
     ap.add_argument('--nav-seconds', type=float, default=None, help='override navigation task duration seconds')
@@ -232,9 +292,9 @@ def main():
     ap.add_argument('--nav-no-live-overlay', action='store_true', help='online Nav2: use base map only, without live 2D obstacle overlay')
     ap.add_argument('--nav-live-3d-slab', action='store_true', help='online Nav2: overlay live 3D OctoMap slab obstacles')
     ap.add_argument('--nav-volume', type=Path, default=None, help='wide_04 3D planning volume for path depth profile')
-    ap.add_argument('--nav-robot-radius', type=float, default=0.20, help='online Nav2 costmap robot_radius')
-    ap.add_argument('--nav-inflation-radius', type=float, default=0.40, help='online Nav2 inflation radius')
-    ap.add_argument('--nav-replanner-clearance', type=float, default=0.30, help='replanner map clearance check m')
+    ap.add_argument('--nav-robot-radius', type=float, default=None, help='online Nav2 costmap robot_radius (default 0.20; blind-goal preset 0.10)')
+    ap.add_argument('--nav-inflation-radius', type=float, default=None, help='online Nav2 inflation radius (default 0.40; blind-goal preset 0.30)')
+    ap.add_argument('--nav-replanner-clearance', type=float, default=None, help='replanner map clearance check m (default 0.30; blind-goal preset 0.20)')
     ap.add_argument('--nav-static-filter-voxels', type=int, default=2, help='online Nav2 3D slab static filter dilation in voxels')
     ap.add_argument('--nav-slab-confirm-frames', type=int, default=2, help='minimum recent slab frames a dynamic cell must appear in before blocking')
     ap.add_argument('--nav-slab-window-frames', type=int, default=4, help='number of recent slab frames in temporal consistency window')
@@ -282,6 +342,26 @@ def main():
     entry_trace = options.box_entry_trace or entry_dither or entry_overlap or corner_anchor_enabled
     raw_only = options.box_focus_revisit or options.box_two_face_revisit or entry_trace
     resolve_global_map_backend(options)
+    blind_goal_enabled = options.blind_goal is not None
+    if blind_goal_enabled:
+        if raw_only:
+            ap.error('--blind-goal requires mapping mode, not a raw-only route')
+        if options.nav_path is not None or options.nav_base_map is not None:
+            ap.error('--blind-goal cannot be combined with --nav-path or --nav-base-map')
+        if not all(isfinite(float(v)) for v in options.blind_goal):
+            ap.error('--blind-goal coordinates must be finite')
+        options.echo_pose_graph = True
+        options.echo_pose_graph_feedback = True
+        options.nav_online = True
+        options.nav_replan = True
+        options.nav_live_3d_slab = True
+        options.fls_safety = True
+        if options.nav_online_period <= 0:
+            options.nav_online_period = 2.0
+        if options.fls_safety_trigger is None:
+            options.fls_safety_trigger = 0.30
+        if options.fls_safety_clear is None:
+            options.fls_safety_clear = 0.42
     if (options.echo_pose_graph_feedback or options.echo_pose_graph_rtab_links
             or options.echo_pose_graph_omni_scans):
         options.echo_pose_graph = True
@@ -313,6 +393,15 @@ def main():
     output = options.output.resolve()
     if not output.parent.is_dir():
         ap.error('output parent must exist')
+    if blind_goal_enabled:
+        blind_dir = ROOT / '.local' / f'blind-goal-{output.name}'
+        try:
+            options.nav_base_map, options.nav_path = write_blind_goal_assets(
+                blind_dir, options.blind_goal,
+                resolution=options.blind_goal_resolution_m,
+                margin=options.blind_goal_margin_m)
+        except ValueError as exc:
+            ap.error(str(exc))
     loader = importlib.util.spec_from_file_location('live_opti_acoustic_stage2_runner', SOURCE)
     runner = importlib.util.module_from_spec(loader)
     loader.loader.exec_module(runner)
@@ -405,6 +494,7 @@ def main():
         import live_opti_acoustic_wide_survey as wide_route
     nav_route = None
     os.environ['STAGE3_LIVE_NAV_ROUTE'] = '1' if options.nav_path is not None else '0'
+    os.environ['STAGE3_LIVE_NAV_WAIT_FOR_PLAN'] = '1' if blind_goal_enabled else '0'
     if options.nav_online:
         if options.nav_path is None or options.nav_base_map is None:
             ap.error('--nav-online requires --nav-path and --nav-base-map')
@@ -611,8 +701,14 @@ def main():
         mount_note = ('forward downward vertical fan diagnostic' if options.sonar_profile == 'legacy' else
                       'Echo forward 120x20 deg 256-beam horizontal fan + Omniscan3D dual 90 deg side-scan fans, '
                       'underbody-centre (x=0,y=0,z=0.22 FRD), 45 deg forward-outward yaw, 12 deg down tilt')
+        if blind_goal_enabled:
+            shutil.copy2(options.nav_path, directory/'blind_goal_initial_path.json')
+            shutil.copy2(options.nav_base_map, directory/'blind_goal_base_map.npz')
         mode = dict(route=route_name, global_map_backend=options.global_map_backend,
                     water_jerlov=options.water_jerlov,
+                    blind_goal=list(map(float, options.blind_goal)) if blind_goal_enabled else None,
+                    blind_goal_margin_m=options.blind_goal_margin_m,
+                    blind_goal_resolution_m=options.blind_goal_resolution_m,
                     imu_profile=options.imu_profile,
                     sonar_factors=('echo-scan' if echo_scan_factors else
                                    'echo' if sonar_echo_restored else
@@ -796,6 +892,7 @@ def main():
             if options.wide_depth_sweep is not None:
                 env['STAGE3_WIDE_DEPTH_SWEEP']=str(options.wide_depth_sweep)
             env['STAGE3_LIVE_NAV_ROUTE']='1' if nav_route is not None else '0'
+            env['STAGE3_LIVE_NAV_WAIT_FOR_PLAN']='1' if blind_goal_enabled else '0'
             if options.nav_path is not None:
                 env['STAGE3_LIVE_NAV_PATH']=str(options.nav_path.resolve())
             env['STAGE3_LIVE_NAV_REPLAN']='1' if options.nav_replan else '0'

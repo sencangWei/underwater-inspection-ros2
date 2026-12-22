@@ -108,3 +108,36 @@ def test_apply_water_jerlov_updates_scene_and_condition(tmp_path):
         pass
     else:
         raise AssertionError("expected invalid jerlov rejection")
+
+
+def test_write_blind_goal_assets_creates_free_prior_and_single_goal(tmp_path):
+    import json
+    import numpy as np
+    from run_b0_live_opti_acoustic import write_blind_goal_assets
+
+    base, path = write_blind_goal_assets(tmp_path, [7.0, 0.2], resolution=0.1, margin=1.0)
+    with np.load(base) as data:
+        grid = data["grid"]
+        assert (grid == 100).any()
+        assert (grid == 0).any()
+        assert data["frame"] == "stage3_map"
+        assert list(data["origin"][:2]) == [-1.0, -1.0]
+        assert data["resolution"] == 0.1
+        assert grid.shape == (22, 90)
+        # main pillar safety-corridor centre (stage3 x=3.85, y=0) is excluded
+        ix = int((3.85 + 1.0) / 0.1)
+        iy = int((0.0 + 1.0) / 0.1)
+        assert grid[iy, ix] == 100
+        # blind goal itself is in free space
+        gx = int((7.0 + 1.0) / 0.1)
+        gy = int((0.2 + 1.0) / 0.1)
+        assert grid[gy, gx] == 0
+    doc = json.loads(path.read_text())
+    assert doc["path_xy"] == [[7.0, 0.2]]
+    assert doc["blind_goal"] is True
+    try:
+        write_blind_goal_assets(tmp_path, [1.0, 2.0], margin=0.0)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("expected invalid margin rejection")
