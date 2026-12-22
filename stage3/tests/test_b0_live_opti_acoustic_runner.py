@@ -32,37 +32,48 @@ def test_global_map_backend_presets_leave_visual_default_unchanged():
     from argparse import Namespace
     from run_b0_live_opti_acoustic import resolve_global_map_backend
 
-    visual = Namespace(
-        global_map_backend="visual_rtab", sonar_profile="echo_omniscan3d",
-        echo_pose_graph=False, echo_pose_graph_feedback=False,
-        echo_pose_graph_rtab_links=False, echo_pose_graph_omni_scans=False,
-        map_fusion_echo_weight=None)
+    def backend_namespace(**overrides):
+        values = dict(
+            global_map_backend="visual_rtab", sonar_profile="echo_omniscan3d",
+            echo_pose_graph=False, echo_pose_graph_feedback=False,
+            echo_pose_graph_rtab_links=False, echo_pose_graph_omni_scans=False,
+            echo_loop_yaw=None, echo_loop_max_translation_correction_m=None,
+            echo_loop_max_rotation_correction_rad=None,
+            map_fusion_echo_weight=None)
+        values.update(overrides)
+        return Namespace(**values)
+
+    visual = backend_namespace()
     resolve_global_map_backend(visual)
     assert visual.echo_pose_graph is False
     assert visual.echo_pose_graph_feedback is False
     assert visual.echo_pose_graph_rtab_links is False
     assert visual.echo_pose_graph_omni_scans is False
+    assert visual.echo_loop_yaw is None
+    assert visual.echo_loop_max_translation_correction_m is None
+    assert visual.echo_loop_max_rotation_correction_rad is None
     assert visual.map_fusion_echo_weight == 0.5
 
-    sonar = Namespace(
-        global_map_backend="sonar_graph", sonar_profile="echo_omniscan3d",
-        echo_pose_graph=False, echo_pose_graph_feedback=False,
-        echo_pose_graph_rtab_links=False, echo_pose_graph_omni_scans=False,
-        map_fusion_echo_weight=None)
+    sonar = backend_namespace(global_map_backend="sonar_graph")
     resolve_global_map_backend(sonar)
     assert sonar.echo_pose_graph is True
     assert sonar.echo_pose_graph_feedback is True
     assert sonar.echo_pose_graph_rtab_links is True
     assert sonar.echo_pose_graph_omni_scans is True
+    assert sonar.echo_loop_yaw is True
+    assert sonar.echo_loop_max_translation_correction_m == 0.30
+    assert sonar.echo_loop_max_rotation_correction_rad == 0.15
     assert sonar.map_fusion_echo_weight == 1.0
 
-    explicit = Namespace(
+    explicit = backend_namespace(
         global_map_backend="sonar_graph", sonar_profile="legacy",
-        echo_pose_graph=False, echo_pose_graph_feedback=False,
-        echo_pose_graph_rtab_links=False, echo_pose_graph_omni_scans=False,
-        map_fusion_echo_weight=0.25)
+        map_fusion_echo_weight=0.25, echo_loop_yaw=False,
+        echo_loop_max_translation_correction_m=0.2)
     resolve_global_map_backend(explicit)
     assert explicit.echo_pose_graph_omni_scans is False
+    assert explicit.echo_loop_yaw is False
+    assert explicit.echo_loop_max_translation_correction_m == 0.2
+    assert explicit.echo_loop_max_rotation_correction_rad == 0.15
     assert explicit.map_fusion_echo_weight == 0.25
 
 

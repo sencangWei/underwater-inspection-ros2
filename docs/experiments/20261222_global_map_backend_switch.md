@@ -103,3 +103,30 @@
 - 这档浑水下 `sonar_graph` 的 xy max/end 漂移更小（19.69/16.05 cm vs 30.88/24.68 cm），但 xy RMSE、z 和 yaw 误差暂不占优，回环数也从 108 降到 37（user closure 66→21 对）；说明 v0 声纳优先预设还需改进声纳主图/滤波与回环稳定性，不能据此宣称声纳后端已胜出。
 - 离线汇总：`evidence/phase3/B0_turbid_visual_vs_sonar_compare_01.json`。
 
+## 20261222 声纳后端浑水改进（回环门限/航向）
+
+### 离线定位问题
+
+- 对 `turbid_sonar_graph_01/raw` 做离线回放：默认 `loop_max_translation_correction_m=0.12` 在浑水漂移下只接受 36 个回环；放宽到 0.30 m 并打开 `use_loop_yaw` 后：
+  - 回环 36 → 132，xy RMSE 11.88 → 7.81 cm，end 15.95 → 11.65 cm，yaw RMSE 0.813 → 0.351°；
+  - 清水回放中该配置回环 112 → 143，xy RMSE 4.16 → 4.55 cm、yaw 0.23 → 0.505°，略有代价但可接受（清水仍以视觉主图为准）。
+- 实现在 `echo_pose_graph_node.py` 增加 `--use-loop-yaw`、`--loop-max-translation-correction-m`、`--loop-max-rotation-correction-rad`；
+- `sonar_graph` 预设固定使用 `use_loop_yaw=true`、回环平移门限 0.30 m、回环航向门限 0.15 rad；`visual_rtab` 不传这些覆盖，保持原默认。
+
+### 在线验证
+
+清水第二组（与视觉清水组同配置，`--water-jerlov 0.10`）：
+- `sonar_graph`：关键帧483、回环157、链接发送97、RTAB user closure 68 对；mapcorr xy RMSE/max/end = 5.90/13.77/4.38 cm，yaw RMSE/end = 0.483/0.200°；仍慢于清水视觉主图（3.05/8.93/2.13 cm、yaw 0.194°），符合预期。
+
+浑水组（Jerlov 0.20，无流）：
+- 第三组 `turbid_sonar_graph_03`：`completed=true`，tracking_loss **45/45 恢复**；关键帧472、回环 **156**、链接发送116、RTAB user closure **93 对**；mapcorr xy RMSE/max/end = **4.44/10.70/0.49 cm**，yaw RMSE/end = 0.687/0.436°，z RMSE = 1.42 cm。
+  - 对比同浑水视觉主图（`turbid_visual_rtab_01`）mapcorr xy 10.74/30.88/24.68 cm，声纳主图 xy 明显更好，yaw 端与视觉相当（0.436° vs 0.444°），说明改进后的声纳后端在浑水已真正起作用。
+- 第二组 `turbid_sonar_graph_02` 是坏轮次：视觉原始里程计自身最大/末端漂到 75/74 cm，离线用声纳回环最多也只能压到 16.4/58.6 cm；在线 mapcorr 为17.54/70.3/69.67 cm、yaw 0.233/0.047°。该轮说明没有回访的末段纯漂移仍不能被 2D 声纳回环修正，需要后续更强的声纳里程计/多模态约束，不能只靠回环。
+- 本轮只调整了 `sonar_graph` 预设，不改安全合同和清水视觉主图默认。
+
+证据：
+- `evidence/phase3/B0_clear_visual_vs_sonar_compare_02.json`
+- `evidence/phase3/B0_turbid_visual_vs_sonar_compare_03.json`
+- 运行目录：`...clear_sonar_graph_02`、`...turbid_sonar_graph_02`、`...turbid_sonar_graph_03`
+- 备份：`.local/backups/sonar-backend-tune-20261222/`
+

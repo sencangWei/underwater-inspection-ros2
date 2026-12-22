@@ -606,7 +606,27 @@ def main(argv: list[str] | None = None) -> int:
                         help="additional standard SonarScan topic (e.g. Omni port/stbd) merged into Echo keyframes")
     parser.add_argument("--extra-scan-sync-tolerance-s", type=float, default=0.08)
     parser.add_argument("--extra-scan-wait-s", type=float, default=0.08)
+    parser.add_argument("--use-loop-yaw", action=argparse.BooleanOptionalAction,
+                        default=None,
+                        help="use acoustic ICP loop yaw corrections in the graph")
+    parser.add_argument("--loop-max-translation-correction-m", type=float,
+                        default=None,
+                        help="override maximum accepted loop translation innovation")
+    parser.add_argument("--loop-max-rotation-correction-rad", type=float,
+                        default=None,
+                        help="override maximum accepted loop yaw innovation")
     args, ros_args = parser.parse_known_args(argv)
+
+    config_kwargs = {}
+    if args.use_loop_yaw is not None:
+        config_kwargs["use_loop_yaw"] = bool(args.use_loop_yaw)
+    if args.loop_max_translation_correction_m is not None:
+        config_kwargs["loop_max_translation_correction_m"] = float(
+            args.loop_max_translation_correction_m)
+    if args.loop_max_rotation_correction_rad is not None:
+        config_kwargs["loop_max_rotation_correction_rad"] = float(
+            args.loop_max_rotation_correction_rad)
+    config = EchoPoseGraphConfig(**config_kwargs) if config_kwargs else None
 
     import rclpy
 
@@ -615,6 +635,7 @@ def main(argv: list[str] | None = None) -> int:
         scan_topic=args.scan_topic,
         odom_topic=args.odom_topic,
         tf_topic=args.tf_topic,
+        config=config,
         trace_path=args.trace,
         summary_path=args.summary,
         rtab_add_link=args.rtab_add_link,

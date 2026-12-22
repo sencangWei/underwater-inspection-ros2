@@ -92,6 +92,14 @@ def resolve_global_map_backend(options):
             options.echo_pose_graph_omni_scans = True
         if options.map_fusion_echo_weight is None:
             options.map_fusion_echo_weight = 1.0
+        # Turbid-water drift is larger than the clear-water default loop gate:
+        # allow 0.30 m / 0.15 rad loop innovations and use ICP loop yaw.
+        if options.echo_loop_yaw is None:
+            options.echo_loop_yaw = True
+        if options.echo_loop_max_translation_correction_m is None:
+            options.echo_loop_max_translation_correction_m = 0.30
+        if options.echo_loop_max_rotation_correction_rad is None:
+            options.echo_loop_max_rotation_correction_rad = 0.15
     elif options.map_fusion_echo_weight is None:
         options.map_fusion_echo_weight = 0.5
     return options
@@ -160,6 +168,12 @@ def main():
                     help='add verified Echo acoustic loop closures into the RTAB-Map pose graph via add_link (implies --echo-pose-graph)')
     ap.add_argument('--echo-pose-graph-omni-scans', action='store_true',
                     help='merge standard Omniscan3D port/stbd scans into the Echo keyframe pose graph (implies --echo-pose-graph, requires echo_omniscan3d)')
+    ap.add_argument('--echo-loop-yaw', action=argparse.BooleanOptionalAction, default=None,
+                    help='use acoustic ICP loop yaw corrections (sonar_graph preset enables; visual_rtab leaves default off)')
+    ap.add_argument('--echo-loop-max-translation-correction-m', type=float, default=None,
+                    help='override maximum accepted acoustic loop translation innovation (sonar_graph preset 0.30 m)')
+    ap.add_argument('--echo-loop-max-rotation-correction-rad', type=float, default=None,
+                    help='override maximum accepted acoustic loop yaw innovation (sonar_graph preset 0.15 rad)')
     ap.add_argument('--map-fusion-echo-weight', type=float, default=None,
                     help='weight of Echo map->odom in unified stage3_map fusion (0=RTAB only, 1=Echo only; default 0.5 for visual_rtab, 1.0 for sonar_graph)')
     ap.add_argument('--echo-scan-sigma', type=float, default=0.5,
@@ -267,6 +281,10 @@ def main():
         ap.error('--map-fusion-echo-weight must be in [0, 1]')
     if options.water_jerlov is not None and not 0.0 <= options.water_jerlov <= 1.0:
         ap.error('--water-jerlov must be in [0, 1]')
+    for name in ('echo_loop_max_translation_correction_m', 'echo_loop_max_rotation_correction_rad'):
+        value = getattr(options, name)
+        if value is not None and value <= 0.0:
+            ap.error(f'--{name.replace("_", "-")} must be positive')
     if raw_only and options.echo_pose_graph:
         ap.error('--echo-pose-graph requires mapping mode, not a raw-only route')
     if entry_trace and (options.full_qr_build is None or options.pace_build is None):
@@ -441,6 +459,15 @@ def main():
                 extra_omni_args = [
                     '--extra-scan-topic', '/b0/sensors/sonar/omniscan3d_port/scan',
                     '--extra-scan-topic', '/b0/sensors/sonar/omniscan3d_stbd/scan']
+            echo_loop_args = []
+            if options.echo_loop_yaw is not None:
+                echo_loop_args.append('--use-loop-yaw' if options.echo_loop_yaw else '--no-use-loop-yaw')
+            if options.echo_loop_max_translation_correction_m is not None:
+                echo_loop_args += ['--loop-max-translation-correction-m',
+                                   str(options.echo_loop_max_translation_correction_m)]
+            if options.echo_loop_max_rotation_correction_rad is not None:
+                echo_loop_args += ['--loop-max-rotation-correction-rad',
+                                   str(options.echo_loop_max_rotation_correction_rad)]
             jobs_out['echo_pose_graph'] = [
                 sys.executable, str(ROOT/'src/b0/adapters/ros2/echo_pose_graph_node.py'),
                 '--scan-topic', '/b0/sensors/sonar/echo/scan',
@@ -448,7 +475,7 @@ def main():
                 '--tf-topic', ECHO_POSE_GRAPH_TF_TOPIC,
                 '--trace', str(result/'echo_pose_graph.jsonl'),
                 '--summary', str(result/'echo_pose_graph_summary.json'),
-                *extra_omni_args,
+                *extra_omni_args, *echo_loop_args,
                 *(['--rtab-add-link'] if options.echo_pose_graph_rtab_links else [])]
             jobs_out['unified_map_tf'] = [
                 sys.executable, str(ROOT/'src/b0/adapters/ros2/unified_map_tf_node.py'),
@@ -591,6 +618,9 @@ def main():
                     echo_pose_graph_feedback=bool(options.echo_pose_graph_feedback),
                     echo_pose_graph_rtab_links=bool(options.echo_pose_graph_rtab_links),
                     echo_pose_graph_omni_scans=bool(options.echo_pose_graph_omni_scans),
+                    echo_loop_yaw=options.echo_loop_yaw,
+                    echo_loop_max_translation_correction_m=options.echo_loop_max_translation_correction_m,
+                    echo_loop_max_rotation_correction_rad=options.echo_loop_max_rotation_correction_rad,
                     map_frame_unification=bool(options.echo_pose_graph),
                     map_fusion_echo_weight=(options.map_fusion_echo_weight
                                             if options.echo_pose_graph else None),
