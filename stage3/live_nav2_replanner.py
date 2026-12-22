@@ -21,6 +21,8 @@ from nav2_msgs.action import ComputePathToPose
 from scipy.spatial.transform import Rotation
 from scipy.ndimage import distance_transform_edt, binary_dilation
 
+from slab_filter import confirm_slab_mask, filter_slab_mask, project_leaf_counts
+
 
 def safe_mask(g, res, clearance):
     free = g == 0
@@ -65,6 +67,10 @@ class LiveNav2Replanner(Node):
         self.slab_window_frames = int(getattr(args, 'slab_window_frames', 4))
         if self.slab_confirm_frames < 1 or self.slab_window_frames < self.slab_confirm_frames:
             raise ValueError('require 1 <= slab_confirm_frames <= slab_window_frames')
+        self.slab_min_cell_leaves = int(getattr(args, 'slab_min_cell_leaves', 3))
+        self.slab_min_neighbors = int(getattr(args, 'slab_min_neighbors', 1))
+        self.slab_min_component_cells = int(getattr(args, 'slab_min_component_cells', 4))
+        self.slab_require_current = bool(getattr(args, 'slab_require_current', True))
         self.slab_history = deque(maxlen=self.slab_window_frames)
         self.slab_confirmed = None
         self.slab_binary = getattr(args, 'slab_binary', None) or (
@@ -125,9 +131,10 @@ class LiveNav2Replanner(Node):
             if proc.returncode != 0:
                 raise RuntimeError(proc.stderr.strip()[:200])
             rows = [tuple(map(float, line.split())) for line in proc.stdout.splitlines() if line.strip()]
-            mask = np.zeros(self.base.shape, dtype=bool)
             vol = self.volume
-            for x, y, z, s in rows:
+            kept = []
+            for row in rows:
+                x, y, z, s = row
                 # Ignore leaves that already exist as static occupied volume in
                 # the base 3D map; only genuinely new/dynamic obstacles remain.
                 if vol is not None:
@@ -138,26 +145,28 @@ class LiveNav2Replanner(Node):
                     if (0 <= vx < shape[0] and 0 <= vy < shape[1] and 0 <= vz < shape[2]
                             and bool(self.vol_occ_dilated[vx, vy, vz])):
                         continue
-                half = max(s * 0.5, self.res * 0.5)
-                ix0 = int(math.floor((x - half - self.origin[0]) / self.res))
-                ix1 = int(math.ceil((x + half - self.origin[0]) / self.res))
-                iy0 = int(math.floor((y - half - self.origin[1]) / self.res))
-                iy1 = int(math.ceil((y + half - self.origin[1]) / self.res))
-                ix0 = max(0, ix0); iy0 = max(0, iy0)
-                ix1 = min(self.base.shape[1], max(ix0 + 1, ix1))
-                iy1 = min(self.base.shape[0], max(iy0 + 1, iy1))
-                if ix0 < ix1 and iy0 < iy1:
-                    mask[iy0:iy1, ix0:ix1] = True
+                kept.append(row)
+            counts = project_leaf_counts(kept, self.base.shape, self.origin, self.res)
+            mask = filter_slab_mask(
+                counts, min_cell_leaves=self.slab_min_cell_leaves,
+                min_neighbors=self.slab_min_neighbors,
+                min_component_cells=self.slab_min_component_cells)
             self.slab = rows
             self.slab_history.append(mask)
-            votes = np.sum(self.slab_history, axis=0)
-            self.slab_confirmed = votes >= self.slab_confirm_frames
+            self.slab_confirmed = confirm_slab_mask(
+                self.slab_history, self.slab_confirm_frames, self.slab_require_current)
             self.slab_wall = time.monotonic()
             if not self.slab_error_logged:
                 self._event('octomap_slab_ready', leaves=len(rows),
+                            leaves_after_static=len(kept),
+                            raw_mask_cells=int((counts > 0).sum()),
                             mask_cells=int(mask.sum()),
                             confirmed_cells=int(self.slab_confirmed.sum()),
-                            history=len(self.slab_history))
+                            history=len(self.slab_history),
+                            min_cell_leaves=self.slab_min_cell_leaves,
+                            min_neighbors=self.slab_min_neighbors,
+                            min_component_cells=self.slab_min_component_cells,
+                            require_current=self.slab_require_current)
         except Exception as exc:
             if not self.slab_error_logged:
                 self._event('octomap_slab_error', error=str(exc))
@@ -453,6 +462,15 @@ def main():
                     help='minimum recent slab frames a dynamic cell must appear in before blocking')
     ap.add_argument('--slab-window-frames', type=int, default=4,
                     help='number of recent slab frames in temporal consistency window')
+    ap.add_argument('--slab-min-cell-leaves', type=int, default=3,
+                    help='minimum projected slab leaves per 2-D cell')
+    ap.add_argument('--slab-min-neighbors', type=int, default=1,
+                    help='minimum occupied 8-neighbours per projected slab cell')
+    ap.add_argument('--slab-min-component-cells', type=int, default=4,
+                    help='minimum 8-connected component size for projected slab cells')
+    ap.add_argument('--slab-require-current', action=argparse.BooleanOptionalAction,
+                    default=True,
+                    help='confirmed cells must also be occupied in the current slab frame')
     ap.add_argument('--min-depth', type=float, default=1.5)
     ap.add_argument('--max-depth', type=float, default=3.5)
     ap.add_argument('--preferred-depth', type=float, default=2.1)

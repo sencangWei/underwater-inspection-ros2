@@ -1,0 +1,117 @@
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+_path = tempfile.NamedTemporaryFile('w', suffix='.json', delete=False)
+json.dump({'path_xy': [[0., 0.], [1., 0.], [2., 0.]]}, _path)
+_path.close()
+os.environ['STAGE3_LIVE_NAV_PATH'] = _path.name
+os.environ['STAGE3_LIVE_NAV_PLANNER'] = 'nav2'
+os.environ['STAGE3_LIVE_NAV_REPLAN'] = '1'
+os.environ.pop('STAGE3_LIVE_NAV_BASE_MAP', None)
+
+import live_opti_acoustic_nav_route as route  # noqa: E402
+from slab_filter import (  # noqa: E402
+    confirm_slab_mask, filter_slab_mask, project_leaf_counts,
+)
+
+
+class _Node:
+    def __init__(self):
+        self.events = []
+
+    def report(self, name, **data):
+        self.events.append((name, data))
+
+
+def _reset_route():
+    route.NO_PATH = False
+    route.PLAN_STAGE = [(0., 0.), (1., 0.), (2., 0.)]
+    route.PLAN_Z_STAGE = [-2.1, -2.1, -2.1]
+    route.LAST_LOCAL_Z = 2.1
+    route.HOLD_LOCAL = None
+    route.CURRENT_STAGE = (0.5, -0.0)
+    route.CURRENT_LOCAL = (0.5, 0.0, 0.3)
+    route.NODE = _Node()
+
+
+def test_no_path_locks_fixed_pose_current_yaw_and_depth():
+    _reset_route()
+    route.NO_PATH = True
+    anchor = np.array([0., 0., 2.5, 0.4])
+    hold = route.reference(anchor, 10.)
+    np.testing.assert_allclose(hold, [0.5, 0.0, 2.1, 0.3])
+    assert any(name == 'nav_plan_hold' for name, _ in route.NODE.events)
+
+    # Drift during the stop must not move the hold setpoint.
+    route.CURRENT_STAGE = (0.58, 0.03)
+    route.CURRENT_LOCAL = (0.58, -0.03, 0.45)
+    np.testing.assert_allclose(route.reference(anchor, 11.), hold)
+
+    # A new path unlocks the hold and resumes path following.
+    route.NO_PATH = False
+    follow = route.reference(anchor, 12.)
+    assert route.HOLD_LOCAL is None
+    assert not np.allclose(follow, hold)
+    assert follow[2] > 0.
+
+    # A second stop locks the new pose instead of the initial anchor heading.
+    route.CURRENT_STAGE = (0.7, -0.05)
+    route.CURRENT_LOCAL = (0.7, 0.05, -0.2)
+    route.NO_PATH = True
+    second = route.reference(anchor, 13.)
+    np.testing.assert_allclose(second, [0.7, 0.05, 2.1, -0.2])
+
+
+def test_no_path_fallback_uses_current_xy_and_anchor_yaw_without_pose():
+    _reset_route()
+    route.CURRENT_LOCAL = None
+    route.NO_PATH = True
+    anchor = np.array([0., 0., 2.5, 0.4])
+    np.testing.assert_allclose(route.reference(anchor, 1.), [0.5, 0.0, 2.1, 0.4])
+
+
+def test_slab_projection_clips_outside_leaves_without_edge_artifacts():
+    counts = project_leaf_counts(
+        [(-5., 0.5, -2.2, .06), (0.5, 0.5, -2.2, .06), (2.5, 0.5, -2.2, .06)],
+        shape=(10, 10), origin=(0., 0.), res=.06)
+    assert counts[0, 0] == 0
+    assert counts[:, -1].sum() == 0
+    assert counts[8, 8] > 0  # (0.5, 0.5) is at cell (8, 8)
+
+
+def test_slab_filter_removes_sparse_and_small_components_only():
+    counts = np.zeros((12, 12), dtype=np.uint16)
+    counts[2:5, 2:5] = 2             # 3 x 3 dense block
+    counts[9, 9] = 2                 # isolated single cell
+    counts[0, 5:7] = 2               # 2-cell component
+    counts[7, 9:11] = 3              # 2-cell component too
+    counts[11, 0] = 1                # too few leaves
+
+    out = filter_slab_mask(counts, min_cell_leaves=2, min_neighbors=1,
+                           min_component_cells=4)
+    assert out[2:5, 2:5].all()
+    assert not out[9, 9]
+    assert not out[0, 5:7].any()
+    assert not out[7, 9:11].any()
+    assert not out[11, 0]
+
+    permissive = filter_slab_mask(counts, min_cell_leaves=1, min_neighbors=0,
+                                  min_component_cells=1)
+    assert permissive[9, 9] and permissive[11, 0]
+
+
+def test_temporal_confirmation_requires_current_frame_when_enabled():
+    old = np.zeros((3, 3), dtype=bool)
+    old[1, 1] = True
+    current = np.zeros((3, 3), dtype=bool)
+    history = [old, old, current, current]
+    np.testing.assert_array_equal(confirm_slab_mask(history, 2), current)
+    stale = confirm_slab_mask(history, 2, require_current=False)
+    np.testing.assert_array_equal(stale, old)

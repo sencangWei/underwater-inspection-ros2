@@ -133,6 +133,32 @@
 - hard_corridor_m12 与之前 safe_union 的 grid 数组完全相同，因此可以把两批 5 次视为同一配置的 10 次重复：**10 次中完成 4 次，成功率 40%**；其中 5 次失败与动态障碍/实时 slab 导致 Nav2 空路径后停让偏移有关，1 次为 Stonefish `-11` 环境崩溃；
 - 结论：**hard_corridor_m12 掩膜没有提供额外路径余量**（因为当前静态路径本身已经远离主柱/侧柱），没有改善动态闭环成功率。当前主要瓶颈是动态障碍进入南侧窄分支/实时 slab 后 Nav2 返回空路径时 pilot 停让策略与走廊边界不兼容，以及南侧安全分支宽度不足；下一步应优先加宽/增加替代分支，或改进 `nav_plan_stop` 后的保持控制，而不是继续重复同一底图。
 
+## nav_plan_stop 保持控制与 3D slab 过滤修改（20261222）
+
+- `stage3/live_opti_acoustic_nav_route.py`：
+  - 收到空路径进入 `NO_PATH` 时，不再每个控制周期把当前位姿当作目标，而是锁定进入停让瞬间的固定 setpoint：当前 map-feedback 修正后的 x/y、当前航向 yaw，以及上一段路径的深度目标（无深度剖面时用 `anchor[2] + DOWN_M`）；
+  - 停让期间即使估计位姿继续漂移，reference 仍返回同一个固定目标，由控制器拉回；收到新路径或 A* 重规划成功时解除锁定并恢复路径跟随；
+  - 新增 `nav_plan_hold` 事件记录锁定位置、深度和航向。
+- `stage3/live_nav2_replanner.py` + 新增纯函数模块 `stage3/slab_filter.py`：
+  - 3D slab 每帧先按静态占据体积膨胀过滤，再把叶节点投影为每格叶节点计数；
+  - 默认每格至少 3 个叶节点、至少 1 个 8 邻域占据格、属于至少 4 格的 8 连通分量才进入当前帧 mask；
+  - 时间一致性确认改为“最近 `slab-window-frames` 帧中至少 `slab-confirm-frames` 帧出现，且当前帧仍占据”（`--slab-require-current` 默认开启），障碍消失后不会继续用旧 mask 阻塞；
+  - 新增 CLI 参数 `--slab-min-cell-leaves 3`、`--slab-min-neighbors 1`、`--slab-min-component-cells 4`、`--slab-require-current`，并在 `run_b0_live_opti_acoustic.py` 中透传为 `--nav-slab-min-cell-leaves` 等；
+  - `octomap_slab_ready` 事件增加 `leaves_after_static`、`raw_mask_cells` 和当前过滤参数。
+- 单元测试：新增 `stage3/tests/test_live_nav_hold_and_slab_filter.py`，覆盖固定保持点/当前航向/深度锁定、恢复路径解除锁定、slab 稀疏/小连通域过滤、当前帧时间门控；相关测试 **20 passed, 1 skipped**。
+
+### 修改后动态闭环验证（hard_corridor_m12，原速 1×）
+
+| 序号 | run | 配置/结果 | 说明 |
+|---|---|---|---|
+| 1 | `plan_dynamic_hold_01` | 中间配置（`min_cell_leaves=2`）；`completed=true` 但未到达目标 | 触发 `nav_plan_stop`/`nav_plan_hold` 后固定在 `[7.453,-0.588]` 直到任务结束，未再 `survey_corridor_exceeded`；Nav2 23/30 成功、7 次 status=6，说明 threshold=2 时目标区仍被 slab 残影阻塞，但保持控制有效 |
+| 2 | `plan_dynamic_hold_02` | **最终配置；到达目标** | `completed=true`，1/1 tracking_loss 恢复；Nav2 **43/43 SUCCEEDED**，pilot 40 次路径更新、0 次 stop；南侧绕行 y 最高约 1.66，接近目标最小误差 0.006 m；`stonefish=-9` 为收尾清理信号，capture_complete=true |
+| 3 | `plan_dynamic_hold_03_failed` | 仿真环境崩溃 | `stonefish=-11` → pilot `survey_clock_watchdog`/`clock_stale_or_regressed`；Nav2 32/32 成功、0 次 stop，不计算法失败 |
+| 4 | `plan_dynamic_hold_04` | **最终配置；到达目标** | `completed=true`，4/4 tracking_loss 恢复；Nav2 **31/31 SUCCEEDED**，pilot 27 次路径更新、0 次 stop；closest-to-goal 0.0016 m，最终 0.015 m |
+
+- 最终配置（threshold=3 + 邻域/连通域 + 当前帧确认）的 2 次非仿真崩溃运行均到达目标；此前 hard_corridor 组的失败模式（`nav_plan_stop` 后漂移触发走廊越界、以及目标区 slab 残影长期堵死）在修改后未再出现。
+- 注意：`plan_dynamic_hold_01` 是阈值调到 3 之前的中间参数轮，仅用于验证保持控制；最终统计使用 `hold_02`、`hold_04`，`hold_03` 为 Stonefish `-11` 环境失败。
+
 ## 复现
 
 ```bash

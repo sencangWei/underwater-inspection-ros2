@@ -165,6 +165,10 @@ def main():
     ap.add_argument('--nav-static-filter-voxels', type=int, default=2, help='online Nav2 3D slab static filter dilation in voxels')
     ap.add_argument('--nav-slab-confirm-frames', type=int, default=2, help='minimum recent slab frames a dynamic cell must appear in before blocking')
     ap.add_argument('--nav-slab-window-frames', type=int, default=4, help='number of recent slab frames in temporal consistency window')
+    ap.add_argument('--nav-slab-min-cell-leaves', type=int, default=3, help='online Nav2 3D slab minimum projected leaves per 2-D cell')
+    ap.add_argument('--nav-slab-min-neighbors', type=int, default=1, help='online Nav2 3D slab minimum occupied 8-neighbours per cell')
+    ap.add_argument('--nav-slab-min-component-cells', type=int, default=4, help='online Nav2 3D slab minimum 8-connected component cells')
+    ap.add_argument('--nav-slab-require-current', action=argparse.BooleanOptionalAction, default=True, help='online Nav2 3D slab requires current-frame occupancy for confirmed cells')
     routes.add_argument('--box-corner-revisit', action='store_true',help='opt-in three-depth cross-corner B0 revisits')
     routes.add_argument('--box-focus-revisit', action='store_true',help='raw-only middle/lower corner revisits')
     routes.add_argument('--box-two-face-revisit', action='store_true',help='raw-only two-depth stop-and-scan views')
@@ -404,7 +408,11 @@ def main():
                                    *(['--volume', str(options.nav_volume.resolve())] if options.nav_volume is not None else []),
                                    '--static-filter-voxels', str(options.nav_static_filter_voxels),
                                    '--slab-confirm-frames', str(options.nav_slab_confirm_frames),
-                                   '--slab-window-frames', str(options.nav_slab_window_frames)]})
+                                   '--slab-window-frames', str(options.nav_slab_window_frames),
+                                   '--slab-min-cell-leaves', str(options.nav_slab_min_cell_leaves),
+                                   '--slab-min-neighbors', str(options.nav_slab_min_neighbors),
+                                   '--slab-min-component-cells', str(options.nav_slab_min_component_cells),
+                                   *(['--slab-require-current'] if options.nav_slab_require_current else ['--no-slab-require-current'])]})
         return jobs_out
 
     def snapshot(directory):

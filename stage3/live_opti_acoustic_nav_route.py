@@ -43,6 +43,8 @@ if BASE_MAP_FILE:
 
 NODE = None
 CURRENT_STAGE = None
+CURRENT_LOCAL = None
+HOLD_LOCAL = None
 LIVE_GRID = None
 LIVE_WALL = 0.0
 NO_PATH = False
@@ -66,18 +68,20 @@ def configure(node):
     original = node.admitted
 
     def admitted():
-        global CURRENT_STAGE
+        global CURRENT_STAGE, CURRENT_LOCAL
         sample = original()
         if sample is not None:
             p = sample[0]
             CURRENT_STAGE = (float(p[0]), -float(p[1]))
+            CURRENT_LOCAL = ((float(p[0]), float(p[1]), float(p[5]))
+                             if len(p) >= 6 else None)
         return sample
 
     node.admitted = admitted
     if PLANNER_MODE == 'nav2':
         last_sig = {'sig': None}
         def on_path(msg):
-            global PLAN_STAGE, PLAN_Z_STAGE, NO_PATH
+            global PLAN_STAGE, PLAN_Z_STAGE, NO_PATH, HOLD_LOCAL
             pts = [(float(p.pose.position.x), float(p.pose.position.y)) for p in msg.poses]
             zs = [float(p.pose.position.z) for p in msg.poses]
             if len(pts) >= 2:
@@ -91,6 +95,7 @@ def configure(node):
                     PLAN_STAGE = pts
                     PLAN_Z_STAGE = zs if has_z else None
                     NO_PATH = False
+                    HOLD_LOCAL = None
                     if NODE is not None:
                         NODE.report('nav_plan_received', points=len(pts),
                                     depth_profile=bool(PLAN_Z_STAGE),
@@ -254,6 +259,7 @@ def _replan_if_needed(elapsed):
             new_plan = [CURRENT_STAGE, *new_plan]
         PLAN_STAGE = new_plan
         NO_PATH = False
+        globals()['HOLD_LOCAL'] = None
         globals()['STOP_REPORTED'] = False
         REPLAN_COUNT += 1
         if NODE is not None:
@@ -315,16 +321,24 @@ def _yaw_toward(a, b):
 
 
 def reference(anchor, elapsed):
-    global START_LOCAL
+    global START_LOCAL, LAST_LOCAL_Z, HOLD_LOCAL
     z = float(anchor[2]) + DOWN_M
     if REPLAN_ENABLED and CURRENT_STAGE is not None:
-        global LAST_LOCAL_Z
         if PLANNER_MODE != 'nav2':
             _replan_if_needed(elapsed)
         cur_l = (CURRENT_STAGE[0], -CURRENT_STAGE[1])
         if NO_PATH:
-            zhold = LAST_LOCAL_Z if LAST_LOCAL_Z is not None else z
-            return np.array([cur_l[0], cur_l[1], zhold, float(anchor[3])])
+            if HOLD_LOCAL is None:
+                x, y, yaw = ((CURRENT_LOCAL[0], CURRENT_LOCAL[1], CURRENT_LOCAL[2])
+                             if CURRENT_LOCAL is not None
+                             else (cur_l[0], cur_l[1], float(anchor[3])))
+                zhold = float(LAST_LOCAL_Z if LAST_LOCAL_Z is not None else z)
+                HOLD_LOCAL = np.array([x, y, zhold, yaw])
+                if NODE is not None:
+                    NODE.report('nav_plan_hold', position=[x, y], depth=round(zhold, 3),
+                                yaw=round(float(yaw), 4))
+            return HOLD_LOCAL.copy()
+        HOLD_LOCAL = None
         goal, target, z_stage = _lookahead_target(CURRENT_STAGE)
         tl = (target[0], -target[1])  # local NED x,y
         if math.dist(tl, cur_l) < 0.08:
