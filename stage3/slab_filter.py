@@ -4,26 +4,48 @@ import math
 import numpy as np
 
 
-def project_leaf_counts(rows, shape, origin, res):
-    """Count slab leaves projected into each base-grid cell."""
+def _projection_box(x, y, s, shape, origin, res):
     height, width = int(shape[0]), int(shape[1])
     origin_x, origin_y = float(origin[0]), float(origin[1])
-    res = float(res)
-    counts = np.zeros((height, width), dtype=np.uint16)
-    for x, y, _z, s in rows:
-        half = max(float(s) * 0.5, res * 0.5)
-        ix0 = int(math.floor((float(x) - half - origin_x) / res))
-        ix1 = int(math.ceil((float(x) + half - origin_x) / res))
-        iy0 = int(math.floor((float(y) - half - origin_y) / res))
-        iy1 = int(math.ceil((float(y) + half - origin_y) / res))
-        if ix1 <= 0 or iy1 <= 0 or ix0 >= width or iy0 >= height:
-            continue
-        ix0 = max(0, ix0); iy0 = max(0, iy0)
-        ix1 = min(width, max(ix0 + 1, ix1))
-        iy1 = min(height, max(iy0 + 1, iy1))
-        if ix0 < ix1 and iy0 < iy1:
+    half = max(float(s) * 0.5, res * 0.5)
+    ix0 = int(math.floor((float(x) - half - origin_x) / res))
+    ix1 = int(math.ceil((float(x) + half - origin_x) / res))
+    iy0 = int(math.floor((float(y) - half - origin_y) / res))
+    iy1 = int(math.ceil((float(y) + half - origin_y) / res))
+    if ix1 <= 0 or iy1 <= 0 or ix0 >= width or iy0 >= height:
+        return None
+    ix0 = max(0, ix0); iy0 = max(0, iy0)
+    ix1 = min(width, max(ix0 + 1, ix1))
+    iy1 = min(height, max(iy0 + 1, iy1))
+    if ix0 >= ix1 or iy0 >= iy1:
+        return None
+    return iy0, iy1, ix0, ix1
+
+
+def project_leaf_counts(rows, shape, origin, res):
+    """Count slab leaves projected into each base-grid cell."""
+    counts = np.zeros((int(shape[0]), int(shape[1])), dtype=np.uint16)
+    for row in rows:
+        x, y, _z, s = row[:4]
+        box = _projection_box(x, y, s, shape, origin, res)
+        if box is not None:
+            iy0, iy1, ix0, ix1 = box
             counts[iy0:iy1, ix0:ix1] += 1
     return counts
+
+
+def project_leaf_max_metric(rows, shape, origin, res, metric_index=4):
+    """Project a per-leaf metric, keeping the maximum value in each cell."""
+    metric = np.full((int(shape[0]), int(shape[1])), -np.inf, dtype=np.float64)
+    for row in rows:
+        x, y, _z, s = row[:4]
+        box = _projection_box(x, y, s, shape, origin, res)
+        if box is not None:
+            iy0, iy1, ix0, ix1 = box
+            value = float(row[metric_index])
+            np.maximum(metric[iy0:iy1, ix0:ix1], value,
+                       out=metric[iy0:iy1, ix0:ix1])
+    return metric
 
 
 def _neighbor_count(mask):
@@ -38,13 +60,10 @@ def _neighbor_count(mask):
     return total
 
 
-def _large_components(mask, min_cells):
-    """Remove 8-connected components smaller than min_cells."""
-    if min_cells <= 1:
-        return mask.copy()
+def _components(mask):
     h, w = mask.shape
     visited = np.zeros_like(mask, dtype=bool)
-    kept = np.zeros_like(mask, dtype=bool)
+    comps = []
     for sy, sx in zip(*np.nonzero(mask)):
         if visited[sy, sx]:
             continue
@@ -63,34 +82,58 @@ def _large_components(mask, min_cells):
                             and not visited[ny, nx]):
                         visited[ny, nx] = True
                         stack.append((ny, nx))
-        if len(comp) >= min_cells:
-            for y, x in comp:
-                kept[y, x] = True
-    return kept
+        comps.append(comp)
+    return comps
 
 
-def filter_slab_mask(counts, min_cell_leaves=1, min_neighbors=0, min_component_cells=1):
+def filter_slab_mask(counts, min_cell_leaves=1, min_neighbors=0, min_component_cells=1,
+                     static_distance_m=None, static_consistency_m=0.0,
+                     static_min_component_cells=1):
     """Keep dense, locally supported, non-speckle obstacle cells.
 
     A cell enters the frame mask when it accumulates at least
     ``min_cell_leaves`` projected leaves, has at least ``min_neighbors``
     occupied 8-neighbours, and belongs to an 8-connected component of at least
-    ``min_component_cells`` cells. Defaults are permissive; the replanner uses
-    stricter values for noisy live OctoMap slabs.
+    ``min_component_cells`` cells.
+
+    ``static_distance_m`` optionally holds each cell's maximum leaf distance to
+    the static occupied volume. Components smaller than
+    ``static_min_component_cells`` whose leaves all lie within
+    ``static_consistency_m`` of static occupancy are treated as residual/ghost
+    static leakage and dropped; larger static-consistent components are kept so
+    a real dynamic obstacle near a structure is not silently discarded.
     """
     min_cell_leaves = int(min_cell_leaves)
     min_neighbors = int(min_neighbors)
     min_component_cells = int(min_component_cells)
+    static_consistency_m = float(static_consistency_m)
+    static_min_component_cells = int(static_min_component_cells)
     if min_cell_leaves < 1:
         raise ValueError('min_cell_leaves must be >= 1')
     if min_neighbors < 0:
         raise ValueError('min_neighbors must be >= 0')
     if min_component_cells < 1:
         raise ValueError('min_component_cells must be >= 1')
+    if static_consistency_m < 0.:
+        raise ValueError('static_consistency_m must be >= 0')
+    if static_min_component_cells < 1:
+        raise ValueError('static_min_component_cells must be >= 1')
     mask = np.asarray(counts) >= min_cell_leaves
     if min_neighbors > 0:
         mask &= _neighbor_count(mask) >= min_neighbors
-    return _large_components(mask, min_component_cells)
+    static_distance = None if static_distance_m is None else np.asarray(static_distance_m)
+    if static_distance is not None and static_distance.shape != mask.shape:
+        raise ValueError('static_distance_m shape must match counts')
+    kept = np.zeros_like(mask, dtype=bool)
+    for comp in _components(mask):
+        if len(comp) < min_component_cells:
+            continue
+        if (static_distance is not None and len(comp) < static_min_component_cells
+                and all(static_distance[y, x] <= static_consistency_m for y, x in comp)):
+            continue
+        for y, x in comp:
+            kept[y, x] = True
+    return kept
 
 
 def confirm_slab_mask(history, confirm_frames, require_current=True):

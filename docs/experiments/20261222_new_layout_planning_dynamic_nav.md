@@ -176,6 +176,34 @@
 - 把 `hold_02`、`hold_04` 与这 5 组合并统计最终配置的 7 次尝试：**4 次到达目标、2 次 Stonefish 环境崩溃、1 次 slab 残影堵住目标（`hold_05`）**；剔除环境崩溃后到达目标率 **4/5 = 80%**，且所有非崩溃轮均未再出现 `survey_corridor_exceeded`。
 - 下一步若要继续提高成功率，需要专门处理目标附近的 RTAB 残影/静态泄漏（例如更稳健的静态占用一致性或残影判别），而不是继续单纯调大 `min_cell_leaves` 以免漏掉真实动态障碍；FLS 近场安全阈值和 0.55 m 认证净空保持不变。
 
+## 残影/静态占用一致性过滤（20261222）
+
+- 问题证据：`dynamic_hold_05` 最后一帧过滤后仍有 127 格 mask，目标格 `(7.47,0.27)` 在其内；分析显示保留的 291 个叶节点到静态规划体占据体积的距离全部在 0.99 m 内，目标附近残影块为 6 格小连通域、全部距离静态占据 ≤0.89 m，而当前 `static-filter-voxels=10` 的 L1 膨胀只覆盖约 0.6 m，因此残影仍能堵死目标。
+- 实现：
+  - `stage3/slab_filter.py` 新增 `project_leaf_max_metric`，把每个叶节点到静态占据体积的距离投影为每格最大值；`filter_slab_mask` 增加静态一致性参数：
+    - `static_distance_m`：每格最大静态距离；
+    - `static_consistency_m`：静态一致性壳半径（默认 0.90 m）；
+    - `static_min_component_cells`：静态壳内连通域需要保留的最小格数（默认 8）；
+    - 规则：常规叶节点计数/邻域/4 格连通过滤后，**小于静态最小连通域、且所有格都在静态一致性壳内**的连通域视为残影/静态泄漏删除；达到最小连通域的强占据连通域保留，避免把贴近静态结构的真实动态障碍直接忽略。
+  - `stage3/live_nav2_replanner.py` 启动时对 `planning_volume` 的静态占据体素计算一次 3D 欧氏距离场，每帧 slab 投影后接入上述过滤；新增 `--slab-static-consistency-m 0.90`、`--slab-static-min-component-cells 8`，并在 `run_b0_live_opti_acoustic.py` 透传为 `--nav-slab-static-consistency-m`、`--nav-slab-static-min-component-cells`；`octomap_slab_ready` 记录这两个参数。
+  - 单元测试补充静态一致性小残影删除、非静态小障碍保留、静态壳内强连通域保留和 metric 投影测试；相关测试 **22 passed, 1 skipped**。
+
+### 静态一致性过滤后重复验证（hold_10～hold_14）
+
+同一 hard_corridor_m12 配置、原速 1×，新增静态一致性过滤后跑 5 组：
+
+| 序号 | run | 结果 | 关键统计 |
+|---|---|---|---|
+| 1 | `dynamic_hold_10` | **到达目标** | `completed=true`；7/7 loss 恢复；Nav2 34 成功 / 15 次 status=4 points=1（kept_path=true）；closest-to-goal 0.0025 m；0 次 stop |
+| 2 | `dynamic_hold_11` | **到达目标** | `completed=true`；16/16 loss 恢复；Nav2 53 成功 / 8 次 status=4 points=1（kept_path=true）；closest-to-goal 0.0034 m；0 次 stop |
+| 3 | `dynamic_hold_12` | **到达目标** | `completed=true`；1/1 loss 恢复；Nav2 41/41 成功；closest-to-goal 0.0368 m；0 次 stop；`stonefish=-9` 为收尾清理信号 |
+| 4 | `dynamic_hold_13_failed` | 仿真环境失败 | `stonefish=-11` → pilot `survey_clock_watchdog`/`clock_stale_or_regressed`；Nav2 11/11 成功、0 次 stop，不计算法失败 |
+| 5 | `dynamic_hold_14` | **到达目标** | `completed=true`；13/13 loss 恢复；Nav2 33 成功 / 17 次 status=4 points=1（kept_path=true）；closest-to-goal 0.0015 m；0 次 stop |
+
+- 结果：5 组中 **4 组到达目标**，1 组为 Stonefish `-11` 环境崩溃；剔除环境崩溃后到达目标率 **4/4 = 100%**，所有非崩溃轮均无 `nav_plan_stop`、无 `survey_corridor_exceeded`。
+- 对比静态一致性过滤前：`hold_05` 曾因目标格被 slab 残影占据而停在 `[5.951,1.071]`，过滤后 `hold_10/11/12/14` 均到达目标 `(7.47,-0.27)`，目标区残影阻塞问题未再出现。
+- 安全约束保持不变：FLS 安全触发/解除阈值、0.55 m 认证净空、250 ms 反馈年龄、速度 sigma 等合同未修改；静态壳内达到 8 格的强连通占据仍保留给 Nav2。
+
 ## 复现
 
 ```bash

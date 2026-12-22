@@ -19,6 +19,7 @@ os.environ.pop('STAGE3_LIVE_NAV_BASE_MAP', None)
 import live_opti_acoustic_nav_route as route  # noqa: E402
 from slab_filter import (  # noqa: E402
     confirm_slab_mask, filter_slab_mask, project_leaf_counts,
+    project_leaf_max_metric,
 )
 
 
@@ -105,6 +106,42 @@ def test_slab_filter_removes_sparse_and_small_components_only():
     permissive = filter_slab_mask(counts, min_cell_leaves=1, min_neighbors=0,
                                   min_component_cells=1)
     assert permissive[9, 9] and permissive[11, 0]
+
+
+def test_static_consistency_drops_only_small_ghost_components():
+    counts = np.zeros((12, 12), dtype=np.uint16)
+    counts[1:3, 1:3] = 3       # small 4-cell component near static occupancy
+    counts[1:3, 6:8] = 3       # same size but outside the static shell
+    counts[6:8, 1:5] = 3       # 8-cell component near static occupancy
+    counts[9:11, 6:9] = 3      # 6-cell component near static occupancy
+    static_distance = np.full((12, 12), 2.0)
+    static_distance[1:3, 1:3] = 0.8
+    static_distance[6:8, 1:5] = 0.8
+    static_distance[9:11, 6:9] = 0.8
+
+    out = filter_slab_mask(
+        counts, min_cell_leaves=3, min_neighbors=1, min_component_cells=4,
+        static_distance_m=static_distance, static_consistency_m=0.9,
+        static_min_component_cells=8)
+    assert not out[1:3, 1:3].any()       # small static-consistent ghost dropped
+    assert out[1:3, 6:8].all()           # non-static small obstacle kept
+    assert out[6:8, 1:5].all()           # strong component near static kept
+    assert not out[9:11, 6:9].any()      # 6-cell static-consistent ghost dropped
+
+    # Without the static-consistency gate, the two small static components stay.
+    relaxed = filter_slab_mask(
+        counts, min_cell_leaves=3, min_neighbors=1, min_component_cells=4)
+    assert relaxed[1:3, 1:3].all() and relaxed[9:11, 6:9].all()
+
+
+def test_projection_metric_takes_cell_maximum():
+    rows = [(0.5, 0.5, -2.2, .06, 0.8), (0.5, 0.5, -2.2, .06, 1.4)]
+    counts = project_leaf_counts(rows, shape=(10, 10), origin=(0., 0.), res=.06)
+    metric = project_leaf_max_metric(
+        rows, shape=(10, 10), origin=(0., 0.), res=.06, metric_index=4)
+    assert counts[8, 8] == 2
+    assert metric[8, 8] == 1.4
+    assert np.isneginf(metric[0, 0])
 
 
 def test_temporal_confirmation_requires_current_frame_when_enabled():

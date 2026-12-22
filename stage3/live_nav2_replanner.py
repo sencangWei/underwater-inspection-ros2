@@ -21,7 +21,8 @@ from nav2_msgs.action import ComputePathToPose
 from scipy.spatial.transform import Rotation
 from scipy.ndimage import distance_transform_edt, binary_dilation
 
-from slab_filter import confirm_slab_mask, filter_slab_mask, project_leaf_counts
+from slab_filter import (confirm_slab_mask, filter_slab_mask,
+                         project_leaf_counts, project_leaf_max_metric)
 
 
 def safe_mask(g, res, clearance):
@@ -60,6 +61,18 @@ class LiveNav2Replanner(Node):
             raise ValueError('static filter voxels cannot be negative')
         self.vol_occ_dilated = (binary_dilation(self.volume.voxels == 1, iterations=static_filter)
                                 if self.volume is not None else None)
+        self.slab_static_consistency_m = float(getattr(args, 'slab_static_consistency_m', 0.90))
+        self.slab_static_min_component_cells = int(getattr(args, 'slab_static_min_component_cells', 8))
+        if self.slab_static_consistency_m < 0.:
+            raise ValueError('slab static consistency distance cannot be negative')
+        if self.slab_static_min_component_cells < 1:
+            raise ValueError('slab static consistency component size must be >= 1')
+        self.vol_occ_distance_m = None
+        if self.volume is not None and self.slab_static_consistency_m > 0.:
+            occupied = self.volume.voxels == 1
+            if occupied.any():
+                self.vol_occ_distance_m = distance_transform_edt(
+                    ~occupied, sampling=self.volume.step).astype(np.float32)
         self.live = None; self.live_wall = 0.
         self.raw_octo = None; self.raw_octo_wall = 0.
         self.slab = None; self.slab_wall = 0.; self.slab_last_proc = 0.
@@ -135,6 +148,7 @@ class LiveNav2Replanner(Node):
             kept = []
             for row in rows:
                 x, y, z, s = row
+                distance_m = float('inf')
                 # Ignore leaves that already exist as static occupied volume in
                 # the base 3D map; only genuinely new/dynamic obstacles remain.
                 if vol is not None:
@@ -142,15 +156,23 @@ class LiveNav2Replanner(Node):
                     vx = int(math.floor((x - org[0]) / step))
                     vy = int(math.floor((-y - org[1]) / step))
                     vz = int(math.floor((-z - org[2]) / step))
-                    if (0 <= vx < shape[0] and 0 <= vy < shape[1] and 0 <= vz < shape[2]
-                            and bool(self.vol_occ_dilated[vx, vy, vz])):
-                        continue
-                kept.append(row)
+                    if 0 <= vx < shape[0] and 0 <= vy < shape[1] and 0 <= vz < shape[2]:
+                        if bool(self.vol_occ_dilated[vx, vy, vz]):
+                            continue
+                        if self.vol_occ_distance_m is not None:
+                            distance_m = float(self.vol_occ_distance_m[vx, vy, vz])
+                kept.append((x, y, z, s, distance_m))
             counts = project_leaf_counts(kept, self.base.shape, self.origin, self.res)
+            static_distance = (project_leaf_max_metric(
+                kept, self.base.shape, self.origin, self.res, metric_index=4)
+                if self.vol_occ_distance_m is not None else None)
             mask = filter_slab_mask(
                 counts, min_cell_leaves=self.slab_min_cell_leaves,
                 min_neighbors=self.slab_min_neighbors,
-                min_component_cells=self.slab_min_component_cells)
+                min_component_cells=self.slab_min_component_cells,
+                static_distance_m=static_distance,
+                static_consistency_m=self.slab_static_consistency_m,
+                static_min_component_cells=self.slab_static_min_component_cells)
             self.slab = rows
             self.slab_history.append(mask)
             self.slab_confirmed = confirm_slab_mask(
@@ -166,6 +188,8 @@ class LiveNav2Replanner(Node):
                             min_cell_leaves=self.slab_min_cell_leaves,
                             min_neighbors=self.slab_min_neighbors,
                             min_component_cells=self.slab_min_component_cells,
+                            static_consistency_m=self.slab_static_consistency_m,
+                            static_min_component_cells=self.slab_static_min_component_cells,
                             require_current=self.slab_require_current)
         except Exception as exc:
             if not self.slab_error_logged:
@@ -468,6 +492,10 @@ def main():
                     help='minimum occupied 8-neighbours per projected slab cell')
     ap.add_argument('--slab-min-component-cells', type=int, default=4,
                     help='minimum 8-connected component size for projected slab cells')
+    ap.add_argument('--slab-static-consistency-m', type=float, default=0.90,
+                    help='distance to static occupied volume within which weak small slab components are ghost-filtered')
+    ap.add_argument('--slab-static-min-component-cells', type=int, default=8,
+                    help='minimum component size that may survive inside the static-consistency shell')
     ap.add_argument('--slab-require-current', action=argparse.BooleanOptionalAction,
                     default=True,
                     help='confirmed cells must also be occupied in the current slab frame')

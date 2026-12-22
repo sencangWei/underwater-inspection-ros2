@@ -168,6 +168,8 @@ def main():
     ap.add_argument('--nav-slab-min-cell-leaves', type=int, default=3, help='online Nav2 3D slab minimum projected leaves per 2-D cell')
     ap.add_argument('--nav-slab-min-neighbors', type=int, default=1, help='online Nav2 3D slab minimum occupied 8-neighbours per cell')
     ap.add_argument('--nav-slab-min-component-cells', type=int, default=4, help='online Nav2 3D slab minimum 8-connected component cells')
+    ap.add_argument('--nav-slab-static-consistency-m', type=float, default=0.90, help='online Nav2 3D slab static-occupancy consistency shell in metres')
+    ap.add_argument('--nav-slab-static-min-component-cells', type=int, default=8, help='online Nav2 3D slab component size that may survive inside static-consistency shell')
     ap.add_argument('--nav-slab-require-current', action=argparse.BooleanOptionalAction, default=True, help='online Nav2 3D slab requires current-frame occupancy for confirmed cells')
     routes.add_argument('--box-corner-revisit', action='store_true',help='opt-in three-depth cross-corner B0 revisits')
     routes.add_argument('--box-focus-revisit', action='store_true',help='raw-only middle/lower corner revisits')
@@ -412,6 +414,8 @@ def main():
                                    '--slab-min-cell-leaves', str(options.nav_slab_min_cell_leaves),
                                    '--slab-min-neighbors', str(options.nav_slab_min_neighbors),
                                    '--slab-min-component-cells', str(options.nav_slab_min_component_cells),
+                                   '--slab-static-consistency-m', str(options.nav_slab_static_consistency_m),
+                                   '--slab-static-min-component-cells', str(options.nav_slab_static_min_component_cells),
                                    *(['--slab-require-current'] if options.nav_slab_require_current else ['--no-slab-require-current'])]})
         return jobs_out
 
