@@ -331,6 +331,30 @@
 - 合并积分清零后的 `hold_33～hold_42` 共 10 次：**10/10 完成并触发目标锁存、10/10 在目标点附近稳定结束**，closest 全部 ≤0.006 m；`hold_42` 的停让也由保持控制成功恢复。跟踪丢失全部恢复（每轮 2～22 次）。
 - 仍存在但本批未导致失败的边缘问题：Nav2 偶发 status=4 points=1 会通过 `kept_path=true` 保留原路径；极少数轮次可能出现短暂 status=6 空路径并触发停让保持（`hold_42` 已恢复，`hold_31` 此前未恢复），这是后续可继续优化的路径阻塞/残影问题。
 
+### Nav2 中段/目标前 status=6 空路径残影过滤（20261222）
+
+- 根因补充：`hold_47` 之后的目标前 status=6 不是真实动态障碍，而是 RTAB OctoMap 在目标附近残留的静态/映射残影团：
+  - `hold_31` 目标附近残影连通域 14 格，全部在静态壳内，旧阈值 `min_component=8` 未能滤除；
+  - `hold_44` 目标附近残影连通域 83 格，静态壳占比 0.88，仅靠 `min_component=16` 的全静态规则仍保留；
+  - `hold_48` 目标残影团静态壳占比 0.83，`hold_51` 为 0.79，低于旧 0.85 阈值，导致 Nav2 日志持续报 `goal is occupied with no tolerance`，返回 status=6 空路径。
+- 修复：
+  - `stage3/slab_filter.py` 的 `filter_slab_mask` 支持 `static_fraction_threshold`：连通域中若 ≥该比例的格都落在静态一致性壳（0.90 m）内，则整体过滤；
+  - 默认阈值从 0.85 调整为 **0.75**（`live_nav2_replanner.py`、`run_b0_live_opti_acoustic.py` 同步），继续保留独立动态障碍（远离静态壳时占比接近 0）；
+  - 单元测试新增 0.75 阈值下 11/14（0.79）残影团删除、10/14（0.71）混合团保留，以及目标前残影回归测试；相关测试 **27 passed, 1 skipped**。
+
+### 0.75 静态占比阈值验证（hold_53～hold_57）
+
+| run | 结果 | tracking_loss | Nav2 | closest-to-goal | 说明 |
+|---|---|---:|---|---:|---|
+| `dynamic_hold_53` | 到达目标并锁存 | 2/2 | 24 成功 / 19 status=4 points=1（kept_path=true） | 0.0019 m | 无 stop、无 status=6、无 `-11` |
+| `dynamic_hold_54` | 到达目标并锁存 | 11/11 | 42 成功 / 14 status=4 points=1 | 0.0012 m | 无 stop、无 status=6、无 `-11` |
+| `dynamic_hold_55` | 到达目标并锁存 | 19/19 | 44 成功 / 18 status=4 points=1 | 0.0019 m | 无 stop、无 status=6、无 `-11` |
+| `dynamic_hold_56` | 到达目标并锁存 | 1/1 | 34 成功 / 13 status=4 points=1 | 0.0026 m | 无 stop、无 status=6、无 `-11` |
+| `dynamic_hold_57` | 到达目标并锁存 | 6/6 | 28 成功 / 17 status=4 points=1 | 0.0002 m | 无 stop、无 status=6、无 `-11` |
+
+- 本批 **5/5 completed=true、5/5 触发 goal_arrival_latched、5/5 稳定停在目标点 0.003 m 内**；全部无 `nav_plan_stop`、无 `survey_corridor_exceeded`、无 `stonefish=-11`，所有 tracking_loss 恢复。
+- 之前 0.85 阈值下 `hold_48/51` 曾在目标前出现连续 status=6 空路径；0.75 阈值下当前 5 轮没有再出现 status=6（仅出现 `status=4 points=1, kept_path=true` 的保留原路径提示），目标格被残影占据的问题消除。
+
 ## 复现
 
 ```bash

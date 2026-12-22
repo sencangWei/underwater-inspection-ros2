@@ -63,7 +63,7 @@ class LiveNav2Replanner(Node):
                                 if self.volume is not None else None)
         self.slab_static_consistency_m = float(getattr(args, 'slab_static_consistency_m', 0.90))
         self.slab_static_min_component_cells = int(getattr(args, 'slab_static_min_component_cells', 16))
-        self.slab_static_fraction_threshold = float(getattr(args, 'slab_static_fraction_threshold', 0.85))
+        self.slab_static_fraction_threshold = float(getattr(args, 'slab_static_fraction_threshold', 0.75))
         if self.slab_static_consistency_m < 0.:
             raise ValueError('slab static consistency distance cannot be negative')
         if self.slab_static_min_component_cells < 1:
@@ -501,7 +501,7 @@ def main():
                     help='distance to static occupied volume within which weak small slab components are ghost-filtered')
     ap.add_argument('--slab-static-min-component-cells', type=int, default=16,
                     help='minimum component size that may survive inside the static-consistency shell')
-    ap.add_argument('--slab-static-fraction-threshold', type=float, default=0.85,
+    ap.add_argument('--slab-static-fraction-threshold', type=float, default=0.75,
                     help='drop a slab component if at least this fraction of its cells lie inside the static shell')
     ap.add_argument('--slab-require-current', action=argparse.BooleanOptionalAction,
                     default=True,
