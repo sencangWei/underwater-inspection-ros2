@@ -90,7 +90,8 @@ def _selected_omni_summary(run: Path):
 
 def _run_record(run: Path, label: str):
     score = _score_run(run)
-    route = _read_json(run / "live_route.json") or {}
+    route = (_read_json(run / "live_route.json")
+             or _read_json(run / "config_snapshot/live_route.json") or {})
     return {
         "run": run.name,
         "label": label,
