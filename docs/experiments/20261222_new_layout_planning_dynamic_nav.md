@@ -92,6 +92,28 @@
   - 新布局 Omni 占据融合后安全区从 2,961 降到 2,832，说明 Omni 端点会收紧安全区；这是保守方向，但需要实机/多次重复确认不过度阻塞；
   - 规划体目前仍是 `local_ned` planning volume + `stage3_map` 2D 底图，统一 frame 下部署正常；尚未把 Echo/Omni 回环直接写入 RTAB/SVIn2 图。
 
+## 动态闭环重复性验证（5 次）
+
+在相同配置下追加 4 次动态闭环运行，加上原 `dynamic_01` 共统计 5 次尝试：
+
+| 序号 | run | 结果 | 时长 s | tracking_loss | Nav2 请求/成功/失败 | pilot 路径更新 | 说明 |
+|---|---|---|---:|---:|---:|---:|---|
+| 1 | `plan_dynamic_01` | 完成 | 83.2 | 5/5 | 48 / 43 / 5 | 41 | 到达目标，南侧绕行 |
+| 2 | `plan_dynamic_02` | 完成 | 85.1 | 12/12 | 37 / 35 / 2 | 31 | 到达目标，南侧绕行 |
+| 3 | `plan_dynamic_03_failed` | 失败 | 25.4 | 1/1 | 18 / 18 / 0 | 19 | pilot `survey_corridor_exceeded`，无 Nav2 ABORTED |
+| 4 | `plan_dynamic_04_failed` | 失败 | 21.9 | 1/1 | 17 / 17 / 0 | 18 | Stonefish `-11` → `clock_stale_or_regressed` |
+| 5 | `plan_dynamic_05` | 完成 | 84.9 | 11/11 | 46 / 46 / 0 | 37 | 到达目标，南侧绕行 |
+
+- 成功率：**3 / 5 = 60%**（追加 4 次中 **2 / 4 = 50%**）；
+- 3 次成功轮均到达 `[7.47, -0.27, 2.19]`，轨迹 y 最低 **-1.60 / -1.63 / -1.65 m**，均走南侧分支并带深度剖面；
+- `dynamic_03` 失败位置 local `(5.50, 1.75, 3.63)` 距侧柱中心约 0.99 m，略小于 pilot 1.0 m 硬走廊，无碰撞、Nav2 18/18 成功但控制/估计偏离到边界；失败发生在 25.4 s，不是实时 3D slab 导致；
+- `dynamic_04` 失败是仿真环境 Stonefish `SIGSEGV (-11)` 导致 clock watchdog（21.9 s），不计为算法/规划失败；
+- 5 次尝试中 Nav2 ABORTED 数为 0；成功轮合计 Nav2 成功 124 次、status=4 points=1 的 7 次保留原路径事件。
+- 结论：新布局 planning volume 能稳定形成南侧绕行闭环，但 60% 成功率仍不足；主要剩余问题是 pilot 靠近侧柱的走廊边界偏移（硬走廊底图已生成但本轮动态 run 仍用 safe_union 底图）和仿真 Stonefish 崩溃。下一步建议：
+  1. 动态闭环改用 `hard_corridor_m12/stitched_octomap_grid.npz` 作为底图，限制规划路径远离侧柱；
+  2. 对 3D slab 继续保留 static-filter=10 + 时间一致性确认；
+  3. 再做 5–10 次重复，统计稳定后的成功率。
+
 ## 复现
 
 ```bash
