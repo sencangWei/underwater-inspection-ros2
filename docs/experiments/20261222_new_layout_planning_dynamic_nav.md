@@ -249,6 +249,22 @@
   2. 若确认是 Mesa 25.0.7 D3D12 路径，可固定到稳定 Mesa 版本，或在 Stonefish 局部构建中评估避免每帧 `glFlush`/改用合适的同步调用，但需单独验证渲染正确性和实时性；
   3. 在未解决该仿真层崩溃前，动态重复统计应继续将 `stonefish=-11` 单列为环境失败，不混入算法失败率。
 
+### llvmpipe 对照尝试（hold_20、hold_21）
+
+按建议尝试切 `llvmpipe`，只临时修改容器环境变量，不改生产脚本和算法配置：
+
+- `hold_20_failed`（Mesa 25.0.7 + `GALLIUM_DRIVER=llvmpipe` + `LIBGL_ALWAYS_SOFTWARE=1`）：
+  - 能创建 OpenGL 4.5 上下文，但 Stonefish 初始化材质/波浪渲染时连续报 `Failed to link program!`（2 次），并出现 `SDL2: That operation is not supported`；
+  - 相机等传感器渲染不完整，SVIn2 收不到有效图像，pilot 在 15 s 启动期限内 `not_ready_before_start_deadline`；没有进入动态闭环，也没有 `stonefish=-11`。
+- `hold_21_failed`（改用容器自带 Mesa 22 的 llvmpipe/系统 DRI 路径，去掉 mesa25 挂载）：
+  - shader 链接不再报错，OpenGL 4.5 上下文建立成功；
+  - 但 CPU 软件渲染无法跟上 10 Hz 双目 + 声纳图像管线：SVIn2 日志出现 `FRAME_SYNC_DROP timestamp_span_sec=2.62`，feedback 全部 `horizontal_valid=false`（`no_selected_odometry` / `stale_source_stamp`），pilot 仍因 `not_ready_before_start_deadline` 中止；没有进入动态闭环，也没有 `stonefish=-11`。
+
+结论：在保持原速 1× 和现有传感器渲染管线的条件下，llvmpipe 不能直接替代 D3D12 做动态闭环重复验证：
+- Mesa 25 llvmpipe 在 Stonefish shader 链接阶段失败；
+- 系统 Mesa 22 llvmpipe 能过 shader，但软件光栅化太慢导致双目帧同步大跨度丢帧、SVIn2 无法输出新鲜反馈，pilot 启动即超时。
+因此本轮没有产生可用的 llvmpipe 动态闭环稳定性样本；下一步若要规避 Mesa D3D12 的 `glFlush` 崩溃，建议改测其他 Mesa 版本/GPU 驱动路径，或单独评估在 Stonefish 本地构建中调整/跳过每帧 `glFlush` 的可行性，并保留原速 1× 和传感器渲染配置。
+
 ## 复现
 
 ```bash
