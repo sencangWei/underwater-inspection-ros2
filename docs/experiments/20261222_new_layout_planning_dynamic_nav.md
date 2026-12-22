@@ -265,6 +265,32 @@
 - 系统 Mesa 22 llvmpipe 能过 shader，但软件光栅化太慢导致双目帧同步大跨度丢帧、SVIn2 无法输出新鲜反馈，pilot 启动即超时。
 因此本轮没有产生可用的 llvmpipe 动态闭环稳定性样本；下一步若要规避 Mesa D3D12 的 `glFlush` 崩溃，建议改测其他 Mesa 版本/GPU 驱动路径，或单独评估在 Stonefish 本地构建中调整/跳过每帧 `glFlush` 的可行性，并保留原速 1× 和传感器渲染配置。
 
+### 本地 Stonefish 跳过每帧 glFlush 验证（hold_22～hold_27）
+
+- 修改本地源码 `.local/stage2-sample-clock-fls/core-source/Library/src/core/GraphicalSimulationApp.cpp` 的 `RenderLoop()`：
+  - 原来 `present==false` 时每帧执行 `glFlush()`（用于未 present 窗口的传感器 GPU 交付），现增加环境变量开关：
+    ```cpp
+    else if(!enabled("STAGE1_SKIP_GL_FLUSH"))
+        glFlush();
+    ```
+  - 仅在 `STAGE1_SKIP_GL_FLUSH=1` 时跳过；默认仍保持原行为，便于 A/B。
+  - 用容器内 Ubuntu 22.04 工具链重新编译 `core-source` 并安装到 `.local/stage2-sample-clock-fls/core-install`（保留原备份在 `.local/backups/skip-glflush-20261222/`）；`libStonefish.so` 构建时间 2026-12-22，确认含 `STAGE1_SKIP_GL_FLUSH` 与正确 shader 路径。
+- 运行配置：其余与 hard_corridor_m12 最终配置完全一致；容器环境增加 `-e STAGE1_SKIP_GL_FLUSH=1`（并已同步加入 `.local/run_echo_short_opts.sh`，备份为 `.bak`）。
+- 验证结果（原速 1×，5 组追加 + 首组共 6 组）：
+
+| run | 结果 | tracking_loss | Nav2 | 目标/位置 | 说明 |
+|---|---|---:|---|---|---|
+| `dynamic_hold_22` | 到达目标 | 2/2 | 43/43 成功 | closest 0.0093 m | 无 stop、无 `stonefish=-11` |
+| `dynamic_hold_23` | 到达目标 | 4/4 | 48 成功 / 1 status=4 points=1 | closest 0.0173 m | 无 stop、无 `stonefish=-11` |
+| `dynamic_hold_24` | 到达目标 | 13/13 | 46 成功 / 2 status=4 points=1 | closest 0.0082 m | 无 stop、无 `stonefish=-11` |
+| `dynamic_hold_25` | 到达目标 | 3/3 | 34 成功 / 8 status=4 points=1 | closest 0.0074 m | 无 stop、无 `stonefish=-11` |
+| `dynamic_hold_26` | 到达目标 | 10/10 | 39 成功 / 13 status=4 points=1 | closest 0.0015 m | 无 stop、无 `stonefish=-11` |
+| `dynamic_hold_27` | 完成但末段越目标 | 3/3 | 43/43 成功 | 曾到达 closest 0.0405 m | 无 stop、无 `stonefish=-11`；随后 Nav2 重规划/控制越过目标，task_finished 时 target 不在目标点 |
+
+- 汇总：**6/6 次运行都没有出现 `stonefish=-11`、没有 `survey_clock_watchdog`、没有 `nav_plan_stop`、没有 `survey_corridor_exceeded`**；其中 5/6 在目标点结束，6/6 过程内均曾到达目标 0.04 m 内（`hold_27` 末段越过目标，单独记录）。
+- 对比此前同配置使用每帧 `glFlush` 的 D3D12 两批（`hold_10`～`hold_19`）：那段共 10 次有 2 次 `stonefish=-11`（20% 环境崩溃）；跳过每帧 `glFlush` 后当前 6 次为 0 次 `-11`。结果与之前 core 中崩溃点位于 `glFlush` 调用内一致，说明该调用正是 Mesa D3D12 `libgallium` 崩溃的触发路径。
+- 注意：本次只在动态 Nav2 配置的 `run_echo_short_opts.sh` 中开启该开关；其他旧 `.local/run_echo_*.sh` 脚本未改。`STAGE1_SKIP_GL_FLUSH=1` 下传感器渲染仍依赖 readback/swap 等其它同步路径，已观察到的 tracking_loss、深度剖面和 Nav2 行为未见异常，但后续仍需在更多轮次和实机/不同 Mesa 版本上确认。
+
 ## 复现
 
 ```bash
