@@ -159,6 +159,23 @@
 - 最终配置（threshold=3 + 邻域/连通域 + 当前帧确认）的 2 次非仿真崩溃运行均到达目标；此前 hard_corridor 组的失败模式（`nav_plan_stop` 后漂移触发走廊越界、以及目标区 slab 残影长期堵死）在修改后未再出现。
 - 注意：`plan_dynamic_hold_01` 是阈值调到 3 之前的中间参数轮，仅用于验证保持控制；最终统计使用 `hold_02`、`hold_04`，`hold_03` 为 Stonefish `-11` 环境失败。
 
+### 追加 5 组重复验证（hold_05～hold_09）
+
+同一最终配置（hard_corridor_m12、原速 1×、`min_cell_leaves=3`、`min_neighbors=1`、`min_component_cells=4`、当前帧确认）继续跑 5 组：
+
+| 序号 | run | 结果 | 关键统计 | 说明 |
+|---|---|---|---|---|
+| 1 | `plan_dynamic_hold_05` | 未到达目标（停在保持点） | 7/7 loss 恢复；Nav2 22 成功 / 59 次 status=6；1 次 `nav_plan_stop` + `nav_plan_hold` | 保持控制固定在 `[5.951,1.071]`，没有 `survey_corridor_exceeded`；但目标格 `(7.47,0.27)` 被 slab 残影占据，Nav2 无法形成到目标路径，任务结束时 target 仍为保持点 |
+| 2 | `plan_dynamic_hold_06_failed` | 仿真环境失败 | Nav2 17/17 成功、0 次 stop | `stonefish=-11` → pilot `survey_clock_watchdog` / `clock_stale_or_regressed`，不计算法失败 |
+| 3 | `plan_dynamic_hold_07` | **到达目标** | `completed=true`；12/12 loss 恢复；Nav2 32 成功 / 18 次 status=4 points=1（均 kept_path=true）；31 次路径更新 | closest-to-goal 约 0.0008 m；无空路径、无 stop；18 次失败为 Nav2 单点/未更新结果但原路径保留，未影响到达 |
+| 4 | `plan_dynamic_hold_08` | **到达目标** | `completed=true`；1/1 loss 恢复；Nav2 57/57 成功；53 次路径更新 | closest-to-goal 约 0.045 m；无 stop、无失败 |
+| 5 | `plan_dynamic_hold_09_failed` | 仿真环境失败 | Nav2 11/11 成功、0 次 stop | `stonefish=-11` → `survey_clock_watchdog`，不计算法失败 |
+
+- 追加 5 组中 2 组到达目标（`hold_07`、`hold_08`），1 组完成但未到达目标（`hold_05`），2 组为 Stonefish `-11` 环境崩溃（`hold_06`、`hold_09`）。
+- `hold_05` 复现了当前主要剩余问题：最后一帧 slab 有 3,227 个原始叶节点，静态过滤后 291 个，当前过滤后 mask 127 格；目标 `(7.47,0.27)` 落在 mask 内，叠加后目标的 safe 连通分量为 0，Nav2 持续返回 status=6 空路径。保持控制本身正常（锁定位姿且无走廊越界），失败原因是 RTAB OctoMap 在目标附近的持续残影/静态泄漏仍能穿过 slab 过滤。
+- 把 `hold_02`、`hold_04` 与这 5 组合并统计最终配置的 7 次尝试：**4 次到达目标、2 次 Stonefish 环境崩溃、1 次 slab 残影堵住目标（`hold_05`）**；剔除环境崩溃后到达目标率 **4/5 = 80%**，且所有非崩溃轮均未再出现 `survey_corridor_exceeded`。
+- 下一步若要继续提高成功率，需要专门处理目标附近的 RTAB 残影/静态泄漏（例如更稳健的静态占用一致性或残影判别），而不是继续单纯调大 `min_cell_leaves` 以免漏掉真实动态障碍；FLS 近场安全阈值和 0.55 m 认证净空保持不变。
+
 ## 复现
 
 ```bash
