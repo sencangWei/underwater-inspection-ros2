@@ -26,3 +26,41 @@ def test_longer_bench_does_not_loosen_an_individual_tracking_loss():
     patched=survey_pilot_source(original)
     assert patched.replace(f'self.tick-self.started>{RECOVERY_DEADLINE_S}*NS','self.tick-self.started>45*NS')==original
     assert 'self.tick-self.pause_source_ns>2*NS' in patched
+
+
+def test_global_map_backend_presets_leave_visual_default_unchanged():
+    from argparse import Namespace
+    from run_b0_live_opti_acoustic import resolve_global_map_backend
+
+    visual = Namespace(
+        global_map_backend="visual_rtab", sonar_profile="echo_omniscan3d",
+        echo_pose_graph=False, echo_pose_graph_feedback=False,
+        echo_pose_graph_rtab_links=False, echo_pose_graph_omni_scans=False,
+        map_fusion_echo_weight=None)
+    resolve_global_map_backend(visual)
+    assert visual.echo_pose_graph is False
+    assert visual.echo_pose_graph_feedback is False
+    assert visual.echo_pose_graph_rtab_links is False
+    assert visual.echo_pose_graph_omni_scans is False
+    assert visual.map_fusion_echo_weight == 0.5
+
+    sonar = Namespace(
+        global_map_backend="sonar_graph", sonar_profile="echo_omniscan3d",
+        echo_pose_graph=False, echo_pose_graph_feedback=False,
+        echo_pose_graph_rtab_links=False, echo_pose_graph_omni_scans=False,
+        map_fusion_echo_weight=None)
+    resolve_global_map_backend(sonar)
+    assert sonar.echo_pose_graph is True
+    assert sonar.echo_pose_graph_feedback is True
+    assert sonar.echo_pose_graph_rtab_links is True
+    assert sonar.echo_pose_graph_omni_scans is True
+    assert sonar.map_fusion_echo_weight == 1.0
+
+    explicit = Namespace(
+        global_map_backend="sonar_graph", sonar_profile="legacy",
+        echo_pose_graph=False, echo_pose_graph_feedback=False,
+        echo_pose_graph_rtab_links=False, echo_pose_graph_omni_scans=False,
+        map_fusion_echo_weight=0.25)
+    resolve_global_map_backend(explicit)
+    assert explicit.echo_pose_graph_omni_scans is False
+    assert explicit.map_fusion_echo_weight == 0.25

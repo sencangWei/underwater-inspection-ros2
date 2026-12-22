@@ -79,6 +79,24 @@ def x_hold_replay_candidate(path, full_qr):
     return candidate
 
 
+GLOBAL_MAP_BACKENDS = ('visual_rtab', 'sonar_graph')
+
+
+def resolve_global_map_backend(options):
+    """Apply the selected backend preset without changing visual_rtab defaults."""
+    if options.global_map_backend == 'sonar_graph':
+        options.echo_pose_graph = True
+        options.echo_pose_graph_feedback = True
+        options.echo_pose_graph_rtab_links = True
+        if options.sonar_profile == 'echo_omniscan3d':
+            options.echo_pose_graph_omni_scans = True
+        if options.map_fusion_echo_weight is None:
+            options.map_fusion_echo_weight = 1.0
+    elif options.map_fusion_echo_weight is None:
+        options.map_fusion_echo_weight = 0.5
+    return options
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('output', type=Path)
@@ -97,6 +115,9 @@ def main():
     ap.add_argument('--imu-profile', choices=('industrial', 'legacy'), default='industrial', help='simulated IMU profile: industrial ADIS16495-class (default) or legacy generic white-noise IMU')
     ap.add_argument('--sonar-profile', choices=sonar_hardware.PROFILES, default='echo_omniscan3d',
                     help='simulated sonar layout: echo_omniscan3d (Echo forward + Omniscan 3D dual side-scan, default) or legacy vertical FLS')
+    ap.add_argument('--global-map-backend', choices=GLOBAL_MAP_BACKENDS, default='visual_rtab',
+                    help='global map backend preset (default visual_rtab keeps the existing RTAB visual main graph; '
+                         'sonar_graph enables the acoustic-primary preset: Echo/Omni loops, feedback, RTAB user links and Echo-only fusion weight)')
     ap.add_argument('--sonar-factors', choices=('on','map','echo-scan','off'), default='on',
                     help='SVIn2 sonar aiding (default on = restored SonarError Echo range factor; map = Echo+Omniscan3D map-plane factors; echo-scan = Echo range factor + full Echo 2D scan-to-map geometry factors; off for A/B)')
     ap.add_argument('--echo-shadow', action='store_true',
@@ -115,8 +136,8 @@ def main():
                     help='add verified Echo acoustic loop closures into the RTAB-Map pose graph via add_link (implies --echo-pose-graph)')
     ap.add_argument('--echo-pose-graph-omni-scans', action='store_true',
                     help='merge standard Omniscan3D port/stbd scans into the Echo keyframe pose graph (implies --echo-pose-graph, requires echo_omniscan3d)')
-    ap.add_argument('--map-fusion-echo-weight', type=float, default=0.5,
-                    help='weight of Echo map->odom in unified stage3_map fusion (0=RTAB only, 1=Echo only; default 0.5)')
+    ap.add_argument('--map-fusion-echo-weight', type=float, default=None,
+                    help='weight of Echo map->odom in unified stage3_map fusion (0=RTAB only, 1=Echo only; default 0.5 for visual_rtab, 1.0 for sonar_graph)')
     ap.add_argument('--echo-scan-sigma', type=float, default=0.5,
                     help='standard deviation m for Echo full-scan map-plane factors (default 0.5)')
     ap.add_argument('--echo-scan-voxel', type=float, default=0.12,
@@ -212,6 +233,7 @@ def main():
     corner_anchor_enabled = options.box_entry_corner_anchor or corner_transfer_enabled
     entry_trace = options.box_entry_trace or entry_dither or entry_overlap or corner_anchor_enabled
     raw_only = options.box_focus_revisit or options.box_two_face_revisit or entry_trace
+    resolve_global_map_backend(options)
     if (options.echo_pose_graph_feedback or options.echo_pose_graph_rtab_links
             or options.echo_pose_graph_omni_scans):
         options.echo_pose_graph = True
@@ -519,7 +541,8 @@ def main():
         mount_note = ('forward downward vertical fan diagnostic' if options.sonar_profile == 'legacy' else
                       'Echo forward 120x20 deg 256-beam horizontal fan + Omniscan3D dual 90 deg side-scan fans, '
                       'underbody-centre (x=0,y=0,z=0.22 FRD), 45 deg forward-outward yaw, 12 deg down tilt')
-        mode = dict(route=route_name, imu_profile=options.imu_profile,
+        mode = dict(route=route_name, global_map_backend=options.global_map_backend,
+                    imu_profile=options.imu_profile,
                     sonar_factors=('echo-scan' if echo_scan_factors else
                                    'echo' if sonar_echo_restored else
                                    'map' if sonar_map_factors else 'off'),
