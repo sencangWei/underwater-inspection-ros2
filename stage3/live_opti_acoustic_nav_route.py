@@ -22,6 +22,7 @@ BASE_MAP_FILE = os.environ.get('STAGE3_LIVE_NAV_BASE_MAP')
 CLEARANCE_M = float(os.environ.get('STAGE3_LIVE_NAV_CLEARANCE', '0.30'))
 LOOKAHEAD_M = 0.25
 REPLAN_PERIOD_S = 0.25
+GOAL_ARRIVAL_M = 0.15
 
 with open(PATH_FILE) as f:
     _doc = json.load(f)
@@ -45,6 +46,7 @@ NODE = None
 CURRENT_STAGE = None
 CURRENT_LOCAL = None
 HOLD_LOCAL = None
+GOAL_HOLD_LOCAL = None
 LIVE_GRID = None
 LIVE_WALL = 0.0
 NO_PATH = False
@@ -320,8 +322,16 @@ def _yaw_toward(a, b):
     return math.atan2(b[1] - a[1], b[0] - a[0])
 
 
+def _reset_position_controller():
+    """Clear integral windup when entering a stop/goal hold or resuming."""
+    if NODE is not None:
+        reset = getattr(getattr(NODE, 'position', None), 'reset', None)
+        if callable(reset):
+            reset()
+
+
 def reference(anchor, elapsed):
-    global START_LOCAL, LAST_LOCAL_Z, HOLD_LOCAL
+    global START_LOCAL, LAST_LOCAL_Z, HOLD_LOCAL, GOAL_HOLD_LOCAL
     z = float(anchor[2]) + DOWN_M
     if REPLAN_ENABLED and CURRENT_STAGE is not None:
         if PLANNER_MODE != 'nav2':
@@ -334,11 +344,29 @@ def reference(anchor, elapsed):
                              else (cur_l[0], cur_l[1], float(anchor[3])))
                 zhold = float(LAST_LOCAL_Z if LAST_LOCAL_Z is not None else z)
                 HOLD_LOCAL = np.array([x, y, zhold, yaw])
+                _reset_position_controller()
                 if NODE is not None:
                     NODE.report('nav_plan_hold', position=[x, y], depth=round(zhold, 3),
                                 yaw=round(float(yaw), 4))
             return HOLD_LOCAL.copy()
-        HOLD_LOCAL = None
+        if HOLD_LOCAL is not None:
+            HOLD_LOCAL = None
+            _reset_position_controller()
+        if GOAL_HOLD_LOCAL is not None:
+            return GOAL_HOLD_LOCAL.copy()
+        goal_l = (GOAL_STAGE[0], -GOAL_STAGE[1])
+        if math.dist(cur_l, goal_l) <= GOAL_ARRIVAL_M:
+            z_goal = (-PLAN_Z_STAGE[-1] if PLAN_STAGE and PLAN_Z_STAGE
+                      else (LAST_LOCAL_Z if LAST_LOCAL_Z is not None else z))
+            yaw_goal = CURRENT_LOCAL[2] if CURRENT_LOCAL is not None else float(anchor[3])
+            GOAL_HOLD_LOCAL = np.array([goal_l[0], goal_l[1], float(z_goal), float(yaw_goal)])
+            LAST_LOCAL_Z = float(z_goal)
+            _reset_position_controller()
+            if NODE is not None:
+                NODE.report('goal_arrival_latched', position=list(goal_l),
+                            depth=round(float(z_goal), 3),
+                            yaw=round(float(yaw_goal), 4))
+            return GOAL_HOLD_LOCAL.copy()
         goal, target, z_stage = _lookahead_target(CURRENT_STAGE)
         tl = (target[0], -target[1])  # local NED x,y
         if math.dist(tl, cur_l) < 0.08:

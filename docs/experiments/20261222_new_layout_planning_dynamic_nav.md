@@ -291,6 +291,30 @@
 - 对比此前同配置使用每帧 `glFlush` 的 D3D12 两批（`hold_10`～`hold_19`）：那段共 10 次有 2 次 `stonefish=-11`（20% 环境崩溃）；跳过每帧 `glFlush` 后当前 6 次为 0 次 `-11`。结果与之前 core 中崩溃点位于 `glFlush` 调用内一致，说明该调用正是 Mesa D3D12 `libgallium` 崩溃的触发路径。
 - 注意：本次只在动态 Nav2 配置的 `run_echo_short_opts.sh` 中开启该开关；其他旧 `.local/run_echo_*.sh` 脚本未改。`STAGE1_SKIP_GL_FLUSH=1` 下传感器渲染仍依赖 readback/swap 等其它同步路径，已观察到的 tracking_loss、深度剖面和 Nav2 行为未见异常，但后续仍需在更多轮次和实机/不同 Mesa 版本上确认。
 
+### hold_27 末段越目标修复（20261222）
+
+- 根因：`dynamic_hold_27` 接近目标后，Nav2 路径终点一直是 `(7.47, 0.27)`，但 `live_opti_acoustic_nav_route.reference()` 在目标附近持续按“当前位姿→目标点”的方位实时计算 yaw 目标。机器人带残余切向速度绕目标运动时，yaw 目标跟着不断旋转，位置误差在机体坐标系中也跟着旋转，形成绕目标的极限环，最终在 task_finished 前越过目标到 `x≈8.1`。
+- 修复：
+  - `stage3/live_opti_acoustic_nav_route.py` 新增 `GOAL_ARRIVAL_M=0.15` 和 `GOAL_HOLD_LOCAL`；
+  - 当机器人进入目标 0.15 m 内时锁存最终目标：位置锁定精确目标点，深度取当前路径末端深度，yaw 锁定进入时的当前 yaw；之后不再随当前位置追目标方位，直到任务结束；
+  - 新增 `goal_arrival_latched` 事件；
+  - 新增 `_reset_position_controller()`：在进入 `nav_plan_stop` 保持、到达目标锁存、从保持恢复路径时调用 `node.position.reset()` 清零位置控制器积分，避免像 `hold_28` 那样带着路径跟随阶段的积分继续冲过停让点。
+  - 单元测试新增目标锁存固定 yaw、目标外不锁存、保持/恢复/目标锁存控制器 reset 次数断言；相关测试 **24 passed, 1 skipped**。
+
+### 目标锁存与积分清零验证（hold_28～hold_37）
+
+- 第一批（仅目标锁存，尚未加积分清零）：
+  - `hold_29`：触发 `goal_arrival_latched`，到达目标，closest 0.0017 m；0 次 stop；8/8 loss 恢复；
+  - `hold_30`：途中一次 `nav_plan_stop` 后恢复并触发 `goal_arrival_latched`，到达目标，closest 0.0023 m；4/4 loss 恢复；
+  - `hold_32`：触发 `goal_arrival_latched`，到达目标，closest 0.0048 m；3/3 loss 恢复；
+  - `hold_28_failed`：停让时位置控制器积分仍保持，冲过停让点约 0.8 m，触发 `survey_corridor_exceeded`；不是目标锁存逻辑，但暴露了停让时需要清积分；
+  - `hold_31`：Nav2 持续 status=6 空路径（slab/路径阻塞），停在目标附近 0.17 m，未触发目标锁存；属于之前已有的路径阻塞问题。
+- 加入积分清零后的第二批（`hold_33`～`hold_37`）：
+  - 5/5 全部 `completed=true`、全部触发 `goal_arrival_latched`、全部在目标点结束；
+  - closest-to-goal：`hold_33` 0.0005 m、`hold_34` 0.0010 m、`hold_35` 0.0027 m、`hold_36` 0.0036 m、`hold_37` 0.0003 m；tail 轨迹均稳定在 `(7.47,-0.27)` 附近；
+  - tracking_loss 分别 19/15/14/3/16，全部恢复；均无 `nav_plan_stop`、无 `survey_corridor_exceeded`、无 `stonefish=-11`；Nav2 偶发 status=4 points=1 均 `kept_path=true`。
+- 结论：目标锁存修复了 `hold_27` 的绕圈/越目标行为，积分清零补上了停让瞬间的残余积分冲击；目标锁存后 8 个到达目标的轮次全部稳定停在目标 0.005 m 内（其中第二批 5/5）。仍待处理的是 `hold_31` 那种目标前 Nav2 status=6 空路径阻塞，与目标锁存无关。
+
 ## 复现
 
 ```bash

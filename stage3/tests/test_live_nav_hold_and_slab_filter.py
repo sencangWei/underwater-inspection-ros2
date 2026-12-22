@@ -23,9 +23,18 @@ from slab_filter import (  # noqa: E402
 )
 
 
+class _Controller:
+    def __init__(self):
+        self.resets = 0
+
+    def reset(self):
+        self.resets += 1
+
+
 class _Node:
     def __init__(self):
         self.events = []
+        self.position = _Controller()
 
     def report(self, name, **data):
         self.events.append((name, data))
@@ -37,6 +46,7 @@ def _reset_route():
     route.PLAN_Z_STAGE = [-2.1, -2.1, -2.1]
     route.LAST_LOCAL_Z = 2.1
     route.HOLD_LOCAL = None
+    route.GOAL_HOLD_LOCAL = None
     route.CURRENT_STAGE = (0.5, -0.0)
     route.CURRENT_LOCAL = (0.5, 0.0, 0.3)
     route.NODE = _Node()
@@ -49,16 +59,19 @@ def test_no_path_locks_fixed_pose_current_yaw_and_depth():
     hold = route.reference(anchor, 10.)
     np.testing.assert_allclose(hold, [0.5, 0.0, 2.1, 0.3])
     assert any(name == 'nav_plan_hold' for name, _ in route.NODE.events)
+    assert route.NODE.position.resets == 1
 
     # Drift during the stop must not move the hold setpoint.
     route.CURRENT_STAGE = (0.58, 0.03)
     route.CURRENT_LOCAL = (0.58, -0.03, 0.45)
     np.testing.assert_allclose(route.reference(anchor, 11.), hold)
+    assert route.NODE.position.resets == 1
 
     # A new path unlocks the hold and resumes path following.
     route.NO_PATH = False
     follow = route.reference(anchor, 12.)
     assert route.HOLD_LOCAL is None
+    assert route.NODE.position.resets == 2
     assert not np.allclose(follow, hold)
     assert follow[2] > 0.
 
@@ -76,6 +89,36 @@ def test_no_path_fallback_uses_current_xy_and_anchor_yaw_without_pose():
     route.NO_PATH = True
     anchor = np.array([0., 0., 2.5, 0.4])
     np.testing.assert_allclose(route.reference(anchor, 1.), [0.5, 0.0, 2.1, 0.4])
+
+
+def test_goal_arrival_latches_goal_and_freezes_yaw():
+    _reset_route()
+    anchor = np.array([0., 0., 2.5, 0.4])
+    # Goal stage (2, 0) -> local (2, 0); current local (1.94, -0.04) is 0.072 m away.
+    route.CURRENT_STAGE = (1.94, 0.04)
+    route.CURRENT_LOCAL = (1.94, -0.04, 0.33)
+    hold = route.reference(anchor, 10.)
+    np.testing.assert_allclose(hold, [2.0, 0.0, 2.1, 0.33])
+    assert route.GOAL_HOLD_LOCAL is not None
+    assert any(name == 'goal_arrival_latched' for name, _ in route.NODE.events)
+    assert route.NODE.position.resets == 1
+
+    # Once latched, drift and yaw changes do not make the reference chase yaw around the goal.
+    route.CURRENT_STAGE = (1.0, -0.5)
+    route.CURRENT_LOCAL = (1.0, 0.5, 1.2)
+    np.testing.assert_allclose(route.reference(anchor, 20.), hold)
+    assert route.NODE.position.resets == 1
+
+
+def test_goal_arrival_not_latched_outside_radius():
+    _reset_route()
+    route.CURRENT_STAGE = (1.0, 0.0)
+    route.CURRENT_LOCAL = (1.0, 0.0, 0.3)
+    anchor = np.array([0., 0., 2.5, 0.4])
+    route.reference(anchor, 10.)
+    assert route.GOAL_HOLD_LOCAL is None
+    assert route.NODE.position.resets == 0
+    assert not any(name == 'goal_arrival_latched' for name, _ in route.NODE.events)
 
 
 def test_slab_projection_clips_outside_leaves_without_edge_artifacts():
