@@ -155,3 +155,5 @@ def test_feedback_patch_compiles_and_adds_pair_grace_diagnostics():
     assert "pair_grace_count" in patched
     assert "cause=self.admit_cause" in patched
     assert "self.last_xy_yaw" in patched
+    assert "GOAL_HOLD_DEADBAND_M" in patched
+    assert "blind_goal_not_reached" in patched

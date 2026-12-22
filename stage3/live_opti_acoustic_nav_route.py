@@ -24,6 +24,7 @@ CLEARANCE_M = float(os.environ.get('STAGE3_LIVE_NAV_CLEARANCE', '0.30'))
 LOOKAHEAD_M = 0.25
 REPLAN_PERIOD_S = 0.25
 GOAL_ARRIVAL_M = 0.15
+GOAL_HOLD_DEADBAND_M = 0.20
 
 with open(PATH_FILE) as f:
     _doc = json.load(f)
@@ -50,6 +51,7 @@ CURRENT_STAGE = None
 CURRENT_LOCAL = None
 HOLD_LOCAL = None
 GOAL_HOLD_LOCAL = None
+LAST_GOAL_HOLD_RESET_S = None
 LIVE_GRID = None
 LIVE_WALL = 0.0
 NO_PATH = bool(WAIT_FOR_PLAN and len(PLAN_STAGE) < 2)
@@ -338,7 +340,7 @@ def _reset_position_controller():
 
 
 def reference(anchor, elapsed):
-    global START_LOCAL, LAST_LOCAL_Z, HOLD_LOCAL, GOAL_HOLD_LOCAL
+    global START_LOCAL, LAST_LOCAL_Z, HOLD_LOCAL, GOAL_HOLD_LOCAL, LAST_GOAL_HOLD_RESET_S
     z = float(anchor[2]) + DOWN_M
     if WAIT_FOR_PLAN and len(PLAN_STAGE) < 2:
         x, y, yaw = ((CURRENT_LOCAL[0], CURRENT_LOCAL[1], CURRENT_LOCAL[2])
@@ -351,6 +353,10 @@ def reference(anchor, elapsed):
             _replan_if_needed(elapsed)
         cur_l = (CURRENT_STAGE[0], -CURRENT_STAGE[1])
         if GOAL_HOLD_LOCAL is not None:
+            if (LAST_GOAL_HOLD_RESET_S is None
+                    or elapsed - LAST_GOAL_HOLD_RESET_S >= 2.0):
+                _reset_position_controller()
+                LAST_GOAL_HOLD_RESET_S = elapsed
             return GOAL_HOLD_LOCAL.copy()
         if NO_PATH:
             if HOLD_LOCAL is None:
@@ -374,6 +380,7 @@ def reference(anchor, elapsed):
             yaw_goal = CURRENT_LOCAL[2] if CURRENT_LOCAL is not None else float(anchor[3])
             GOAL_HOLD_LOCAL = np.array([goal_l[0], goal_l[1], float(z_goal), float(yaw_goal)])
             LAST_LOCAL_Z = float(z_goal)
+            LAST_GOAL_HOLD_RESET_S = elapsed
             _reset_position_controller()
             if NODE is not None:
                 NODE.report('goal_arrival_latched', position=list(goal_l),

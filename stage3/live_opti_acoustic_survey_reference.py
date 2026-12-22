@@ -68,7 +68,8 @@ def patch_pilot_feedback(source):
     loss_end = source.index('\n        if self.args.resume_bench_task', loss_start)
     loss_new = """        if self.finished is None and sample is None and not self.loss:
             grace=False
-            if self.admit_cause=='pair_pending':
+            if self.admit_cause in ('pair_pending','status_invalid:stale_source_stamp',
+                                    'no_fresh_pair','stale_age'):
                 if self.pair_pending_since is None:
                     self.pair_pending_since=self.tick
                 if self.tick-self.pair_pending_since<=120_000_000:
@@ -97,12 +98,37 @@ def patch_pilot_feedback(source):
             pose,vel,_=sample
             planar_pose=pose.copy(); planar_pose[2]=target[2]
             planar_vel=vel.copy(); planar_vel[2]=0.
+            nav_route=globals().get('NAV_ROUTE')
+            if (nav_route is not None
+                    and getattr(nav_route,'GOAL_HOLD_LOCAL',None) is not None):
+                ex,ey=target[0]-pose[0],target[1]-pose[1]
+                if ex*ex+ey*ey <= nav_route.GOAL_HOLD_DEADBAND_M**2:
+                    planar_pose[:2]=target[:2]
+                    planar_vel[:2]=0.
             tau,_=self.position.compute_control(target,planar_pose,planar_vel,dt)
             xy,yaw=tau[:2],tau[-1]
             self.last_xy_yaw=(float(xy[0]),float(xy[1]),float(yaw))
         elif not self.loss and self.pair_grace_active:
             xy,yaw=self.last_xy_yaw[:2],self.last_xy_yaw[2]"""
     source = source[:ctl_start] + ctl_new + source[ctl_end:]
+    finish_old = """        if elapsed>=TASK_SECONDS and self.finished is None:
+            self.finished=self.tick
+            self.report('task_finished',loss_count=self.loss_count,recovery_count=self.recovery_count,
+                        task_reference_completed=not self.loss,paused_ns=self.paused_ns,target_local=target.tolist())"""
+    finish_new = """        if elapsed>=TASK_SECONDS and self.finished is None:
+            nav_route=globals().get('NAV_ROUTE')
+            if (nav_route is not None and getattr(nav_route,'WAIT_FOR_PLAN',False)
+                    and getattr(nav_route,'GOAL_HOLD_LOCAL',None) is None):
+                self.send()
+                self.report('run_failed',reason='blind_goal_not_reached')
+                self.exit_code=2
+                return
+            self.finished=self.tick
+            self.report('task_finished',loss_count=self.loss_count,recovery_count=self.recovery_count,
+                        task_reference_completed=not self.loss,paused_ns=self.paused_ns,target_local=target.tolist())"""
+    if source.count(finish_old) != 1:
+        raise ValueError('unexpected frozen pilot task completion site')
+    source = source.replace(finish_old, finish_new, 1)
     return source
 
 
@@ -217,6 +243,7 @@ if __name__=='__main__':
                                      settle_y=settled_reference is not None,
                                      feedback_patch=True),
                  str(source),'exec'),pilot.__dict__)
+    pilot.NAV_ROUTE = route if route is not None and hasattr(route, 'GOAL_HOLD_LOCAL') else None
     if settled_reference is not None:
         pilot.Pilot.settled_reference=settled_reference
     sys.modules['pilot']=pilot

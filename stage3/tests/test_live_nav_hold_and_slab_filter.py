@@ -47,6 +47,7 @@ def _reset_route():
     route.LAST_LOCAL_Z = 2.1
     route.HOLD_LOCAL = None
     route.GOAL_HOLD_LOCAL = None
+    route.LAST_GOAL_HOLD_RESET_S = None
     route.CURRENT_STAGE = (0.5, -0.0)
     route.CURRENT_LOCAL = (0.5, 0.0, 0.3)
     route.NODE = _Node()
@@ -107,7 +108,7 @@ def test_goal_arrival_latches_goal_and_freezes_yaw():
     route.CURRENT_STAGE = (1.0, -0.5)
     route.CURRENT_LOCAL = (1.0, 0.5, 1.2)
     np.testing.assert_allclose(route.reference(anchor, 20.), hold)
-    assert route.NODE.position.resets == 1
+    assert route.NODE.position.resets == 2  # periodic anti-windup reset during hold
 
 
 def test_goal_arrival_not_latched_outside_radius():

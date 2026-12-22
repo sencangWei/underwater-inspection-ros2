@@ -98,6 +98,9 @@ class LiveNav2Replanner(Node):
         self.last_request = 0.; self.want_since = None
         self.last_periodic = 0.
         self.pending_was_valid = False
+        self.base_fallback_after = int(getattr(args, 'base_fallback_after_failures', 0))
+        self.live_fallback = False
+        self.consecutive_replan_failures = 0
         self.last_map_pub = 0.; self.last_path_pub = 0.; self.last_logged = None
         map_qos = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL,
                              reliability=ReliabilityPolicy.RELIABLE)
@@ -230,7 +233,7 @@ class LiveNav2Replanner(Node):
 
     def combined(self):
         g = self.base.copy()
-        if self.args.no_live_overlay:
+        if self.args.no_live_overlay or self.live_fallback:
             return g
         if getattr(self.args, 'live_3d_slab', False):
             if self.slab_confirmed is not None and time.monotonic() - self.slab_wall <= 3.0:
@@ -416,6 +419,7 @@ class LiveNav2Replanner(Node):
             pts = [(float(p.pose.position.x), float(p.pose.position.y))
                    for p in res.result.path.poses] if res.result else []
             if status == 4 and len(pts) >= 2:
+                self.consecutive_replan_failures = 0
                 self.current_path = pts
                 self.current_path_z = self.depth_profile(pts) if self.volume is not None else None
                 self.want_since = None
@@ -433,6 +437,13 @@ class LiveNav2Replanner(Node):
                     self.current_path = []
                     self.current_path_z = None
                     self.publish_path()
+                if not self.live_fallback:
+                    self.consecutive_replan_failures += 1
+                    if (self.base_fallback_after > 0
+                            and self.consecutive_replan_failures >= self.base_fallback_after):
+                        self.live_fallback = True
+                        self._event('nav2_base_fallback',
+                                    failures=self.consecutive_replan_failures)
         pose_fresh = (self.pose is not None and time.monotonic() - self.pose_wall <= 0.6)
         if not (self.client.server_is_ready() and pose_fresh and self.goal is not None):
             return
@@ -478,6 +489,8 @@ def main():
     ap.add_argument('--output', required=True)
     ap.add_argument('--clearance', type=float, default=.30)
     ap.add_argument('--replan-period', type=float, default=0.0)
+    ap.add_argument('--base-fallback-after-failures', type=int, default=0,
+                    help='fallback to base map only after this many consecutive planning failures (0=off)')
     ap.add_argument('--no-live-overlay', action='store_true', help='do not overlay live 2D RTAB grid on the base map')
     ap.add_argument('--live-3d-slab', action='store_true', help='overlay live 3D OctoMap occupied leaves in a depth slab')
     ap.add_argument('--depth', type=float, default=2.20)

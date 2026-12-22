@@ -84,3 +84,26 @@ bash .local/run_echo_short_opts.sh B0_live_opti_echo_omniscan3d_blind_goal_clear
   - tracking_loss 已主要收敛为 SVIn2 输出 `stale_source_stamp`，仍会在每轮造成 1.6～3.4 s 累计暂停，丝滑度仍受 SVIn2/反馈输出延迟影响；
   - Stonefish 偶发 `-11` 仍会打断重复轮次；
   - 长保持期真实位姿漂移/碰撞（`09` 类）需要继续查 SVIn2 在静止/低纹理视角下的估计与持续输出行为。
+
+### 三个稳定性问题的修复
+
+1. Stonefish 偶发 `-11`：
+   - 之前 `STAGE1_SKIP_GL_FLUSH` 只跳过不呈现分支的 `glFlush`，正常窗口模式仍调用 `SDL_GL_SwapWindow`；core 栈仍落在 Mesa `libgallium` 的 swap/flush 路径（地址 +0xce022c）。
+   - 在本地 `GraphicalSimulationApp.cpp` 增加 `STAGE1_SKIP_GL_SWAP=1`，跳过窗口 swap 和 flush；重编译安装 `core-install/lib/libStonefish.so`（含 `STAGE1_SKIP_GL_SWAP` 字符串，约 7.8 MB）；`.local/run_echo_short_opts.sh` 传入该环境变量。
+   - 修复后 `blind_goal_clear_18～24` 七轮 `stonefish` 均正常退出（0），未见 `-11`。
+
+2. SVIn2 `stale_source_stamp` tracking_loss：
+   - 统计反馈状态：p50 源龄约 110～120 ms、p90 约 160～170 ms、p99 约 190～220 ms，偶发跨过 250 ms 阈值。
+   - pilot 补丁将 `pair_pending` 去抖扩展到 `status_invalid:stale_source_stamp / no_fresh_pair / stale_age`：连续 120 ms 内只保持上一控制指令，不超龄使用旧位姿；超过宽限仍按原 fail-closed 逻辑进入 loss。
+   - 修复后各轮 tracking_loss：`19/20/21/22/23/24` 分别为 1/1/1/1/3/1 次，累计暂停多为 0.28～0.32 s（`23` 为 2.0 s）。
+
+3. 到点保持漂移/碰撞：
+   - 目标保持期每 2 s 清一次位置控制器积分，避免积分连续累积；
+   - 在 `GOAL_HOLD_LOCAL` 状态下，反馈误差 ≤ `GOAL_HOLD_DEADBAND_M=0.20 m` 时把控制器误差/速度置零，避免 SVIn2 静止视角下的小漂移被放大成持续推力；
+   - 保持期未再出现 `09/18` 类撞柱；`19/20/23/24` 均在目标处保持到 task_finished。
+
+其他修复：
+- Nav2 连续 3 次规划失败后自动退回底图安全区规划（`--nav-base-fallback-after-failures 3`）；`24` 触发了 fallback 并成功完成。
+- pilot 在盲设任务结束时检查 `GOAL_HOLD_LOCAL`：未到点不再报 `task_finished` 成功，而是 `run_failed reason=blind_goal_not_reached`。
+
+最终这批 `22/23/24`：**2/3 完成**（23、24 成功；22 在靠近目标处路径跟踪偏到 0.9 m 外触发 `survey_corridor_exceeded`，属于剩余导航跟踪稳定性问题，不是上面三个已修问题中的 Stonefish 崩溃或保持碰撞）。
