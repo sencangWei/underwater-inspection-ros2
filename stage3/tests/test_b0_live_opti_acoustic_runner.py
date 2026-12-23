@@ -4,7 +4,7 @@ import sys
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from live_opti_acoustic_survey_reference import RECOVERY_DEADLINE_S, survey_pilot_source
-from run_b0_live_opti_acoustic import FLS_TOPIC, ROOT, install_sonar
+from run_b0_live_opti_acoustic import FLS_TOPIC, ROOT, disable_water_particles, install_sonar
 
 
 def test_native_fls_replaces_legacy_scanner(tmp_path):
@@ -94,6 +94,15 @@ def test_global_map_backend_presets_leave_visual_default_unchanged():
     assert explicit.map_fusion_echo_weight == 0.25
     assert explicit.rtabmap_linear_update == 0.02
     assert explicit.echo_rtab_link_min_interval_s == 0.5
+
+
+def test_disable_water_particles_updates_snapshot(tmp_path):
+    scene = '<scenario><environment><ocean><water jerlov="0.1"/><particles enabled="true"/></ocean></environment></scenario>'
+    (tmp_path / 'world.scn').write_text(scene)
+    disable_water_particles(tmp_path)
+    root = ET.parse(tmp_path / 'world.scn').getroot()
+    assert root.find('./environment/ocean/particles').attrib['enabled'] == 'false'
+    assert root.find('./environment/ocean/water').attrib['jerlov'] == '0.1'
 
 
 def test_apply_water_jerlov_updates_scene_and_condition(tmp_path):

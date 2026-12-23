@@ -169,3 +169,11 @@ bash .local/run_echo_short_opts.sh B0_live_opti_echo_omniscan3d_blind_goal_clear
   - 入图：`rtab_links_queued` 28～43、`rtab_links_sent` 18～38（throttled 90～142），`not_in_wm` 2～9，`failed=0`；
   - 测试23 passed。
 - 剩余问题：`sonar_23～27` 仍因 live slab 在路径/目标附近存在成片伪障碍触发 `planning_failures=3` 后底图回退（每轮一次，之后正常到点保持）；这不是 `pose_unsafe_live` 误触发，后续若要消除需单独定位 RTAB 伪障碍来源或调整 live slab 过滤。
+
+### particles 关闭验证（`sonar_28_failed`）
+
+- 为定位 live slab 成片伪障碍，解码 `sonar_27` 的 `/stage3/map/cloud_map`：fallback 时伪障碍格子 `(6.61, 0.07)` 周围 0.35 m 内有 163 个原始点云点，z 分布 -2.73～-0.78 m（97 个落在 slab `[-2.6,-1.8]`），位于无场景物体的开放水域；场景 `world.scn` 为 `<particles enabled="true" />`，判断为 Stonefish 悬浮颗粒（marine snow）造成的立体伪深度点，被 RTAB 累积进 `octomap_full`。
+- 增加 `--no-water-particles` 开关（快照 `world.scn` 将 `particles enabled` 改为 `false`），测试 24 passed；跑 `sonar_28_failed`：
+  - 关闭 particles 后任务未完成：约 29 s 时 FLS safety 触发（0.258 m）后 `scene_contact collision_pillar_side`，pilot 退出2；
+  - 同时 `map_feedback.jsonl` 全为0修正，`unified_map_tf_summary` 出现 `rtab_step_rejections=480`，RTAB 视觉图更新被拒绝；说明关闭 particles 同时削弱了 clear-water 视觉特征/RTAB 图更新，不能直接作为生产修复。
+- 结论：particles 确实是伪障碍来源，但简单关闭会损伤视觉定位；后续应保留 particles，改为过滤 RTAB 立体点云中的颗粒伪点/限制 live slab 对弥散颗粒的累积，或在不清除视觉特征的前提下处理。

@@ -194,6 +194,17 @@ def apply_water_jerlov(conf, jerlov):
     cond_path.write_text(yaml.safe_dump(cond, sort_keys=False, allow_unicode=True))
 
 
+def disable_water_particles(conf):
+    """Disable Stonefish ocean particles in the snapshot world scene."""
+    world = Path(conf) / 'world.scn'
+    tree = ET.parse(world)
+    particles = tree.getroot().find('./environment/ocean/particles')
+    if particles is None:
+        raise ValueError('world.scn has no environment/ocean/particles element')
+    particles.set('enabled', 'false')
+    tree.write(world, encoding='utf-8', xml_declaration=True)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('output', type=Path)
@@ -218,6 +229,8 @@ def main():
     ap.add_argument('--water-jerlov', type=float, default=None,
                     help='override scene water Jerlov coefficient for an isolated turbidity run '
                          '(e.g. 0.20 reference turbid, 0.35 heavy turbid; default keeps scene B0 0.10)')
+    ap.add_argument('--no-water-particles', action='store_true',
+                    help='disable Stonefish ocean particles in the snapshot world scene')
     ap.add_argument('--sonar-factors', choices=('on','map','echo-scan','off'), default='on',
                     help='SVIn2 sonar aiding (default on = restored SonarError Echo range factor; map = Echo+Omniscan3D map-plane factors; echo-scan = Echo range factor + full Echo 2D scan-to-map geometry factors; off for A/B)')
     ap.add_argument('--echo-shadow', action='store_true',
@@ -653,6 +666,8 @@ def main():
         prepare(directory,[*runner.TOPICS,*extra_topics],profile=options.sonar_profile,
                 live_orbit=options.native_fls_orbit)
         apply_water_jerlov(directory, options.water_jerlov)
+        if options.no_water_particles:
+            disable_water_particles(directory)
         if options.native_fls_orbit:
             app = directory/'svin2-application.yaml'
             text = app.read_text()
