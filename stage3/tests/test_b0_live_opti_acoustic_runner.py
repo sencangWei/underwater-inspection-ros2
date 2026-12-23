@@ -40,7 +40,7 @@ def test_global_map_backend_presets_leave_visual_default_unchanged():
             echo_loop_yaw=None, echo_loop_max_translation_correction_m=None,
             echo_loop_max_rotation_correction_rad=None,
             map_fusion_echo_hold_timeout_s=None, echo_rtab_node_tolerance_s=None,
-            map_fusion_echo_weight=None)
+            map_fusion_echo_weight=None, rtabmap_linear_update=None)
         values.update(overrides)
         return Namespace(**values)
 
@@ -56,6 +56,7 @@ def test_global_map_backend_presets_leave_visual_default_unchanged():
     assert visual.map_fusion_echo_hold_timeout_s is None
     assert visual.echo_rtab_node_tolerance_s is None
     assert visual.map_fusion_echo_weight == 0.5
+    assert visual.rtabmap_linear_update is None
 
     sonar = backend_namespace(global_map_backend="sonar_graph")
     resolve_global_map_backend(sonar)
@@ -69,13 +70,14 @@ def test_global_map_backend_presets_leave_visual_default_unchanged():
     assert sonar.map_fusion_echo_hold_timeout_s == 10.0
     assert sonar.echo_rtab_node_tolerance_s == 0.60
     assert sonar.map_fusion_echo_weight == 1.0
+    assert sonar.rtabmap_linear_update == 0.001
 
     explicit = backend_namespace(
         global_map_backend="sonar_graph", sonar_profile="legacy",
         map_fusion_echo_weight=0.25, echo_loop_yaw=False,
         echo_loop_max_translation_correction_m=0.2,
         map_fusion_echo_hold_timeout_s=3.0,
-        echo_rtab_node_tolerance_s=0.4)
+        echo_rtab_node_tolerance_s=0.4, rtabmap_linear_update=0.02)
     resolve_global_map_backend(explicit)
     assert explicit.echo_pose_graph_omni_scans is False
     assert explicit.echo_loop_yaw is False
@@ -84,6 +86,7 @@ def test_global_map_backend_presets_leave_visual_default_unchanged():
     assert explicit.map_fusion_echo_hold_timeout_s == 3.0
     assert explicit.echo_rtab_node_tolerance_s == 0.4
     assert explicit.map_fusion_echo_weight == 0.25
+    assert explicit.rtabmap_linear_update == 0.02
 
 
 def test_apply_water_jerlov_updates_scene_and_condition(tmp_path):

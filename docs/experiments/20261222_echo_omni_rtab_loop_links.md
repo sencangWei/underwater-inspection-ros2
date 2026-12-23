@@ -68,6 +68,25 @@
   - `tests/b0/test_echo_pose_graph_node.py`：RTAB Info/AddLink 服务调用与额外 Omni 扫描合并；
   - `tests/b0` 共 **32 passed**；stage3 runner/nav 相关 **14 passed**。
 
+## 短路线 RTAB 用户闭环入图率提升（20261223）
+
+- 现象：清水声纳主图短路线盲设（`blind_goal_sonar_04/05/06`）中，Echo 选中闭环 133～173 条，但 `rtab_links_not_in_wm` 高达 114～170，实际 `rtab_links_sent` 只有 1～11；RTAB 数据库中 `Node.weight=-9` 的节点达 148/258。
+- 根因：短路线到点后悬停约 100 s，`RGBD/LinearUpdate=0.05` 下悬停期间生成的 RTAB 节点不在 Working Memory（`weight=-9`），而 Echo 选中的闭环大多发生在悬停自环，时间映射落到这些非 WM 节点，被 `add_link` 前置过滤。
+- 修复：
+  - `run_b0_live_opti_acoustic.py` 新增 `--rtabmap-linear-update` 覆盖 `RGBD/LinearUpdate`；
+  - `sonar_graph` 后端预设默认 `RGBD/LinearUpdate=0.001 m`（显式参数可覆盖，`visual_rtab` 保持原 profile 0.05 m 不变）；
+  - 测试更新 `test_global_map_backend_presets_leave_visual_default_unchanged`，22 passed。
+- 验证（清水 `sonar_graph` 盲设 `(7.0, 0.2)`，原速 1×）：
+  - `sonar_08`（显式 0.001）：completed，WM 237/247，queued 169，sent 122，not_in_wm 17，DB Link(type=4)=238 行（119 对双向）；
+  - 预设默认开启后：
+    - `sonar_10_failed`：入图 sent 21/22，但因 Nav2 中途 `empty_path` 未到点（`blind_goal_not_reached`），与入图修复无关；
+    - `sonar_11`：completed，WM 227/231，sent 128/175，not_in_wm 20，type4=254 行；
+    - `sonar_12`：completed，WM 237/243，sent 107/169，not_in_wm 36，type4=198 行；
+    - `sonar_13`：completed，WM 242/243，sent 93/126，not_in_wm 9，type4=164 行；
+    - `sonar_09`：completed，WM 255/257，但该次 Echo 低点数扫描多，未产生候选闭环（selected_closures=0）。
+  - 对比修复前 sent/queued 约 0.6%～6.2%，典型运行提升到 **63%～74%**（`sent/queued`），实际写入 RTAB 的 type=4 双向记录从 18 行提升到 164～254 行；任务成功轮均到点锁存并保持。
+- 局限：悬停自环仍受 Echo 扫描质量影响；`sonar_10_failed` 的 `empty_path` 属于导航重规划失败，不在本项入图修复范围。
+
 ## 局限与下一步
 
 - 仍有一批回环因 RTAB 节点时间容差/Working Memory 失败而未入图；后续可增加 WM 状态判断/重试、调整容差或保持所有节点在工作内存。

@@ -106,6 +106,10 @@ def resolve_global_map_backend(options):
             options.map_fusion_echo_hold_timeout_s = 10.0
         if options.echo_rtab_node_tolerance_s is None:
             options.echo_rtab_node_tolerance_s = 0.60
+        # Short blind routes spend long periods holding; mm-scale threshold
+        # keeps RTAB nodes in WM so Echo hold loops can add user closures.
+        if options.rtabmap_linear_update is None:
+            options.rtabmap_linear_update = 0.001
     elif options.map_fusion_echo_weight is None:
         options.map_fusion_echo_weight = 0.5
     blind = getattr(options, 'blind_goal', None) is not None
@@ -256,6 +260,7 @@ def main():
     ap.add_argument('--rtab-pose-feedback', action='store_true', help='feed RTAB-Map map->odom correction back into pilot pose')
     ap.add_argument('--rtabmap-memory-thr', type=int, default=100, help='RTAB-Map Rtabmap/MemoryThr: max working-memory nodes (0=unlimited; default 100)')
     ap.add_argument('--rtabmap-time-thr', type=float, default=150.0, help='RTAB-Map Rtabmap/TimeThr ms: max map update time before moving nodes to LTM (0=unlimited)')
+    ap.add_argument('--rtabmap-linear-update', type=float, default=None, help='RTAB-Map RGBD/LinearUpdate (m); override profile threshold when set')
     ap.add_argument('--cpu-isolate', action='store_true', help='pin RTAB-Map away from pilot/router/clock CPUs with taskset')
     ap.add_argument('--crate-texture-control', action='store_true', help='box loop only: add fixed crate texture positive control')
     ap.add_argument('--loop-optimize-max-error', type=float, default=6.0, help='RTAB-Map RGBD/OptimizeMaxError (default 6.0 after textured positive-control and untextured false-loop checks)')
@@ -674,6 +679,8 @@ def main():
                 params['Rtabmap/MemoryThr'] = str(options.rtabmap_memory_thr)
             if options.rtabmap_time_thr > 0:
                 params['Rtabmap/TimeThr'] = str(options.rtabmap_time_thr)
+            if options.rtabmap_linear_update is not None:
+                params['RGBD/LinearUpdate'] = str(options.rtabmap_linear_update)
             if options.loop_optimize_max_error is not None:
                 params['RGBD/OptimizeMaxError'] = str(options.loop_optimize_max_error)
             config['/**']['ros__parameters'].update(params)
