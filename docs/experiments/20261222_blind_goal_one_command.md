@@ -265,3 +265,8 @@ bash .local/run_echo_short_opts.sh B0_live_opti_echo_omniscan3d_blind_goal_clear
   - `roundtrip_27`（MaxNodes=30）：slow maps 归零但 ROR 上下文变小导致 1 次 fallback，不采用；
   - `roundtrip_30`（map_always_update=false）：0 fallback、slow maps max 0.37 s、loss 4 次短失锁；
   - `roundtrip_31`（默认含 candidate cap 24）：完成、0 fallback、tracking_loss 仅开头 1 次 0.33 s、Echo p95 94 ms/max 211 ms、RTAB links 33/33、Maps update 仅 1 次>0.5 s。
+  - 默认回归：
+    - `roundtrip_32`：完成、0 fallback、两次到点锁存、loss 2 次（0.27/0.32 s）、Echo p95 79 ms、RTAB links 35、nodes459；
+    - `roundtrip_33`：完成、0 fallback、两次到点锁存、loss 1 次（0.27 s）、Echo p95 117 ms、RTAB links 35、nodes463；
+    - `sonar_35`（单点盲设）：完成、0 fallback、0 tracking_loss、Echo p95 64 ms/max83 ms、RTAB links 37、nodes262、slow maps 最大0.36 s。
+  - 结论：第 2 项收口完成：盲设/往返默认配置下 fallback=0，Echo/RTAB CPU 峰值受控，tracking_loss 仅剩开头短失锁（单点可为 0），63 tests passed。
