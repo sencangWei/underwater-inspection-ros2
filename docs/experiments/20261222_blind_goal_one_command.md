@@ -241,3 +241,9 @@ bash .local/run_echo_short_opts.sh B0_live_opti_echo_omniscan3d_blind_goal_clear
 -  增加 RTAB-only （SVIn2 仍读原始 ，不影响其视觉跟踪），用于过滤 RTAB 双目图像中的颗粒伪点；
 - （median3）：完成、两次到点锁存、tracking_loss 1 次 0.28 s；low_point_scans=114、keyframes243、selected_closures124、RTAB links 43/58 sent、nodes314、type4=84行；
 - 但仍有 1 次  底图回退（pose4.75,-1.68，live_extra62个、最近0.89 m），说明残余 live 伪障碍不是简单单像素颗粒，图像中值滤波不足以根除；该选项默认关闭，仅保留实验入口。
+
+### 第 2 项残余 fallback 收口（20261223）
+
+- 离线用  fallback 时刻  调参：ROR  把 pose 1m 内伪障碍从 107 降到 2、最近0.981m，2D障碍格554→209，同时保留160个真实障碍底图格； 可降到0。
+- 采用： 默认25（2 passes）； 时 Echo→RTAB 用户闭环限流默认5 s、RTAB OMP线程默认2（其他模式仍4；CPU全隔离尝试在run22导致碰撞，已回退）。
+- 验证： 0 fallback/tracking_loss1次0.28s/selected381/links26； fallback0但OMP4下RTAB Maps update 1～4.85s拖慢SVIn2，返航保持期多次stale超8s fail；（OMP2）完成、0 fallback、loss0.27s、links12；（默认OMP2）完成、0 fallback、loss0.20s、selected315、links16/16。默认组合下19/20/21/23/24连续fallback=0，27 passed。
