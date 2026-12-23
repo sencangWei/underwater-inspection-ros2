@@ -256,6 +256,10 @@ def main():
                     help='override maximum accepted acoustic loop translation innovation (sonar_graph preset 0.30 m)')
     ap.add_argument('--echo-loop-max-rotation-correction-rad', type=float, default=None,
                     help='override maximum accepted acoustic loop yaw innovation (sonar_graph preset 0.15 rad)')
+    ap.add_argument('--echo-min-intensity', type=float, default=None,
+                    help='override Echo/Omni point minimum intensity (default 30)')
+    ap.add_argument('--echo-loop-max-yaw-diff-deg', type=float, default=None,
+                    help='override Echo loop candidate max raw yaw difference in degrees (default 75)')
     ap.add_argument('--map-fusion-echo-hold-timeout-s', type=float, default=None,
                     help='fallback to RTAB when Echo correction has not updated for this many seconds (sonar_graph preset 10 s; default off)')
     ap.add_argument('--echo-rtab-node-tolerance-s', type=float, default=None,
@@ -408,6 +412,8 @@ def main():
             options.fls_safety_trigger = 0.30
         if options.fls_safety_clear is None:
             options.fls_safety_clear = 0.42
+        if options.blind_round_trip and options.echo_loop_max_yaw_diff_deg is None:
+            options.echo_loop_max_yaw_diff_deg = 180.0
     if (options.echo_pose_graph_feedback or options.echo_pose_graph_rtab_links
             or options.echo_pose_graph_omni_scans):
         options.echo_pose_graph = True
@@ -622,6 +628,11 @@ def main():
             if options.echo_rtab_link_min_interval_s is not None:
                 echo_loop_args += ['--rtab-link-min-interval-s',
                                    str(options.echo_rtab_link_min_interval_s)]
+            if options.echo_min_intensity is not None:
+                echo_loop_args += ['--min-intensity', str(options.echo_min_intensity)]
+            if options.echo_loop_max_yaw_diff_deg is not None:
+                echo_loop_args += ['--loop-max-yaw-diff-deg',
+                                   str(options.echo_loop_max_yaw_diff_deg)]
             jobs_out['echo_pose_graph'] = [
                 sys.executable, str(ROOT/'src/b0/adapters/ros2/echo_pose_graph_node.py'),
                 '--scan-topic', '/b0/sensors/sonar/echo/scan',

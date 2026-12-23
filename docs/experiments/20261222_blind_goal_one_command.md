@@ -204,3 +204,17 @@ bash .local/run_echo_short_opts.sh B0_live_opti_echo_omniscan3d_blind_goal_clear
   - tracking_loss：01 为 2 次（含返航保持期 5.97 s 长恢复），02/03 各 1 次（0.29/0.27 s）；
   - 回环/入图：01 有 455 keyframes、54 selected_closures、返航段 Echo loops=21、`rtab_links_sent=18/22`、RTAB type4=36 行（18 对）；02 为 161 keyframes、4 closures、loops=106、RTAB links=2；03 因 Echo 扫描低点数偏高（2092/2810）keyframes=136、closures=0、RTAB links=0；
   - 02/03 途中各有一次 `planning_failures` 底图回退后恢复完成（03 fallback 时仍有 230 个 live 伪障碍，说明 ROR 对更长时程累积伪障碍只能部分抑制，后续可继续调 ROR 参数/源头过滤）。
+
+### Echo 低点数与往返闭环改进（20261223）
+
+- 诊断：
+  - `roundtrip_02/03` 的 `low_point_scans` 为 1962/2092（约 70%），但轨迹 trace 显示这主要是静止悬停、朝开阔水域时 Echo/Omni 窄垂直视场回波少造成的；行驶段 keyframe 基本满帧（02 约 160 个，03 约 136 个）。
+  - 用 `roundtrip_04` 验证 `--echo-min-intensity 18`：`low_point_scans` 仍 1967，说明不是强度阈值30导致的，真正较少的是物理回波。
+  - 用 bag 里程计和 keyframe 时间对应分析：`roundtrip_04` 返航63个 keyframe 与出航99个 keyframe 中，距离≤0.8 m 的候选377对，但 yaw 差中位约130°，被 `loop_max_yaw_diff_rad=75°` 挡到只剩8对，才是往返闭环起不来的主因。
+- 修复：
+  - `echo_pose_graph_node.py` 增加 `--loop-max-yaw-diff-deg`、`--min-intensity` 可配置参数；
+  - `run_b0_live_opti_acoustic.py` 增加 `--echo-loop-max-yaw-diff-deg`，并让 `--blind-round-trip` 默认把回环候选航向差门限放宽到 **180°**（ICP inlier/残差/修正门限仍保留）。
+- 验证：
+  - `roundtrip_05`（显式 180°，min_intensity18）：候选439、接受15、selected_closures=7、RTAB links 3，完成，unified 最大平移偏差0.02 m；
+  - `roundtrip_06`（默认 180°，min_intensity30）：完成、两次到点锁存起点；候选424、接受152、selected_closures=13、RTAB links 2（queued3, failed0），unified 最大平移偏差0.078 m、旋转0.0032 rad；
+  - 结论：回程反向航向不再被门限挡死，往返闭环恢复；`low_point_scans` 高仍是静止悬停窄视场的固有现象，不影响行驶段闭环。
