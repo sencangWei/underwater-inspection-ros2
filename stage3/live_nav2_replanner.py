@@ -231,6 +231,28 @@ class LiveNav2Replanner(Node):
             self.pose = tuple((R.apply(t2) + t)[:2])
             self.pose_wall = time.monotonic()
 
+    def live_unsafe_fallback_reason(self, nav_safe):
+        if self.live_fallback or self.base_fallback_after <= 0:
+            return None
+        base_nav_safe = safe_mask(self.base, self.res,
+                                  min(0.20, float(self.args.clearance)))
+        if (self.pose is not None
+                and not self.point_safe(nav_safe, self.pose)
+                and self.point_safe(base_nav_safe, self.pose)):
+            return 'pose_unsafe_live'
+        if (self.goal is not None
+                and not self.point_safe(nav_safe, self.goal)
+                and self.point_safe(base_nav_safe, self.goal)):
+            return 'goal_unsafe_live'
+        return None
+
+    def fallback_to_base(self, reason):
+        self.live_fallback = True
+        self._event('nav2_base_fallback', reason=reason,
+                    failures=self.consecutive_replan_failures)
+        self.publish_map(self.base.copy())
+        self.last_map_pub = time.monotonic()
+
     def combined(self):
         g = self.base.copy()
         if self.args.no_live_overlay or self.live_fallback:
@@ -441,15 +463,19 @@ class LiveNav2Replanner(Node):
                     self.consecutive_replan_failures += 1
                     if (self.base_fallback_after > 0
                             and self.consecutive_replan_failures >= self.base_fallback_after):
-                        self.live_fallback = True
-                        self._event('nav2_base_fallback',
-                                    failures=self.consecutive_replan_failures)
+                        self.fallback_to_base('planning_failures')
         pose_fresh = (self.pose is not None and time.monotonic() - self.pose_wall <= 0.6)
         if not (self.client.server_is_ready() and pose_fresh and self.goal is not None):
             return
         if self.goal_future is not None or self.result_future is not None:
             return
         nav_safe = safe_mask(g, self.res, min(0.20, float(self.args.clearance)))
+        fallback_reason = self.live_unsafe_fallback_reason(nav_safe)
+        if fallback_reason is not None:
+            self.fallback_to_base(fallback_reason)
+            g = self.base.copy()
+            safe = safe_mask(g, self.res, self.args.clearance)
+            nav_safe = safe_mask(g, self.res, min(0.20, float(self.args.clearance)))
         if not self.point_safe(nav_safe, self.pose):
             # Outside the mapped navigable area (e.g. still on the entry apron);
             # keep following the initial path until the robot enters the map.

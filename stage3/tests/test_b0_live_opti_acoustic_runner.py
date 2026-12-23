@@ -161,3 +161,10 @@ def test_feedback_patch_compiles_and_adds_pair_grace_diagnostics():
     assert "GOAL_HOLD_DEADBAND_M" in patched
     assert "blind_goal_not_reached" in patched
     assert "self.tick-self.pause_source_ns>(8 if" in patched
+
+
+def test_live_replanner_falls_back_when_live_overlay_blocks_pose_or_goal():
+    src = (ROOT / "stage3/live_nav2_replanner.py").read_text()
+    assert "pose_unsafe_live" in src
+    assert "goal_unsafe_live" in src
+    assert "self.fallback_to_base(fallback_reason)" in src

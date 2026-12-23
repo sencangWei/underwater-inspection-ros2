@@ -134,3 +134,17 @@ bash .local/run_echo_short_opts.sh B0_live_opti_echo_omniscan3d_blind_goal_clear
   - `blind_goal_clear_34～39`（`glGetBufferSubData` 阶段）6/6 完成；
   - 最终 `glGetTexImage` 主机内存方案后，清水声纳主图 `blind_goal_sonar_04/05/06` **3/3 完成**，Stonefish 均退出 0，Echo 帧 1592～1616、Omni 两路各约1593～1618帧，均 decode_errors=0；tracking_loss 各 1 次、累计暂停 0.47/0.28/0.23 s，到点锁存 `[7.0, -0.2]` 并保持到 `task_finished`。
   - `blind_goal_sonar_01/03` 也完成；`sonar_02` 是最终 PBO 修复前的 `-11` 崩溃（与最终方案无关）。
+
+### 空路径 / live overlay 死锁修复（`sonar_10_failed`）
+
+- 现象：`blind_goal_sonar_10_failed` 在 `x≈5.69` 处 Nav2 多次出现 `goal is occupied with no tolerance` / `no valid path found`，pilot 收到空路径后进入保持，重规划器随后因 live overlay 把当前位姿判不安全而不再发请求，形成死锁，最终 `blind_goal_not_reached`。
+- 根因：`live_nav2_replanner.py` 的 `base_fallback_after_failures=3` 只统计连续失败，中间短暂成功会清零，所以从未触发底图回退；`point_safe(nav_safe, pose)` 为假时直接 return，即使底图该位姿安全也不尝试回退。
+- 修复：
+  - 新增 `live_unsafe_fallback_reason()`：live overlay 判定当前位姿或目标点不安全、但底图对应位置安全时返回 `pose_unsafe_live` / `goal_unsafe_live`；
+  - 新增 `fallback_to_base(reason)`：切换 `live_fallback=True`、记录 `nav2_base_fallback` 并立即发布底图；原连续失败回退复用此方法；
+  - 切换后重算安全栅格并继续重规划。
+- 验证 `blind_goal_sonar_14/15/16`：
+  - **3/3 完成**，每轮均触发一次 `nav2_base_fallback reason=pose_unsafe_live` 后恢复导航并到点锁存保持；
+  - tracking_loss 分别为 5/4/2 次全部恢复，累计暂停 9.53/5.98/3.34 s，Stonefish 均退出 0；
+  - 入图保持高：`rtab_links_sent` 为 119/185、104/149、83/139，`rtab_links_failed=0`，WM 节点 232/228/220；
+  - 测试 23 passed。
