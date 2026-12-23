@@ -2,6 +2,7 @@
 
 import os
 from pathlib import Path
+import re
 import sys
 from types import ModuleType
 
@@ -129,6 +130,16 @@ def patch_pilot_feedback(source):
     if source.count(finish_old) != 1:
         raise ValueError('unexpected frozen pilot task completion site')
     source = source.replace(finish_old, finish_new, 1)
+    recovery_pattern = (r"(            elif self\.tick-self\.pause_source_ns>)"
+                        r"2"
+                        r"(\*NS or self\.tick-self\.started>)"
+                        r"(\d+\*NS:)")
+    recovery_new = (r"\1(8 if (globals().get('NAV_ROUTE') is not None and "
+                    r"getattr(globals().get('NAV_ROUTE'),'GOAL_HOLD_LOCAL',None) is not None) "
+                    r"else 2)\2\3")
+    source, count = re.subn(recovery_pattern, recovery_new, source, count=1)
+    if count != 1:
+        raise ValueError('unexpected frozen pilot recovery timeout site')
     return source
 
 

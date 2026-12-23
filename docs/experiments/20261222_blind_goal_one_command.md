@@ -114,3 +114,9 @@ bash .local/run_echo_short_opts.sh B0_live_opti_echo_omniscan3d_blind_goal_clear
 - 修复：偏离超过 1.2 m 时返回当前路径上的最近投影点（`proj`）及对应深度插值，新增单测。
 - 另修复：Stonefish 加载画面线程里的 `SDL_GL_SwapWindow` 也纳入 `STAGE1_SKIP_GL_SWAP`，解决偶发启动加载阶段 `-11`。
 - 验证：`26/27/28/29` 均在路径跟踪修复后完成并到点保持；`25` 是加载画面 swap 修复前的崩溃；`30` 到点成功后因末尾一次持续 >2 s 的 `stale_source_stamp` 触发 `bench_reference_recovery_not_available`，未再出现路径跟踪偏离/`survey_corridor_exceeded`。
+
+### 末尾保持期 stale 恢复失败修复
+
+- `30` 末尾数据：`stale_source_stamp` 从 1639.16 持续到 1640.4（约 1.3 s），1641.0 起有效状态恢复；pilot 需要连续 2 个新有效状态才能恢复，总恢复时间约 2.1 s，刚好超过 per-loss 的 2 s 上限。
+- pilot 补丁：目标保持锁存期间（`NAV_ROUTE.GOAL_HOLD_LOCAL is not None`）单个 loss 的恢复等待从 2 s 放宽到 8 s；期间仍发送零推进/压力定深，运动阶段仍维持 2 s fail-closed。超过 8 s 仍报 `bench_reference_recovery_not_available`。
+- 验证：`blind_goal_clear_31/32` 均完成并到点保持（loss 各 1 次、暂停分别 0.56/0.27 s）；`33` 是 Stonefish 运行中 `-11` 崩溃（不是 stale 恢复逻辑）。
