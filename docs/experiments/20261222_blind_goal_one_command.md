@@ -120,3 +120,14 @@ bash .local/run_echo_short_opts.sh B0_live_opti_echo_omniscan3d_blind_goal_clear
 - `30` 末尾数据：`stale_source_stamp` 从 1639.16 持续到 1640.4（约 1.3 s），1641.0 起有效状态恢复；pilot 需要连续 2 个新有效状态才能恢复，总恢复时间约 2.1 s，刚好超过 per-loss 的 2 s 上限。
 - pilot 补丁：目标保持锁存期间（`NAV_ROUTE.GOAL_HOLD_LOCAL is not None`）单个 loss 的恢复等待从 2 s 放宽到 8 s；期间仍发送零推进/压力定深，运动阶段仍维持 2 s fail-closed。超过 8 s 仍报 `bench_reference_recovery_not_available`。
 - 验证：`blind_goal_clear_31/32` 均完成并到点保持（loss 各 1 次、暂停分别 0.56/0.27 s）；`33` 是 Stonefish 运行中 `-11` 崩溃（不是 stale 恢复逻辑）。
+
+### 33 的 Stonefish -11 再定位与修复
+
+- 用完整 core + 匹配 Mesa 库还原栈，发现真正崩溃点不是 `glFlush`，而是：
+  - `OpenGLFLS::UpdateTransform()` → `glMapBuffer(GL_PIXEL_PACK_BUFFER, GL_READ_ONLY)` → Mesa 25.0.7 D3D12 `libgallium +0xce022c`；
+  - 之前的 skip `glFlush` / `glSwap` 只规避了窗口呈现路径，没有规避 FLS 的 PBO 映射读回路径。
+- 修改本地 `OpenGLFLS.cpp`：
+  - 用同步 `glGetBufferSubData` 从 `displayPBO_` / `outputPBO_` 读回，检查 GL error 后再 `PublishFrameSample`；
+  - 不再调用 `glMapBuffer` / `glUnmapBuffer`。
+- 重新编译安装 `.local/stage2-sample-clock-fls/core-install/lib/libStonefish.so`（备份 `.local/backups/pbo-readback-20261223/`）。
+- 验证 `blind_goal_clear_34/35/36`：**3/3 完成**，Stonefish 均退出 0，Echo 帧有效、到点锁存并保持；tracking_loss 分别 1/2/1 次且全部恢复，累计暂停 0.28/0.78/0.47 s，无 `nav_plan_stop` 导致失败。
