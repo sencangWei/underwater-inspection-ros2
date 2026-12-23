@@ -396,7 +396,11 @@ def reference(anchor, elapsed):
         if math.dist(cur_l, goal_l) <= GOAL_ARRIVAL_M:
             z_goal = (-PLAN_Z_STAGE[-1] if PLAN_STAGE and PLAN_Z_STAGE
                       else (LAST_LOCAL_Z if LAST_LOCAL_Z is not None else z))
-            yaw_goal = CURRENT_LOCAL[2] if CURRENT_LOCAL is not None else float(anchor[3])
+            home_goal = (len(GOALS_STAGE) > 1
+                         and math.dist(GOAL_STAGE, GOALS_STAGE[-1]) <= 0.05)
+            yaw_goal = (float(anchor[3]) if home_goal
+                        else (CURRENT_LOCAL[2] if CURRENT_LOCAL is not None
+                              else float(anchor[3])))
             GOAL_HOLD_LOCAL = np.array([goal_l[0], goal_l[1], float(z_goal), float(yaw_goal)])
             LAST_LOCAL_Z = float(z_goal)
             LAST_GOAL_HOLD_RESET_S = elapsed

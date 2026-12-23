@@ -224,3 +224,14 @@ bash .local/run_echo_short_opts.sh B0_live_opti_echo_omniscan3d_blind_goal_clear
     - 08/09：候选240/381，但 ICP 接受0、selected0、RTAB links0；
     - 08 离线回放诊断：240 个候选中 210 个 `init_match`（初始位姿下 0.3 m 内匹配不足）、20 个 Hessian 条件数失败、9 个步长超限、1 个法向过滤失败；说明反向视角时 keyframe 点云与 raw odom 初值重叠不足，闭环稳定性仍受初始 ICP 对齐/点云视角差异限制。
     - 结论：往返任务执行和返航锁存稳定，但 Echo 反向闭环入图还不是每轮稳定，后续需要改 ICP 初始化/多视角点云匹配策略。
+
+### 返航起点恢复初始 yaw 修复反向闭环（20261223）
+
+- 根因：Echo/Omni 都只覆盖前向半空间（Echo ±60°、Omni ±90°），返航时朝向与去程相反，点云天然重叠不足；仅放宽航向门限无法稳定匹配。
+- 修复：`live_opti_acoustic_nav_route.py` 在 `--blind-round-trip` 返回最终起点锁存时，把目标 yaw 设为初始 `anchor[3]`（起点重新面向出发方向），使终点保持时重新看到与出发相同的场景，形成同视角闭环。
+- 验证 `roundtrip_10/11/12`（默认 180° 往返回环门限）：
+  - **3/3 完成**并两次到点锁存，返航回起点 yaw 均恢复到约 0；
+  - `low_point_scans` 从之前 1885～2093 降到 145～169；
+  - keyframes 518～524、candidate_pairs 55124～62451、accepted_pairs 17197～43360、selected_closures 319～369；
+  - RTAB links `sent` 36/39/38（queued 86/74/80，failed0），type4 链接 72/76/70 行；
+  - tracking_loss 01/11/12 为 1/1/3 次（均为开头短失锁 0.26～0.37 s）；11/12 途中各有一次底图回退后恢复；unified 最大平移偏差 0.188/0.305/0.355 m，旋转 ≤0.019 rad。
