@@ -131,3 +131,4 @@ bash .local/run_echo_short_opts.sh B0_live_opti_echo_omniscan3d_blind_goal_clear
   - 不再调用 `glMapBuffer` / `glUnmapBuffer`。
 - 重新编译安装 `.local/stage2-sample-clock-fls/core-install/lib/libStonefish.so`（备份 `.local/backups/pbo-readback-20261223/`）。
 - 验证 `blind_goal_clear_34/35/36`：**3/3 完成**，Stonefish 均退出 0，Echo 帧有效、到点锁存并保持；tracking_loss 分别 1/2/1 次且全部恢复，累计暂停 0.28/0.78/0.47 s，无 `nav_plan_stop` 导致失败。
+- 追加 `37/38/39` 三轮：**3/3 完成**，Stonefish 均退出 0，到点锁存 `[7.0, -0.2]` 并保持到 `task_finished`；tracking_loss 各 1 次、累计暂停 0.27/0.28/0.27 s。合并 `34～39` 为 **6/6 连续完成**。
