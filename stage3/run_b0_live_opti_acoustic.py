@@ -223,6 +223,16 @@ def disable_water_particles(conf):
     tree.write(world, encoding='utf-8', xml_declaration=True)
 
 
+def enable_imu_propagated_state(conf):
+    """Publish IMU-propagated SVIn2 state at IMU rate with covariance snapshot."""
+    app = Path(conf) / 'svin2-application.yaml'
+    text = app.read_text()
+    if text.count('  publishImuPropagatedState: false\n') != 1:
+        raise ValueError('unexpected publishImuPropagatedState before override')
+    app.write_text(text.replace('  publishImuPropagatedState: false\n',
+                                '  publishImuPropagatedState: true\n'))
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('output', type=Path)
@@ -309,6 +319,8 @@ def main():
                     help='RTAB-Map GridGlobal/MaxNodes: nearest nodes used to assemble live global map (0=all)')
     ap.add_argument('--rtabmap-update-error', type=float, default=None,
                     help='RTAB-Map GridGlobal/UpdateError pose-change threshold for full map rebuild (m)')
+    ap.add_argument('--svin2-imu-propagated-state', action='store_true',
+                    help='publish SVIn2 IMU-propagated state at IMU rate with covariance snapshot')
     ap.add_argument('--rtabmap-map-always-update', action=argparse.BooleanOptionalAction,
                     default=None, help='RTAB-Map map_always_update override (default true)')
     ap.add_argument('--rtabmap-omp-threads', type=int, default=None, help='OMP_NUM_THREADS for RTAB-Map process (default 4)')
@@ -729,6 +741,8 @@ def main():
         apply_water_jerlov(directory, options.water_jerlov)
         if options.no_water_particles:
             disable_water_particles(directory)
+        if options.svin2_imu_propagated_state:
+            enable_imu_propagated_state(directory)
         if options.native_fls_orbit:
             app = directory/'svin2-application.yaml'
             text = app.read_text()

@@ -119,6 +119,14 @@ def test_disable_water_particles_updates_snapshot(tmp_path):
     assert root.find('./environment/ocean/water').attrib['jerlov'] == '0.1'
 
 
+def test_enable_imu_propagated_state_updates_snapshot(tmp_path):
+    from run_b0_live_opti_acoustic import enable_imu_propagated_state
+    (tmp_path / 'svin2-application.yaml').write_text(
+        'publishing_options:\n  publishImuPropagatedState: false\n  publish_rate: 10\n')
+    enable_imu_propagated_state(tmp_path)
+    assert '  publishImuPropagatedState: true\n' in (tmp_path / 'svin2-application.yaml').read_text()
+
+
 def test_apply_water_jerlov_updates_scene_and_condition(tmp_path):
     import yaml
     from run_b0_live_opti_acoustic import apply_water_jerlov

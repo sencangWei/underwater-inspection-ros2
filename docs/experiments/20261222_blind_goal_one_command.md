@@ -277,3 +277,19 @@ bash .local/run_echo_short_opts.sh B0_live_opti_echo_omniscan3d_blind_goal_clear
 - 35 s 周期“全系统停顿 2.8 s”核查：WSL 主机侧时钟监控显示窗口内 `time.time()` 跳 1～2.6 s、`time.monotonic()` 仅前进 0.02 s；WSL 空闲态同样重复。该现象是 WSL/Hyper-V 对 CLOCK_REALTIME 的校正跳变，不是仿真/控制停顿；`/clock` 仿真时钟与 monotonic 连续，pilot/Nav2/RViz 用仿真时钟不受影响，仅影响 bag/日志墙钟时间戳；`run35` 中 2.96 s 的 RTAB `Maps update` 也恰与墙钟跳变重合，属计时假象。
 - 验证：`run35` tracking_loss 0 次、`sonar_35` 0 次；`roundtrip_32/33` 各 1～2 次短失锁（0.27～0.32 s）；27 passed。
 - 墙钟跳变根因修复：WSL 内 Hyper-V `hv_utils` 隐式 timesync 与 `systemd-timesyncd` 周期性 step `CLOCK_REALTIME`。新增 `.local/fix_wsl_clock.sh` 并在 `.local/run_echo_short_opts.sh` 启动前调用：关闭 `timesync_implicit`、停用 `systemd-timesyncd`、使用 `hyperv_clocksource_tsc_page`。修复后连续 45～70 s 监控无墙钟跳变，WSL 与 Windows 时间差稳定约 8 ms；`sonar_38` 端到端 `clock gaps=[]`、任务完成、0 fallback、0 tracking_loss、Echo p95 67 ms、RTAB links 41。
+
+### SVIn2 IMU 传播状态消掉 0.2～0.3 s 短失锁（20261224）
+
+- 现象根因：SVIn2 仅在 10 Hz 相机优化帧发布位姿，输出延迟基准 130～170 ms、帧间隔 100 ms 形成锯齿峰值约 230 ms，250 ms 反馈年龄合同只剩 20～30 ms 余量；单帧处理稍晚就触发 `stale_source_stamp`，pilot 自动恢复但会短暂停顿 0.2～0.3 s。
+- 试过相机 15/20 Hz：p99 略降到 200/190 ms，但仍有 1 次约 0.3 s 短失锁且 20 Hz 负载更高，已回退，默认保持 10 Hz。
+- 采用标准做法：在 `stage3/native_sonar/build.py` 中 patch `ThreadedKFVio.cpp` / `okvis_node.cpp`：
+  - 每次优化计算 `stage2StateMarginals` 后把 `Stage2PoseCov/Stage2SpeedCov/valid/ms` 快照随 optimized state 一起保存；
+  - IMU 传播帧（`publishImuPropagatedState: true`）在 `imuConsumerLoop` 复制该快照并附带在 `OptimizationResults`，`publisherLoop` 让 100 Hz odometry 与 100 Hz `stage2_state_quality` 同时间戳成对发布；
+  - 放开 `okvis_node.cpp` 中拒绝 propagated state 的 covariance ABI 检查（仍保留固定世界速度/IMU 共位检查）；
+  - acceptance 源码树保持原样，补丁在 build.py 的构建副本中应用。
+- Runner 新增 opt-in 开关 `--svin2-imu-propagated-state`（`enable_imu_propagated_state()` 将 snapshot YAML 的 `publishImuPropagatedState` 改 true）；默认二进制 `.local/okvis-echo-omni/okvis_node` 已重编包含该能力。
+- 验证：
+  - `sonar_41`：任务完成、0 fallback、**0 tracking_loss**，反馈延迟 p50 10 ms / p99 20 ms / max 20 ms，odometry 与 quality 均 100 Hz 且逐条配对 15724/15724；
+  - `roundtrip_37`：往返完成、两次到点锁存、0 fallback、**0 tracking_loss**，延迟 p50 10 ms / p99 20 ms，Echo p95 106 ms、RTAB links 34/34；
+  - `sonar_42`（重编后的默认二进制）：完成、0 fallback、**0 tracking_loss**，延迟 p50 10 ms / p99 20 ms / max 20 ms，odometry/quality 15707/15707。
+- 注意/后续：当前传播帧复用最近一次 10 Hz 优化协方差快照（≤0.1 s 未额外膨胀），优化帧位姿与旧配置一致；100 Hz 反馈使 `feedback.jsonl` 明显变大（单点约 47 MB、往返约 82 MB），后续若上真机需按需限流 trace/日志；默认仍为 opt-in，确认需要后可将盲设/往返默认切到该开关。

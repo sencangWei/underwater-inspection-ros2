@@ -170,6 +170,64 @@ def patch_estimator(source):
     return '#include "sonar_map.hpp"\n' + est.replace(marker, insert + marker)
 
 
+def patch_threaded(source):
+    text = source.read_text()
+    replacements = [
+        ('}  // namespace\n#endif\n\n#ifdef USE_MOCK\n', '''}  // namespace
+#endif
+
+namespace {
+std::mutex g_stage2_cov_mutex;
+ThreadedKFVio::Stage2PoseCov g_stage2_pose_cov = ThreadedKFVio::Stage2PoseCov::Zero();
+ThreadedKFVio::Stage2SpeedCov g_stage2_speed_cov = ThreadedKFVio::Stage2SpeedCov::Zero();
+bool g_stage2_cov_valid = false;
+double g_stage2_cov_ms = 0.;
+}  // namespace
+
+#ifdef USE_MOCK
+'''),
+        ('''      result.onlyPublishLandmarks = false;
+      optimizationResults_.PushNonBlockingDroppingIfFull(result, 1);''', '''      result.onlyPublishLandmarks = false;
+      {
+        std::lock_guard<std::mutex> covLock(g_stage2_cov_mutex);
+        result.stage2PoseCov = g_stage2_pose_cov;
+        result.stage2SpeedCov = g_stage2_speed_cov;
+        result.stage2CovValid = g_stage2_cov_valid;
+        result.stage2CovMs = g_stage2_cov_ms;
+      }
+      optimizationResults_.PushNonBlockingDroppingIfFull(result, 1);'''),
+        ('      if (stage2Quality_ && !parameters_.publishing.publishImuPropagatedState) {',
+         '      if (stage2Quality_) {'),
+        ('''        lastOptimizedStateTimestamp_ = frame_pairs->timestamp();
+
+#ifndef USE_MOCK''', '''        lastOptimizedStateTimestamp_ = frame_pairs->timestamp();
+        {
+          std::lock_guard<std::mutex> covLock(g_stage2_cov_mutex);
+          g_stage2_pose_cov = result.stage2PoseCov;
+          g_stage2_speed_cov = result.stage2SpeedCov;
+          g_stage2_cov_valid = result.stage2CovValid;
+          g_stage2_cov_ms = result.stage2CovMs;
+        }
+
+#ifndef USE_MOCK'''),
+    ]
+    for old, new in replacements:
+        assert text.count(old) == 1, old[:80]
+        text = text.replace(old, new)
+    return text
+
+
+def patch_okvis_node(source):
+    text = source.read_text()
+    old = '''        parameters.publishing.velocitiesFrame != okvis::FrameName::Wc ||
+        parameters.publishing.publishImuPropagatedState) {
+      LOG(ERROR) << "Stage 2 marginal ABI requires fixed-frame world velocity, colocated IMU, optimized states";'''
+    new = '''        parameters.publishing.velocitiesFrame != okvis::FrameName::Wc) {
+      LOG(ERROR) << "Stage 2 marginal ABI requires fixed-frame world velocity and colocated IMU";'''
+    assert text.count(old) == 1
+    return text.replace(old, new)
+
+
 def build():
     out = ROOT / '.local/okvis-echo-omni'
     out.mkdir(parents=True, exist_ok=True)
@@ -195,6 +253,21 @@ def build():
                 obuild / 'okvis/okvis_ceres/CMakeFiles/okvis_ceres.dir/flags.make', out)
     shutil.copyfile(obuild / 'okvis/okvis_ceres/libokvis_ceres.a', out / 'libokvis_ceres.a')
     subprocess.run(['ar', 'rs', str(out / 'libokvis_ceres.a'), str(out / 'Estimator.cpp.o')], check=True)
+
+    cpp = out / 'ThreadedKFVio.cpp'
+    cpp.write_text(patch_threaded(
+        accept / 'src/okvis_ros/okvis/okvis_multisensor_processing/src/ThreadedKFVio.cpp'))
+    compile_cpp(cpp, out / 'ThreadedKFVio.cpp.o',
+                obuild / 'okvis/okvis_multisensor_processing/CMakeFiles/okvis_multisensor_processing.dir/flags.make', out)
+    shutil.copyfile(obuild / 'okvis/okvis_multisensor_processing/libokvis_multisensor_processing.a',
+                    out / 'libokvis_multisensor_processing.a')
+    subprocess.run(['ar', 'rs', str(out / 'libokvis_multisensor_processing.a'),
+                    str(out / 'ThreadedKFVio.cpp.o')], check=True)
+
+    cpp = out / 'okvis_node.cpp'
+    cpp.write_text(patch_okvis_node(accept / 'src/okvis_ros/src/okvis_node.cpp'))
+    compile_cpp(cpp, out / 'okvis_node.cpp.o',
+                obuild / 'CMakeFiles/okvis_node.dir/flags.make', out)
 
     link = (obuild / 'CMakeFiles/okvis_node.dir/link.txt').read_text().split()
     target = out / 'okvis_node'
@@ -222,6 +295,10 @@ def build():
             mapped.append(str(out / 'libokvis_ros_lib.a'))
         elif token.endswith('okvis/okvis_ceres/libokvis_ceres.a'):
             mapped.append(str(out / 'libokvis_ceres.a'))
+        elif token.endswith('libokvis_multisensor_processing.a'):
+            mapped.append(str(out / 'libokvis_multisensor_processing.a'))
+        elif token.endswith('okvis_node.cpp.o'):
+            mapped.append(str(out / 'okvis_node.cpp.o'))
         elif token == 'okvis_node':
             mapped.append(str(target))
         else:
@@ -250,8 +327,10 @@ def build():
     meta = dict(binary=str(target), sha256=sha(target),
                 subscriber_sha256=sha(out / 'Subscriber.cpp'),
                 estimator_sha256=sha(out / 'Estimator.cpp'),
+                threaded_kfvio_sha256=sha(out / 'ThreadedKFVio.cpp'),
+                okvis_node_sha256=sha(out / 'okvis_node.cpp'),
                 geometry_sha256=sha(out / 'sonar_geometry.hpp'),
-                base='acceptance source + optimized build objects')
+                base='acceptance source + optimized build objects + IMU propagation covariance snapshot')
     (out / 'build.json').write_text(json.dumps(meta, indent=2) + '\n')
     print(json.dumps(meta, indent=2))
 
