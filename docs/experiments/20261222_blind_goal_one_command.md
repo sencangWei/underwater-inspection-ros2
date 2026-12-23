@@ -148,3 +148,7 @@ bash .local/run_echo_short_opts.sh B0_live_opti_echo_omniscan3d_blind_goal_clear
   - tracking_loss 分别为 5/4/2 次全部恢复，累计暂停 9.53/5.98/3.34 s，Stonefish 均退出 0；
   - 入图保持高：`rtab_links_sent` 为 119/185、104/149、83/139，`rtab_links_failed=0`，WM 节点 232/228/220；
   - 测试 23 passed。
+- 追加 `blind_goal_sonar_17/18/19`：
+  - **3/3 完成**，均触发 `nav2_base_fallback reason=pose_unsafe_live` 后恢复并到点锁存保持，Stonefish 均退出 0；
+  - tracking_loss 分别 3/1/1 次全部恢复，累计暂停 8.50/0.24/0.30 s；
+  - `rtab_links_sent` 为 76/153、121/176、129/171，`rtab_links_failed=0`，WM 节点 221/215/222，type4 链接 150/242/238 行。
