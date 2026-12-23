@@ -186,4 +186,7 @@ bash .local/run_echo_short_opts.sh B0_live_opti_echo_omniscan3d_blind_goal_clear
   - `stage3/live_nav2_replanner.py` 在 2D 投影前执行 3D ROR（默认 `--slab-ror-radius 0.20 --slab-ror-min-neighbors 16 --slab-ror-passes 2`）；
   - `stage3/run_b0_live_opti_acoustic.py` 增加对应 `--nav-slab-ror-*` 参数并传给 replanner；
   - 单测 `test_radius_outlier_filter_keeps_dense_surface_and_drops_particles`，25 passed。
-- 清理：E 盘 `evidence/phase3/*/raw` 旧录包已清理（保留 `sonar_27` raw 和所有 summary/config/db），`local-b0` 保留；`sonar_29` live 验证待跑。
+- 清理：E 盘 B0 磁盘内 `evidence/phase3/*/raw` 旧录包已清理 415.2 GB（保留 `sonar_27` raw 和所有 summary/config/db），`evidence/local-b0` 保留；同时 `e2fsck` 修复了满盘导致的 B0 ext4 `emergency_ro`。
+- live 验证：
+  - `sonar_30`：完成；ROR 后 fallback 时 goal 附近 live 伪障碍由原 152 个降到 **1 个**，但到点后 Nav2 返回 `status=4 points=1` 被误计为连续规划失败，触发一次 `planning_failures` 回退；
+  - 增加“目标 0.25 m 内跳过周期重规划”后 `sonar_31`：**完成，无任何 `nav2_base_fallback`**，`nav2_replan_failed=1`，tracking_loss 仅开头 1 次（0.19 s），到点锁存 `[7.0, -0.2]` 并保持；25 passed。

@@ -512,6 +512,11 @@ class LiveNav2Replanner(Node):
             return
         if self.goal_future is not None or self.result_future is not None:
             return
+        if math.dist(self.pose, self.goal) < 0.25:
+            # The pilot latches its own goal hold inside 0.15 m; asking Nav2
+            # for a one-point path at the goal is not a planning failure.
+            self.want_since = None
+            return
         nav_safe = safe_mask(g, self.res, min(0.20, float(self.args.clearance)))
         fallback_reason = self.live_unsafe_fallback_reason(nav_safe)
         if fallback_reason is not None:
