@@ -218,3 +218,9 @@ bash .local/run_echo_short_opts.sh B0_live_opti_echo_omniscan3d_blind_goal_clear
   - `roundtrip_05`（显式 180°，min_intensity18）：候选439、接受15、selected_closures=7、RTAB links 3，完成，unified 最大平移偏差0.02 m；
   - `roundtrip_06`（默认 180°，min_intensity30）：完成、两次到点锁存起点；候选424、接受152、selected_closures=13、RTAB links 2（queued3, failed0），unified 最大平移偏差0.078 m、旋转0.0032 rad；
   - 结论：回程反向航向不再被门限挡死，往返闭环恢复；`low_point_scans` 高仍是静止悬停窄视场的固有现象，不影响行驶段闭环。
+  - 追加稳定验证 `roundtrip_07/08/09`（默认 180°）：
+    - **3/3 完成**并均两次到点锁存、返航回起点；tracking_loss 各 1 次（0.22/0.28/0.27 s）；09 途中有一次 `planning_failures` 底图回退后恢复；
+    - 07：候选645、ICP接受84、selected16、RTAB links 5（queued5）；
+    - 08/09：候选240/381，但 ICP 接受0、selected0、RTAB links0；
+    - 08 离线回放诊断：240 个候选中 210 个 `init_match`（初始位姿下 0.3 m 内匹配不足）、20 个 Hessian 条件数失败、9 个步长超限、1 个法向过滤失败；说明反向视角时 keyframe 点云与 raw odom 初值重叠不足，闭环稳定性仍受初始 ICP 对齐/点云视角差异限制。
+    - 结论：往返任务执行和返航锁存稳定，但 Echo 反向闭环入图还不是每轮稳定，后续需要改 ICP 初始化/多视角点云匹配策略。
