@@ -106,6 +106,10 @@ def resolve_global_map_backend(options):
             options.map_fusion_echo_hold_timeout_s = 10.0
         if options.echo_rtab_node_tolerance_s is None:
             options.echo_rtab_node_tolerance_s = 0.60
+        if options.echo_rtab_link_min_interval_s is None:
+            options.echo_rtab_link_min_interval_s = 2.0
+        if options.rtabmap_omp_threads is None:
+            options.rtabmap_omp_threads = 4
         # Short blind routes spend long periods holding; mm-scale threshold
         # keeps RTAB nodes in WM so Echo hold loops can add user closures.
         if options.rtabmap_linear_update is None:
@@ -242,6 +246,8 @@ def main():
                     help='fallback to RTAB when Echo correction has not updated for this many seconds (sonar_graph preset 10 s; default off)')
     ap.add_argument('--echo-rtab-node-tolerance-s', type=float, default=None,
                     help='RTAB node timestamp matching tolerance for acoustic user-closure links (sonar_graph preset 0.60 s)')
+    ap.add_argument('--echo-rtab-link-min-interval-s', type=float, default=None,
+                    help='minimum interval between Echo to RTAB user-closure requests (sonar_graph preset 2.0 s)')
     ap.add_argument('--map-fusion-echo-weight', type=float, default=None,
                     help='weight of Echo map->odom in unified stage3_map fusion (0=RTAB only, 1=Echo only; default 0.5 for visual_rtab, 1.0 for sonar_graph)')
     ap.add_argument('--echo-scan-sigma', type=float, default=0.5,
@@ -261,6 +267,7 @@ def main():
     ap.add_argument('--rtabmap-memory-thr', type=int, default=100, help='RTAB-Map Rtabmap/MemoryThr: max working-memory nodes (0=unlimited; default 100)')
     ap.add_argument('--rtabmap-time-thr', type=float, default=150.0, help='RTAB-Map Rtabmap/TimeThr ms: max map update time before moving nodes to LTM (0=unlimited)')
     ap.add_argument('--rtabmap-linear-update', type=float, default=None, help='RTAB-Map RGBD/LinearUpdate (m); override profile threshold when set')
+    ap.add_argument('--rtabmap-omp-threads', type=int, default=None, help='OMP_NUM_THREADS for RTAB-Map process (default 4)')
     ap.add_argument('--cpu-isolate', action='store_true', help='pin RTAB-Map away from pilot/router/clock CPUs with taskset')
     ap.add_argument('--crate-texture-control', action='store_true', help='box loop only: add fixed crate texture positive control')
     ap.add_argument('--loop-optimize-max-error', type=float, default=6.0, help='RTAB-Map RGBD/OptimizeMaxError (default 6.0 after textured positive-control and untextured false-loop checks)')
@@ -307,6 +314,8 @@ def main():
     ap.add_argument('--nav-slab-confirm-frames', type=int, default=2, help='minimum recent slab frames a dynamic cell must appear in before blocking')
     ap.add_argument('--nav-slab-window-frames', type=int, default=4, help='number of recent slab frames in temporal consistency window')
     ap.add_argument('--nav-slab-min-cell-leaves', type=int, default=3, help='online Nav2 3D slab minimum projected leaves per 2-D cell')
+    ap.add_argument('--nav-slab-pose-ignore-radius', type=float, default=0.0,
+                    help='ignore live 3D slab leaves within this XY radius of the robot pose (blind preset 0.40 m)')
     ap.add_argument('--nav-slab-min-neighbors', type=int, default=1, help='online Nav2 3D slab minimum occupied 8-neighbours per cell')
     ap.add_argument('--nav-slab-min-component-cells', type=int, default=4, help='online Nav2 3D slab minimum 8-connected component cells')
     ap.add_argument('--nav-slab-static-consistency-m', type=float, default=0.90, help='online Nav2 3D slab static-occupancy consistency shell in metres')
@@ -368,6 +377,8 @@ def main():
             options.nav_online_period = 2.0
         if options.nav_base_fallback_failures <= 0:
             options.nav_base_fallback_failures = 3
+        if options.nav_slab_pose_ignore_radius <= 0:
+            options.nav_slab_pose_ignore_radius = 0.40
         if options.fls_safety_trigger is None:
             options.fls_safety_trigger = 0.30
         if options.fls_safety_clear is None:
@@ -582,6 +593,9 @@ def main():
             if options.echo_rtab_node_tolerance_s is not None:
                 echo_loop_args += ['--rtab-node-time-tolerance-s',
                                    str(options.echo_rtab_node_tolerance_s)]
+            if options.echo_rtab_link_min_interval_s is not None:
+                echo_loop_args += ['--rtab-link-min-interval-s',
+                                   str(options.echo_rtab_link_min_interval_s)]
             jobs_out['echo_pose_graph'] = [
                 sys.executable, str(ROOT/'src/b0/adapters/ros2/echo_pose_graph_node.py'),
                 '--scan-topic', '/b0/sensors/sonar/echo/scan',
@@ -622,6 +636,7 @@ def main():
                                    '--slab-confirm-frames', str(options.nav_slab_confirm_frames),
                                    '--slab-window-frames', str(options.nav_slab_window_frames),
                                    '--slab-min-cell-leaves', str(options.nav_slab_min_cell_leaves),
+                                   '--slab-pose-ignore-radius', str(options.nav_slab_pose_ignore_radius),
                                    '--slab-min-neighbors', str(options.nav_slab_min_neighbors),
                                    '--slab-min-component-cells', str(options.nav_slab_min_component_cells),
                                    '--slab-static-consistency-m', str(options.nav_slab_static_consistency_m),
@@ -748,6 +763,7 @@ def main():
                     echo_loop_max_rotation_correction_rad=options.echo_loop_max_rotation_correction_rad,
                     map_fusion_echo_hold_timeout_s=options.map_fusion_echo_hold_timeout_s,
                     echo_rtab_node_tolerance_s=options.echo_rtab_node_tolerance_s,
+                    echo_rtab_link_min_interval_s=options.echo_rtab_link_min_interval_s,
                     map_frame_unification=bool(options.echo_pose_graph),
                     map_fusion_echo_weight=(options.map_fusion_echo_weight
                                             if options.echo_pose_graph else None),
@@ -876,6 +892,9 @@ def main():
 
     def launch(log,processes,label,argv,env=None):
         env=dict(env or {})
+        if label=='rtabmap':
+            env.setdefault('OMP_NUM_THREADS', str(options.rtabmap_omp_threads))
+            env.setdefault('OPENBLAS_NUM_THREADS', '1')
         if label=='svin2':
             argv=native_command(argv,output/'config_snapshot')
         if label=='bag':

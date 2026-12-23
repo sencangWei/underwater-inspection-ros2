@@ -167,6 +167,10 @@ class LiveNav2Replanner(Node):
                             continue
                         if self.vol_occ_distance_m is not None:
                             distance_m = float(self.vol_occ_distance_m[vx, vy, vz])
+                ignore_r = float(getattr(self.args, 'slab_pose_ignore_radius', 0.0))
+                if (ignore_r > 0. and self.pose is not None
+                        and math.hypot(x - self.pose[0], y - self.pose[1]) < ignore_r):
+                    continue
                 kept.append((x, y, z, s, distance_m))
             counts = project_leaf_counts(kept, self.base.shape, self.origin, self.res)
             static_distance = (project_leaf_max_metric(
@@ -240,16 +244,34 @@ class LiveNav2Replanner(Node):
                 and not self.point_safe(nav_safe, self.pose)
                 and self.point_safe(base_nav_safe, self.pose)):
             return 'pose_unsafe_live'
-        if (self.goal is not None
-                and not self.point_safe(nav_safe, self.goal)
-                and self.point_safe(base_nav_safe, self.goal)):
-            return 'goal_unsafe_live'
         return None
 
-    def fallback_to_base(self, reason):
+    def fallback_to_base(self, reason, live_grid=None):
+        extra = None
+        if live_grid is not None and self.pose is not None:
+            px, py = self.pose
+            ix = int(math.floor((px - self.origin[0]) / self.res))
+            iy = int(math.floor((py - self.origin[1]) / self.res))
+            rc = max(1, int(math.ceil(1.0 / self.res)))
+            x0 = max(0, ix - rc); x1 = min(live_grid.shape[1], ix + rc + 1)
+            y0 = max(0, iy - rc); y1 = min(live_grid.shape[0], iy + rc + 1)
+            sub = live_grid[y0:y1, x0:x1] != self.base[y0:y1, x0:x1]
+            ys, xs = np.nonzero(sub)
+            if len(xs):
+                wx = self.origin[0] + (x0 + xs + .5) * self.res
+                wy = self.origin[1] + (y0 + ys + .5) * self.res
+                d = np.hypot(wx - px, wy - py)
+                k = int(np.argmin(d))
+                extra = {'live_extra_cells_near_pose': int(len(xs)),
+                         'live_extra_nearest_xy': [round(float(wx[k]), 3),
+                                                   round(float(wy[k]), 3)],
+                         'live_extra_nearest_dist_m': round(float(d[k]), 3)}
         self.live_fallback = True
-        self._event('nav2_base_fallback', reason=reason,
-                    failures=self.consecutive_replan_failures)
+        payload = dict(reason=reason, failures=self.consecutive_replan_failures,
+                       pose=[round(float(v), 3) for v in self.pose] if self.pose else None)
+        if extra:
+            payload.update(extra)
+        self._event('nav2_base_fallback', **payload)
         self.publish_map(self.base.copy())
         self.last_map_pub = time.monotonic()
 
@@ -260,6 +282,22 @@ class LiveNav2Replanner(Node):
         if getattr(self.args, 'live_3d_slab', False):
             if self.slab_confirmed is not None and time.monotonic() - self.slab_wall <= 3.0:
                 g[self.slab_confirmed] = 100
+            ignore_r = float(getattr(self.args, 'slab_pose_ignore_radius', 0.0))
+            if ignore_r > 0. and self.pose is not None:
+                px, py = self.pose
+                ix = int(math.floor((px - self.origin[0]) / self.res))
+                iy = int(math.floor((py - self.origin[1]) / self.res))
+                rc = max(1, int(math.ceil(ignore_r / self.res)))
+                x0 = max(0, ix - rc); x1 = min(g.shape[1], ix + rc + 1)
+                y0 = max(0, iy - rc); y1 = min(g.shape[0], iy + rc + 1)
+                if x0 < x1 and y0 < y1:
+                    wx = self.origin[0] + (np.arange(x0, x1) + .5) * self.res
+                    wy = self.origin[1] + (np.arange(y0, y1) + .5) * self.res
+                    near = ((wx[None, :] - px) ** 2 + (wy[:, None] - py) ** 2
+                            < ignore_r * ignore_r)
+                    clear = near & (self.base[y0:y1, x0:x1] == 0)
+                    sub = g[y0:y1, x0:x1]
+                    sub[clear] = 0
             return g
         if self.live is not None and time.monotonic() - self.live_wall <= 2.0:
             ox, oy, r, vals = self.live
@@ -463,7 +501,7 @@ class LiveNav2Replanner(Node):
                     self.consecutive_replan_failures += 1
                     if (self.base_fallback_after > 0
                             and self.consecutive_replan_failures >= self.base_fallback_after):
-                        self.fallback_to_base('planning_failures')
+                        self.fallback_to_base('planning_failures', g)
         pose_fresh = (self.pose is not None and time.monotonic() - self.pose_wall <= 0.6)
         if not (self.client.server_is_ready() and pose_fresh and self.goal is not None):
             return
@@ -472,7 +510,7 @@ class LiveNav2Replanner(Node):
         nav_safe = safe_mask(g, self.res, min(0.20, float(self.args.clearance)))
         fallback_reason = self.live_unsafe_fallback_reason(nav_safe)
         if fallback_reason is not None:
-            self.fallback_to_base(fallback_reason)
+            self.fallback_to_base(fallback_reason, g)
             g = self.base.copy()
             safe = safe_mask(g, self.res, self.args.clearance)
             nav_safe = safe_mask(g, self.res, min(0.20, float(self.args.clearance)))
@@ -532,6 +570,8 @@ def main():
                     help='number of recent slab frames in temporal consistency window')
     ap.add_argument('--slab-min-cell-leaves', type=int, default=3,
                     help='minimum projected slab leaves per 2-D cell')
+    ap.add_argument('--slab-pose-ignore-radius', type=float, default=0.0,
+                    help='ignore live slab leaves within this XY radius of the robot pose')
     ap.add_argument('--slab-min-neighbors', type=int, default=1,
                     help='minimum occupied 8-neighbours per projected slab cell')
     ap.add_argument('--slab-min-component-cells', type=int, default=4,

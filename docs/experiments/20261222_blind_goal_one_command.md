@@ -152,3 +152,20 @@ bash .local/run_echo_short_opts.sh B0_live_opti_echo_omniscan3d_blind_goal_clear
   - **3/3 完成**，均触发 `nav2_base_fallback reason=pose_unsafe_live` 后恢复并到点锁存保持，Stonefish 均退出 0；
   - tracking_loss 分别 3/1/1 次全部恢复，累计暂停 8.50/0.24/0.30 s；
   - `rtab_links_sent` 为 76/153、121/176、129/171，`rtab_links_failed=0`，WM 节点 221/215/222，type4 链接 150/242/238 行。
+
+### tracking_loss 长失锁与 pose_unsafe_live 误触发收敛（20261223）
+
+- 现象与根因：
+  - `12～19` 中保持期长时间 `tracking_loss` 与 RTAB `Maps update` 1～3 s 尖峰重合；`RGBD/LinearUpdate=0.001` + 每帧 Echo 用户闭环让 RTAB 频繁重图优化，期间 SVIn2 输出延迟越过 250 ms；
+  - `pose_unsafe_live` 每轮在绕过主柱约 `(2.3,-1.1)` 处触发，fallback 诊断显示 live slab 在机器人 0.17～0.44 m 处有数十个底图为空的伪障碍格子（`Grid/RangeMin=0.7` 和0.60 m 半径均无法根除，判断为 RTAB 累积伪障碍）。
+- 修复：
+  - Echo→RTAB 用户闭环增加 `--rtab-link-min-interval-s`，`sonar_graph` 预设2.0 s；仍保留入图，但把每条约束触发的重图优化频率降下来；
+  - RTAB-Map 进程限制 `OMP_NUM_THREADS=4`、`OPENBLAS_NUM_THREADS=1`，避免优化线程占满全部 CPU 抢占 SVIn2；
+  - `live_nav2_replanner` 增加 `--slab-pose-ignore-radius`（盲设预设0.40 m），在 `process_octomap_slab` 和 `combined()` 中过滤/清除机器人近场 live slab 伪障碍，不修改底图障碍；
+  - 去掉 `goal_unsafe_live` 立即回退；目标障碍交回 `planning_failures=3` 连续失败回退，保留 `pose_unsafe_live` 与失败计数兜底。
+- 验证（清水 `sonar_graph` 盲设，原速1×）：
+  - `sonar_20～27` 共8轮：全部完成，每轮 `tracking_loss=1`、均为开头短失锁0.20～0.30 s，保持期长失锁消失；
+  - `sonar_22～27` 连续6轮未再出现 `pose_unsafe_live`；
+  - 入图：`rtab_links_queued` 28～43、`rtab_links_sent` 18～38（throttled 90～142），`not_in_wm` 2～9，`failed=0`；
+  - 测试23 passed。
+- 剩余问题：`sonar_23～27` 仍因 live slab 在路径/目标附近存在成片伪障碍触发 `planning_failures=3` 后底图回退（每轮一次，之后正常到点保持）；这不是 `pose_unsafe_live` 误触发，后续若要消除需单独定位 RTAB 伪障碍来源或调整 live slab 过滤。

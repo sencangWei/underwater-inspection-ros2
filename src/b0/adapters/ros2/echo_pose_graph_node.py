@@ -96,6 +96,7 @@ class EchoPoseGraphNode:
         rtab_info_topic: str = DEFAULT_RTAB_INFO_TOPIC,
         rtab_add_link_service: str = DEFAULT_RTAB_ADD_LINK_SERVICE,
         rtab_node_time_tolerance_s: float = DEFAULT_RTAB_NODE_TOLERANCE_S,
+        rtab_link_min_interval_s: float = 0.0,
         extra_scan_topics: tuple[str, ...] = (),
         extra_scan_sync_tolerance_s: float = 0.08,
         extra_scan_wait_s: float = 0.08,
@@ -119,6 +120,11 @@ class EchoPoseGraphNode:
         self.rtab_node_tolerance_ns = int(round(float(rtab_node_time_tolerance_s) * 1e9))
         if self.rtab_node_tolerance_ns < 0:
             raise ValueError("rtab node time tolerance cannot be negative")
+        self.rtab_link_min_interval_s = float(rtab_link_min_interval_s)
+        if self.rtab_link_min_interval_s < 0:
+            raise ValueError("rtab link min interval cannot be negative")
+        self.rtab_links_throttled = 0
+        self._rtab_last_queue_monotonic: float | None = None
         self.rtab_nodes_seen = 0
         self.rtab_links_queued = 0
         self.rtab_links_sent = 0
@@ -269,9 +275,16 @@ class EchoPoseGraphNode:
     def _queue_rtab_link(self, closure) -> None:
         if not self.rtab_add_link or closure is None:
             return
-        self._rtab_pending.append((closure, time.monotonic()))
+        now = time.monotonic()
+        if (self.rtab_link_min_interval_s > 0
+                and self._rtab_last_queue_monotonic is not None
+                and now - self._rtab_last_queue_monotonic < self.rtab_link_min_interval_s):
+            self.rtab_links_throttled += 1
+            return
+        self._rtab_last_queue_monotonic = now
+        self._rtab_pending.append((closure, now))
         self.rtab_links_queued += 1
-        self._resolve_rtab_links(time.monotonic())
+        self._resolve_rtab_links(now)
 
     def _resolve_rtab_links(self, now: float) -> None:
         if not self.rtab_add_link or not self._rtab_pending:
@@ -598,6 +611,8 @@ class EchoPoseGraphNode:
             "rtab_add_link_service": self.rtab_add_link_service,
             "rtab_node_tolerance_s": self.rtab_node_tolerance_ns * 1e-9,
             "rtab_nodes_seen": self.rtab_nodes_seen,
+            "rtab_link_min_interval_s": self.rtab_link_min_interval_s,
+            "rtab_links_throttled": self.rtab_links_throttled,
             "rtab_links_queued": self.rtab_links_queued,
             "rtab_links_sent": self.rtab_links_sent,
             "rtab_links_failed": self.rtab_links_failed,
@@ -635,6 +650,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--rtab-add-link-service", default=DEFAULT_RTAB_ADD_LINK_SERVICE)
     parser.add_argument("--rtab-node-time-tolerance-s", type=float,
                         default=DEFAULT_RTAB_NODE_TOLERANCE_S)
+    parser.add_argument("--rtab-link-min-interval-s", type=float, default=0.0,
+                        help="minimum monotonic interval between RTAB user-closure requests")
     parser.add_argument("--extra-scan-topic", action="append", default=[],
                         help="additional standard SonarScan topic (e.g. Omni port/stbd) merged into Echo keyframes")
     parser.add_argument("--extra-scan-sync-tolerance-s", type=float, default=0.08)
@@ -675,6 +692,7 @@ def main(argv: list[str] | None = None) -> int:
         rtab_info_topic=args.rtab_info_topic,
         rtab_add_link_service=args.rtab_add_link_service,
         rtab_node_time_tolerance_s=args.rtab_node_time_tolerance_s,
+        rtab_link_min_interval_s=args.rtab_link_min_interval_s,
         extra_scan_topics=tuple(args.extra_scan_topic),
         extra_scan_sync_tolerance_s=args.extra_scan_sync_tolerance_s,
         extra_scan_wait_s=args.extra_scan_wait_s,

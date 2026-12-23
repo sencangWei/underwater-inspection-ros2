@@ -40,7 +40,8 @@ def test_global_map_backend_presets_leave_visual_default_unchanged():
             echo_loop_yaw=None, echo_loop_max_translation_correction_m=None,
             echo_loop_max_rotation_correction_rad=None,
             map_fusion_echo_hold_timeout_s=None, echo_rtab_node_tolerance_s=None,
-            map_fusion_echo_weight=None, rtabmap_linear_update=None)
+            map_fusion_echo_weight=None, rtabmap_linear_update=None,
+            echo_rtab_link_min_interval_s=None, rtabmap_omp_threads=None)
         values.update(overrides)
         return Namespace(**values)
 
@@ -57,6 +58,8 @@ def test_global_map_backend_presets_leave_visual_default_unchanged():
     assert visual.echo_rtab_node_tolerance_s is None
     assert visual.map_fusion_echo_weight == 0.5
     assert visual.rtabmap_linear_update is None
+    assert visual.echo_rtab_link_min_interval_s is None
+    assert visual.rtabmap_omp_threads is None
 
     sonar = backend_namespace(global_map_backend="sonar_graph")
     resolve_global_map_backend(sonar)
@@ -71,13 +74,16 @@ def test_global_map_backend_presets_leave_visual_default_unchanged():
     assert sonar.echo_rtab_node_tolerance_s == 0.60
     assert sonar.map_fusion_echo_weight == 1.0
     assert sonar.rtabmap_linear_update == 0.001
+    assert sonar.echo_rtab_link_min_interval_s == 2.0
+    assert sonar.rtabmap_omp_threads == 4
 
     explicit = backend_namespace(
         global_map_backend="sonar_graph", sonar_profile="legacy",
         map_fusion_echo_weight=0.25, echo_loop_yaw=False,
         echo_loop_max_translation_correction_m=0.2,
         map_fusion_echo_hold_timeout_s=3.0,
-        echo_rtab_node_tolerance_s=0.4, rtabmap_linear_update=0.02)
+        echo_rtab_node_tolerance_s=0.4, rtabmap_linear_update=0.02,
+        echo_rtab_link_min_interval_s=0.5)
     resolve_global_map_backend(explicit)
     assert explicit.echo_pose_graph_omni_scans is False
     assert explicit.echo_loop_yaw is False
@@ -87,6 +93,7 @@ def test_global_map_backend_presets_leave_visual_default_unchanged():
     assert explicit.echo_rtab_node_tolerance_s == 0.4
     assert explicit.map_fusion_echo_weight == 0.25
     assert explicit.rtabmap_linear_update == 0.02
+    assert explicit.echo_rtab_link_min_interval_s == 0.5
 
 
 def test_apply_water_jerlov_updates_scene_and_condition(tmp_path):
@@ -166,5 +173,9 @@ def test_feedback_patch_compiles_and_adds_pair_grace_diagnostics():
 def test_live_replanner_falls_back_when_live_overlay_blocks_pose_or_goal():
     src = (ROOT / "stage3/live_nav2_replanner.py").read_text()
     assert "pose_unsafe_live" in src
-    assert "goal_unsafe_live" in src
-    assert "self.fallback_to_base(fallback_reason)" in src
+    assert "goal_unsafe_live" not in src
+    assert "self.fallback_to_base(fallback_reason, g)" in src
+    assert "slab_pose_ignore_radius" in src
+    node_src = (ROOT / "src/b0/adapters/ros2/echo_pose_graph_node.py").read_text()
+    assert "rtab_link_min_interval_s" in node_src
+    assert "rtab_links_throttled" in node_src
