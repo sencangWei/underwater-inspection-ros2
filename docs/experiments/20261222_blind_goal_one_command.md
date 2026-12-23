@@ -235,3 +235,9 @@ bash .local/run_echo_short_opts.sh B0_live_opti_echo_omniscan3d_blind_goal_clear
   - keyframes 518～524、candidate_pairs 55124～62451、accepted_pairs 17197～43360、selected_closures 319～369；
   - RTAB links `sent` 36/39/38（queued 86/74/80，failed0），type4 链接 72/76/70 行；
   - tracking_loss 01/11/12 为 1/1/3 次（均为开头短失锁 0.26～0.37 s）；11/12 途中各有一次底图回退后恢复；unified 最大平移偏差 0.188/0.305/0.355 m，旋转 ≤0.019 rad。
+
+### 第 2 项残留 fallback 源头滤波试验（20261223）
+
+-  增加 RTAB-only （SVIn2 仍读原始 ，不影响其视觉跟踪），用于过滤 RTAB 双目图像中的颗粒伪点；
+- （median3）：完成、两次到点锁存、tracking_loss 1 次 0.28 s；low_point_scans=114、keyframes243、selected_closures124、RTAB links 43/58 sent、nodes314、type4=84行；
+- 但仍有 1 次  底图回退（pose4.75,-1.68，live_extra62个、最近0.89 m），说明残余 live 伪障碍不是简单单像素颗粒，图像中值滤波不足以根除；该选项默认关闭，仅保留实验入口。
