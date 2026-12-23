@@ -109,6 +109,8 @@ def resolve_global_map_backend(options):
         if options.echo_rtab_link_min_interval_s is None:
             options.echo_rtab_link_min_interval_s = (
                 5.0 if getattr(options, 'blind_round_trip', False) else 2.0)
+        if getattr(options, 'echo_loop_max_candidates', None) is None:
+            options.echo_loop_max_candidates = 24
         if options.rtabmap_omp_threads is None:
             options.rtabmap_omp_threads = (
                 2 if getattr(options, 'blind_round_trip', False) else 4)
@@ -119,6 +121,15 @@ def resolve_global_map_backend(options):
     elif options.map_fusion_echo_weight is None:
         options.map_fusion_echo_weight = 0.5
     blind = getattr(options, 'blind_goal', None) is not None
+    if blind and getattr(options, 'rtabmap_max_nodes', None) is None:
+        # Cap online global-map reassembly to the nearest nodes: RTAB-Map's
+        # global map rebuild after loop optimizations is otherwise seconds
+        # long with 300+ nodes and stalls SVIn2 feedback.
+        options.rtabmap_max_nodes = 60
+    if blind and getattr(options, 'rtabmap_map_always_update', None) is None:
+        # Rebuilding the latest-frame local grid on every map update doubles
+        # RTAB CPU load without helping octomap freshness enough.
+        options.rtabmap_map_always_update = False
     if getattr(options, 'nav_robot_radius', None) is None:
         options.nav_robot_radius = 0.10 if blind else 0.20
     if getattr(options, 'nav_inflation_radius', None) is None:
@@ -262,6 +273,8 @@ def main():
                     help='override Echo/Omni point minimum intensity (default 30)')
     ap.add_argument('--echo-loop-max-yaw-diff-deg', type=float, default=None,
                     help='override Echo loop candidate max raw yaw difference in degrees (default 75)')
+    ap.add_argument('--echo-loop-max-candidates', type=int, default=None,
+                    help='cap Echo ICP loop candidates per keyframe (sonar_graph preset 24)')
     ap.add_argument('--map-fusion-echo-hold-timeout-s', type=float, default=None,
                     help='fallback to RTAB when Echo correction has not updated for this many seconds (sonar_graph preset 10 s; default off)')
     ap.add_argument('--echo-rtab-node-tolerance-s', type=float, default=None,
@@ -287,6 +300,11 @@ def main():
     ap.add_argument('--rtabmap-memory-thr', type=int, default=100, help='RTAB-Map Rtabmap/MemoryThr: max working-memory nodes (0=unlimited; default 100)')
     ap.add_argument('--rtabmap-time-thr', type=float, default=150.0, help='RTAB-Map Rtabmap/TimeThr ms: max map update time before moving nodes to LTM (0=unlimited)')
     ap.add_argument('--rtabmap-linear-update', type=float, default=None, help='RTAB-Map RGBD/LinearUpdate (m); override profile threshold when set')
+    ap.add_argument('--rtabmap-detection-rate', type=float, default=None, help='RTAB-Map Rtabmap/DetectionRate Hz override (default 2)')
+    ap.add_argument('--rtabmap-max-nodes', type=int, default=None,
+                    help='RTAB-Map GridGlobal/MaxNodes: nearest nodes used to assemble live global map (0=all)')
+    ap.add_argument('--rtabmap-map-always-update', action=argparse.BooleanOptionalAction,
+                    default=None, help='RTAB-Map map_always_update override (default true)')
     ap.add_argument('--rtabmap-omp-threads', type=int, default=None, help='OMP_NUM_THREADS for RTAB-Map process (default 4)')
     ap.add_argument('--cpu-isolate', action='store_true', help='pin RTAB-Map away from pilot/router/clock CPUs with taskset')
     ap.add_argument('--crate-texture-control', action='store_true', help='box loop only: add fixed crate texture positive control')
@@ -640,6 +658,9 @@ def main():
             if options.echo_loop_max_yaw_diff_deg is not None:
                 echo_loop_args += ['--loop-max-yaw-diff-deg',
                                    str(options.echo_loop_max_yaw_diff_deg)]
+            if options.echo_loop_max_candidates is not None:
+                echo_loop_args += ['--loop-max-candidates',
+                                   str(options.echo_loop_max_candidates)]
             jobs_out['echo_pose_graph'] = [
                 sys.executable, str(ROOT/'src/b0/adapters/ros2/echo_pose_graph_node.py'),
                 '--scan-topic', '/b0/sensors/sonar/echo/scan',
@@ -745,6 +766,12 @@ def main():
                 params['Rtabmap/TimeThr'] = str(options.rtabmap_time_thr)
             if options.rtabmap_linear_update is not None:
                 params['RGBD/LinearUpdate'] = str(options.rtabmap_linear_update)
+            if options.rtabmap_detection_rate is not None:
+                params['Rtabmap/DetectionRate'] = str(options.rtabmap_detection_rate)
+            if options.rtabmap_max_nodes is not None:
+                params['GridGlobal/MaxNodes'] = str(options.rtabmap_max_nodes)
+            if options.rtabmap_map_always_update is not None:
+                params['map_always_update'] = bool(options.rtabmap_map_always_update)
             if options.loop_optimize_max_error is not None:
                 params['RGBD/OptimizeMaxError'] = str(options.loop_optimize_max_error)
             config['/**']['ros__parameters'].update(params)

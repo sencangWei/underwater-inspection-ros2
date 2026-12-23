@@ -238,12 +238,30 @@ bash .local/run_echo_short_opts.sh B0_live_opti_echo_omniscan3d_blind_goal_clear
 
 ### 第 2 项残留 fallback 源头滤波试验（20261223）
 
--  增加 RTAB-only （SVIn2 仍读原始 ，不影响其视觉跟踪），用于过滤 RTAB 双目图像中的颗粒伪点；
-- （median3）：完成、两次到点锁存、tracking_loss 1 次 0.28 s；low_point_scans=114、keyframes243、selected_closures124、RTAB links 43/58 sent、nodes314、type4=84行；
-- 但仍有 1 次  底图回退（pose4.75,-1.68，live_extra62个、最近0.89 m），说明残余 live 伪障碍不是简单单像素颗粒，图像中值滤波不足以根除；该选项默认关闭，仅保留实验入口。
+- `cloud_inputs.py` 增加 RTAB-only `--stereo-median-kernel`（SVIn2 仍读原始 `/bluerov2/stereo`，不影响其视觉跟踪），用于过滤 RTAB 双目图像中的颗粒伪点；
+- `roundtrip_14`（median3）：完成、两次到点锁存、tracking_loss 1 次 0.28 s；low_point_scans=114、keyframes243、selected_closures124、RTAB links 43/58 sent、nodes314、type4=84行；
+- 但仍有 1 次 `planning_failures` 底图回退（pose4.75,-1.68，live_extra62个、最近0.89 m），说明残余 live 伪障碍不是简单单像素颗粒，图像中值滤波不足以根除；该选项默认关闭，仅保留实验入口。
 
 ### 第 2 项残余 fallback 收口（20261223）
 
-- 离线用  fallback 时刻  调参：ROR  把 pose 1m 内伪障碍从 107 降到 2、最近0.981m，2D障碍格554→209，同时保留160个真实障碍底图格； 可降到0。
-- 采用： 默认25（2 passes）； 时 Echo→RTAB 用户闭环限流默认5 s、RTAB OMP线程默认2（其他模式仍4；CPU全隔离尝试在run22导致碰撞，已回退）。
-- 验证： 0 fallback/tracking_loss1次0.28s/selected381/links26； fallback0但OMP4下RTAB Maps update 1～4.85s拖慢SVIn2，返航保持期多次stale超8s fail；（OMP2）完成、0 fallback、loss0.27s、links12；（默认OMP2）完成、0 fallback、loss0.20s、selected315、links16/16。默认组合下19/20/21/23/24连续fallback=0，27 passed。
+- 离线用 `roundtrip_17` fallback 时刻 `octomap_full` 调参：ROR `R=0.20, k=25, 2 passes` 把 pose 1m 内伪障碍从 107 降到 2、最近0.981m，2D障碍格554→209，同时保留160个真实障碍底图格；`k=30` 可降到0。
+- 采用：`--nav-slab-ror-min-neighbors` 默认25（2 passes）；`--blind-round-trip` 时 Echo→RTAB 用户闭环限流默认5 s、RTAB OMP线程默认2（其他模式仍4；CPU全隔离尝试在run22导致碰撞，已回退）。
+- 验证：`roundtrip_19` 0 fallback/tracking_loss1次0.28s/selected381/links26；`roundtrip_20/21` fallback0但OMP4下RTAB Maps update 1～4.85s拖慢SVIn2，返航保持期多次stale超8s fail；`roundtrip_23`（OMP2）完成、0 fallback、loss0.27s、links12；`roundtrip_24`（默认OMP2）完成、0 fallback、loss0.20s、selected315、links16/16。默认组合下19/20/21/23/24连续fallback=0，27 passed。
+
+### 第 2 项长时 tracking_loss 与 RTAB 慢更新根因收口（20261223）
+
+- 现象：`roundtrip_20/21/29` 返航保持期 SVIn2 输出延迟从 ~130 ms 逐渐累积到 300+ ms，触发多次 `stale_source_stamp`，最终超过 8 s 恢复上限。
+- 根因（对照 RTAB-Map 0.23 源码 `GlobalMap::fullUpdateNeeded` / `MapsManager::updateMapCaches`）：
+  - 外部 Echo 用户闭环触发图优化后，节点位姿变化超过 `GridGlobal/UpdateError=0.01 m`，RTAB 清空并重新拼所有节点的局部栅格/OctoMap，`RGBD/LinearUpdate=0.001` 下节点数 300+ 导致 `Maps update` 1～5 s；
+  - `map_always_update=true` 让每 0.5 s 的更新都从最新帧重新生成局部栅格，增加常驻 CPU；
+  - Echo 姿态图在悬停自环时每关键帧对上百个历史关键帧做 ICP（`candidate_pairs` 5.5 万+，p95 250～350 ms、max 0.6～1.0 s），与 SVIn2 抢 CPU，使 SVIn2 积压延迟上升。
+- 修复/开源参数：
+  - 盲设默认 `GridGlobal/MaxNodes=60`（RTAB 官方参数，只取最近 60 节点在线拼图，DB/图保留全部节点）`--rtabmap-max-nodes`；
+  - 盲设默认 `map_always_update=false` `--[no-]rtabmap-map-always-update`；
+  - Echo 每关键帧回环候选上限 `--echo-loop-max-candidates`，`sonar_graph` 默认 24（取最近且时间均匀分布候选）；
+  - 结构上保留：往返 RTAB 闭环 5 s 限流、OMP2、ROR k25/2 passes。
+- 验证：
+  - `roundtrip_26`（MaxNodes=60）：0 fallback、slow maps 1 次>0.5 s(2.31)；
+  - `roundtrip_27`（MaxNodes=30）：slow maps 归零但 ROR 上下文变小导致 1 次 fallback，不采用；
+  - `roundtrip_30`（map_always_update=false）：0 fallback、slow maps max 0.37 s、loss 4 次短失锁；
+  - `roundtrip_31`（默认含 candidate cap 24）：完成、0 fallback、tracking_loss 仅开头 1 次 0.33 s、Echo p95 94 ms/max 211 ms、RTAB links 33/33、Maps update 仅 1 次>0.5 s。

@@ -51,6 +51,7 @@ class EchoPoseGraphConfig:
     loop_radius_m: float = 0.8
     loop_min_time_gap_s: float = 25.0
     loop_max_yaw_diff_rad: float = radians(75.0)
+    max_loop_candidates_per_keyframe: int = 0
     loop_max_translation_correction_m: float = 0.12
     loop_max_rotation_correction_rad: float = 0.08
     loop_min_inlier_fraction: float = 0.50
@@ -78,6 +79,8 @@ class EchoPoseGraphConfig:
             raise ValueError("loop_radius_m must be positive")
         if self.correction_max_translation_m <= 0.0 or self.correction_max_rotation_rad <= 0.0:
             raise ValueError("correction gate limits must be positive")
+        if self.max_loop_candidates_per_keyframe < 0:
+            raise ValueError("max_loop_candidates_per_keyframe cannot be negative")
 
 
 @dataclass(frozen=True, slots=True)
@@ -698,6 +701,15 @@ class EchoPoseGraphOnline:
                 continue
             candidate_js.append(j)
         self.candidate_pairs += len(candidate_js)
+        limit = int(cfg.max_loop_candidates_per_keyframe)
+        if limit > 0 and len(candidate_js) > limit:
+            # A stationary revisit can put hundreds of old keyframes inside the
+            # loop radius; cap ICP work per keyframe while keeping spatial and
+            # temporal spread (nearest candidates, evenly sampled along time).
+            candidate_js.sort(
+                key=lambda j: float(np.linalg.norm(poses[j, :2] - poses[k, :2])))
+            stride = len(candidate_js) / float(limit)
+            candidate_js = [candidate_js[int(i * stride)] for i in range(limit)]
 
         new_closure: LoopClosure | None = None
         best_score = float("inf")

@@ -209,3 +209,30 @@ def test_online_tracker_emits_causal_correction_and_gates_outliers():
     assert corrected_error < raw_error
     assert not correction_within_gate([0.6, 0.0, 0.0], config)
     assert tracker.flush() is None
+
+
+def test_online_tracker_caps_loop_candidates_per_keyframe(monkeypatch):
+    world = _rectangle_world()
+    config = EchoPoseGraphConfig(
+        keyframe_stride=1,
+        min_points_per_keyframe=10,
+        loop_radius_m=0.8,
+        loop_min_time_gap_s=25.0,
+        max_loop_candidates_per_keyframe=2,
+        icp_min_inliers=25,
+    )
+    import b0.localization.echo_pose_graph as module
+    calls = []
+    original = module._loop_closure_for_pair
+
+    def counted(*args, **kwargs):
+        calls.append(1)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(module, "_loop_closure_for_pair", counted)
+    tracker = EchoPoseGraphOnline(config)
+    for i in range(5):
+        tracker.add_scan(i * 30_000_000_000, np.zeros(3), world)
+    # 5 stationary keyframes -> 10 raw candidates normally, capped to 2 per keyframe.
+    assert tracker.candidate_pairs >= 10
+    assert len(calls) <= 2 * 4

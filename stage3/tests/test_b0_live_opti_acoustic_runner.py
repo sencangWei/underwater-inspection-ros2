@@ -42,7 +42,8 @@ def test_global_map_backend_presets_leave_visual_default_unchanged():
             map_fusion_echo_hold_timeout_s=None, echo_rtab_node_tolerance_s=None,
             map_fusion_echo_weight=None, rtabmap_linear_update=None,
             echo_rtab_link_min_interval_s=None, rtabmap_omp_threads=None,
-            blind_round_trip=False)
+            blind_round_trip=False, blind_goal=None, rtabmap_max_nodes=None,
+            echo_loop_max_candidates=None)
         values.update(overrides)
         return Namespace(**values)
 
@@ -61,6 +62,11 @@ def test_global_map_backend_presets_leave_visual_default_unchanged():
     assert visual.rtabmap_linear_update is None
     assert visual.echo_rtab_link_min_interval_s is None
     assert visual.rtabmap_omp_threads is None
+    assert visual.rtabmap_max_nodes is None
+    blind = backend_namespace(global_map_backend="sonar_graph",
+                              blind_goal=[7.0, 0.2])
+    resolve_global_map_backend(blind)
+    assert blind.rtabmap_max_nodes == 60
 
     sonar = backend_namespace(global_map_backend="sonar_graph")
     resolve_global_map_backend(sonar)
@@ -82,6 +88,7 @@ def test_global_map_backend_presets_leave_visual_default_unchanged():
     assert rt.echo_rtab_link_min_interval_s == 5.0
     assert rt.rtabmap_omp_threads == 2
     assert sonar.rtabmap_omp_threads == 4
+    assert sonar.echo_loop_max_candidates == 24
 
     explicit = backend_namespace(
         global_map_backend="sonar_graph", sonar_profile="legacy",

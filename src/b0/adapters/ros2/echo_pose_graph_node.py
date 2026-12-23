@@ -669,6 +669,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="override Echo/Omni point minimum intensity")
     parser.add_argument("--loop-max-yaw-diff-deg", type=float, default=None,
                         help="override maximum raw yaw difference for loop candidates")
+    parser.add_argument("--loop-max-candidates", type=int, default=None,
+                        help="cap ICP loop candidates evaluated per keyframe (0=all)")
     args, ros_args = parser.parse_known_args(argv)
 
     config_kwargs = {}
@@ -685,6 +687,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.loop_max_yaw_diff_deg is not None:
         config_kwargs["loop_max_yaw_diff_rad"] = float(
             args.loop_max_yaw_diff_deg * 3.141592653589793 / 180.0)
+    if args.loop_max_candidates is not None:
+        config_kwargs["max_loop_candidates_per_keyframe"] = int(
+            args.loop_max_candidates)
     config = EchoPoseGraphConfig(**config_kwargs) if config_kwargs else None
 
     import rclpy
