@@ -127,8 +127,10 @@ bash .local/run_echo_short_opts.sh B0_live_opti_echo_omniscan3d_blind_goal_clear
   - `OpenGLFLS::UpdateTransform()` → `glMapBuffer(GL_PIXEL_PACK_BUFFER, GL_READ_ONLY)` → Mesa 25.0.7 D3D12 `libgallium +0xce022c`；
   - 之前的 skip `glFlush` / `glSwap` 只规避了窗口呈现路径，没有规避 FLS 的 PBO 映射读回路径。
 - 修改本地 `OpenGLFLS.cpp`：
-  - 用同步 `glGetBufferSubData` 从 `displayPBO_` / `outputPBO_` 读回，检查 GL error 后再 `PublishFrameSample`；
-  - 不再调用 `glMapBuffer` / `glUnmapBuffer`。
-- 重新编译安装 `.local/stage2-sample-clock-fls/core-install/lib/libStonefish.so`（备份 `.local/backups/pbo-readback-20261223/`）。
-- 验证 `blind_goal_clear_34/35/36`：**3/3 完成**，Stonefish 均退出 0，Echo 帧有效、到点锁存并保持；tracking_loss 分别 1/2/1 次且全部恢复，累计暂停 0.28/0.78/0.47 s，无 `nav_plan_stop` 导致失败。
-- 追加 `37/38/39` 三轮：**3/3 完成**，Stonefish 均退出 0，到点锁存 `[7.0, -0.2]` 并保持到 `task_finished`；tracking_loss 各 1 次、累计暂停 0.27/0.28/0.27 s。合并 `34～39` 为 **6/6 连续完成**。
+  - 曾先改用 `glGetBufferSubData`，但在声纳主图盲设 `sonar_02` 中仍复现同一 Mesa 崩溃路径（core 栈仍在 `OpenGLFLS::UpdateTransform` 内），说明 PBO 读回路径仍有缺陷；
+  - 最终方案：不再使用 PBO，`DrawLDR()` 用 `glGetTexImage` 直接读入主机内存缓冲区 `outputHost_` / `displayHost_`，`UpdateTransform()` 直接发布这两个缓冲区；新增成员在 `OpenGLFLS.h`。
+- 重新编译安装 `.local/stage2-sample-clock-fls/core-install/lib/libStonefish.so`。
+- 验证：
+  - `blind_goal_clear_34～39`（`glGetBufferSubData` 阶段）6/6 完成；
+  - 最终 `glGetTexImage` 主机内存方案后，清水声纳主图 `blind_goal_sonar_04/05/06` **3/3 完成**，Stonefish 均退出 0，Echo 帧 1592～1616、Omni 两路各约1593～1618帧，均 decode_errors=0；tracking_loss 各 1 次、累计暂停 0.47/0.28/0.23 s，到点锁存 `[7.0, -0.2]` 并保持到 `task_finished`。
+  - `blind_goal_sonar_01/03` 也完成；`sonar_02` 是最终 PBO 修复前的 `-11` 崩溃（与最终方案无关）。
