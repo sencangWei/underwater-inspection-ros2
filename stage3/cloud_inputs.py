@@ -7,6 +7,7 @@ from time import monotonic_ns
 from xml.etree import ElementTree as ET
 from pathlib import Path
 
+import numpy as np
 import rclpy
 from geometry_msgs.msg import TransformStamped
 from message_filters import Subscriber, TimeSynchronizer
@@ -39,9 +40,11 @@ def transform(parent, child, translation, rotation):
 
 
 class Inputs(Node):
-    def __init__(self, scene, with_odom, *, odom_only=False, pressure_depth=False):
+    def __init__(self, scene, with_odom, *, odom_only=False, pressure_depth=False,
+                 stereo_median_kernel=0):
         super().__init__('stage3_cloud_inputs')
         self.counts = Counter()
+        self.stereo_median_kernel = int(stereo_median_kernel)
         self.mapping_pressure = MappingPressure() if pressure_depth else None
         if pressure_depth:
             pressure_mount = ET.parse(scene).find('.//sensor[@name="pressure"][@type="pressure"]')
@@ -114,8 +117,34 @@ class Inputs(Node):
             return
         for side, image, info in pairs:
             self.stereo_out[side, CameraInfo].publish(info)
-            self.stereo_out[side, Image].publish(image)
+            self.stereo_out[side, Image].publish(self._filter_stereo(image))
         self.counts['stereo_exact_pairs'] += 1
+
+    def _filter_stereo(self, msg):
+        if self.stereo_median_kernel <= 1:
+            return msg
+        import cv2
+        channels = {'bgr8': 3, 'rgb8': 3, 'mono8': 1}.get(msg.encoding)
+        if channels is None:
+            return msg
+        width, height = int(msg.width), int(msg.height)
+        raw = np.frombuffer(bytes(msg.data), dtype=np.uint8)
+        rows = raw.reshape(height, int(msg.step))[:, :width * channels]
+        if channels == 1:
+            image = rows.reshape(height, width)
+        else:
+            image = rows.reshape(height, width, channels)
+        k = self.stereo_median_kernel | 1
+        filtered = cv2.medianBlur(np.ascontiguousarray(image), k)
+        out = type(msg)()
+        out.header = msg.header
+        out.height, out.width = height, width
+        out.encoding = msg.encoding
+        out.is_bigendian = msg.is_bigendian
+        out.step = width * channels
+        out.data = bytes(filtered.tobytes())
+        self.counts['stereo_filtered'] += 1
+        return out
 
     def beam(self, scan):
         point, status = beam_to_cloud(scan)
@@ -183,11 +212,15 @@ def main():
     outputs.add_argument('--odom-only', action='store_true', help='record admitted poses without constructing any point cloud')
     ap.add_argument('--pressure-depth', action='store_true',
                     help='use independent Stonefish B0 gauge depth for admitted mapping poses')
+    ap.add_argument('--stereo-median-kernel', type=int, default=0,
+                    help='median filter kernel applied only to RTAB stereo images (0/1=off)')
     args, ros_args = ap.parse_known_args()
     if args.pressure_depth and not (args.odom_only or args.provisional_odom):
         ap.error('--pressure-depth requires a mapping odometry output')
     rclpy.init(args=ros_args)
-    node = Inputs(args.scene, args.provisional_odom, odom_only=args.odom_only, pressure_depth=args.pressure_depth)
+    node = Inputs(args.scene, args.provisional_odom, odom_only=args.odom_only,
+                  pressure_depth=args.pressure_depth,
+                  stereo_median_kernel=args.stereo_median_kernel)
     try:
         rclpy.spin(node)
     except (KeyboardInterrupt, rclpy.executors.ExternalShutdownException):

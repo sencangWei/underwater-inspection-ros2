@@ -302,6 +302,8 @@ def main():
                          'maps while navigating, routes online with Nav2, then latches and holds at arrival')
     ap.add_argument('--blind-round-trip', action='store_true',
                     help='with --blind-goal, navigate to goal then return to the start point')
+    ap.add_argument('--rtab-stereo-median-kernel', type=int, default=0,
+                    help='optional median filter kernel for RTAB-only stereo images (0=off)')
     ap.add_argument('--blind-goal-margin-m', type=float, default=2.0,
                     help='blind goal free-prior navigation bounds margin around start/goal (default 2 m)')
     ap.add_argument('--blind-goal-resolution-m', type=float, default=0.06,
@@ -588,6 +590,9 @@ def main():
             result, snapshot,
             rtab_tf_topic=RTAB_TF_TOPIC if options.echo_pose_graph else LIVE_MAP_TF_TOPIC)
         jobs_out = {**mapping, 'opti_acoustic': opti_cmd}
+        if options.rtab_stereo_median_kernel > 1:
+            jobs_out['stage3_inputs'] += ['--stereo-median-kernel',
+                                          str(options.rtab_stereo_median_kernel)]
         if options.echo_shadow:
             jobs_out['echo_shadow'] = [
                 sys.executable, str(ROOT/'src/b0/adapters/sim_stonefish/echo_node.py'),
