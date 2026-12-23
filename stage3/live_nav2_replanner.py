@@ -182,7 +182,7 @@ class LiveNav2Replanner(Node):
                 kept.append((x, y, z, s, distance_m))
             kept = radius_outlier_filter(
                 kept, getattr(self.args, 'slab_ror_radius', 0.20),
-                getattr(self.args, 'slab_ror_min_neighbors', 16),
+                getattr(self.args, 'slab_ror_min_neighbors', 25),
                 getattr(self.args, 'slab_ror_passes', 2))
             counts = project_leaf_counts(kept, self.base.shape, self.origin, self.res)
             static_distance = (project_leaf_max_metric(
@@ -613,7 +613,7 @@ def main():
                     help='ignore live slab leaves within this XY radius of the robot pose')
     ap.add_argument('--slab-ror-radius', type=float, default=0.20,
                     help='3-D radius-outlier filter radius for live slab leaves')
-    ap.add_argument('--slab-ror-min-neighbors', type=int, default=16,
+    ap.add_argument('--slab-ror-min-neighbors', type=int, default=25,
                     help='minimum 3-D neighbours within slab-ror-radius')
     ap.add_argument('--slab-ror-passes', type=int, default=2,
                     help='iterations of the live slab radius-outlier filter')

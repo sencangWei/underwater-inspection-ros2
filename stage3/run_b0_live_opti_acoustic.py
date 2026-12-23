@@ -107,9 +107,11 @@ def resolve_global_map_backend(options):
         if options.echo_rtab_node_tolerance_s is None:
             options.echo_rtab_node_tolerance_s = 0.60
         if options.echo_rtab_link_min_interval_s is None:
-            options.echo_rtab_link_min_interval_s = 2.0
+            options.echo_rtab_link_min_interval_s = (
+                5.0 if getattr(options, 'blind_round_trip', False) else 2.0)
         if options.rtabmap_omp_threads is None:
-            options.rtabmap_omp_threads = 4
+            options.rtabmap_omp_threads = (
+                2 if getattr(options, 'blind_round_trip', False) else 4)
         # Short blind routes spend long periods holding; mm-scale threshold
         # keeps RTAB nodes in WM so Echo hold loops can add user closures.
         if options.rtabmap_linear_update is None:
@@ -340,7 +342,7 @@ def main():
                     help='ignore live 3D slab leaves within this XY radius of the robot pose (blind preset 0.40 m)')
     ap.add_argument('--nav-slab-ror-radius', type=float, default=0.20,
                     help='3-D radius-outlier filter radius for live slab leaves')
-    ap.add_argument('--nav-slab-ror-min-neighbors', type=int, default=16,
+    ap.add_argument('--nav-slab-ror-min-neighbors', type=int, default=25,
                     help='minimum 3-D neighbours for live slab radius-outlier filter')
     ap.add_argument('--nav-slab-ror-passes', type=int, default=2,
                     help='iterations of live slab radius-outlier filter')

@@ -41,7 +41,8 @@ def test_global_map_backend_presets_leave_visual_default_unchanged():
             echo_loop_max_rotation_correction_rad=None,
             map_fusion_echo_hold_timeout_s=None, echo_rtab_node_tolerance_s=None,
             map_fusion_echo_weight=None, rtabmap_linear_update=None,
-            echo_rtab_link_min_interval_s=None, rtabmap_omp_threads=None)
+            echo_rtab_link_min_interval_s=None, rtabmap_omp_threads=None,
+            blind_round_trip=False)
         values.update(overrides)
         return Namespace(**values)
 
@@ -75,6 +76,11 @@ def test_global_map_backend_presets_leave_visual_default_unchanged():
     assert sonar.map_fusion_echo_weight == 1.0
     assert sonar.rtabmap_linear_update == 0.001
     assert sonar.echo_rtab_link_min_interval_s == 2.0
+    rt = backend_namespace(global_map_backend="sonar_graph",
+                           blind_round_trip=True)
+    resolve_global_map_backend(rt)
+    assert rt.echo_rtab_link_min_interval_s == 5.0
+    assert rt.rtabmap_omp_threads == 2
     assert sonar.rtabmap_omp_threads == 4
 
     explicit = backend_namespace(
