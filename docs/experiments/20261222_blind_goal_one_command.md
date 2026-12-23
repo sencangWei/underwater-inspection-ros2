@@ -177,3 +177,13 @@ bash .local/run_echo_short_opts.sh B0_live_opti_echo_omniscan3d_blind_goal_clear
   - 关闭 particles 后任务未完成：约 29 s 时 FLS safety 触发（0.258 m）后 `scene_contact collision_pillar_side`，pilot 退出2；
   - 同时 `map_feedback.jsonl` 全为0修正，`unified_map_tf_summary` 出现 `rtab_step_rejections=480`，RTAB 视觉图更新被拒绝；说明关闭 particles 同时削弱了 clear-water 视觉特征/RTAB 图更新，不能直接作为生产修复。
 - 结论：particles 确实是伪障碍来源，但简单关闭会损伤视觉定位；后续应保留 particles，改为过滤 RTAB 立体点云中的颗粒伪点/限制 live slab 对弥散颗粒的累积，或在不清除视觉特征的前提下处理。
+
+### live slab 3D 半径离群点过滤（ROR，20261223）
+
+- 离线分析 `sonar_27` 的 `octomap_full` slab 叶子：伪点区局部邻居数明显低于真实障碍；`R=0.20 m、min_neighbors=16、passes=2` 时伪点 175→8、主柱 225→211、侧柱 567→561。
+- 实现：
+  - `stage3/slab_filter.py` 新增 `radius_outlier_filter()`；
+  - `stage3/live_nav2_replanner.py` 在 2D 投影前执行 3D ROR（默认 `--slab-ror-radius 0.20 --slab-ror-min-neighbors 16 --slab-ror-passes 2`）；
+  - `stage3/run_b0_live_opti_acoustic.py` 增加对应 `--nav-slab-ror-*` 参数并传给 replanner；
+  - 单测 `test_radius_outlier_filter_keeps_dense_surface_and_drops_particles`，25 passed。
+- 清理：E 盘 `evidence/phase3/*/raw` 旧录包已清理（保留 `sonar_27` raw 和所有 summary/config/db），`local-b0` 保留；`sonar_29` live 验证待跑。

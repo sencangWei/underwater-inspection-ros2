@@ -329,6 +329,12 @@ def main():
     ap.add_argument('--nav-slab-min-cell-leaves', type=int, default=3, help='online Nav2 3D slab minimum projected leaves per 2-D cell')
     ap.add_argument('--nav-slab-pose-ignore-radius', type=float, default=0.0,
                     help='ignore live 3D slab leaves within this XY radius of the robot pose (blind preset 0.40 m)')
+    ap.add_argument('--nav-slab-ror-radius', type=float, default=0.20,
+                    help='3-D radius-outlier filter radius for live slab leaves')
+    ap.add_argument('--nav-slab-ror-min-neighbors', type=int, default=16,
+                    help='minimum 3-D neighbours for live slab radius-outlier filter')
+    ap.add_argument('--nav-slab-ror-passes', type=int, default=2,
+                    help='iterations of live slab radius-outlier filter')
     ap.add_argument('--nav-slab-min-neighbors', type=int, default=1, help='online Nav2 3D slab minimum occupied 8-neighbours per cell')
     ap.add_argument('--nav-slab-min-component-cells', type=int, default=4, help='online Nav2 3D slab minimum 8-connected component cells')
     ap.add_argument('--nav-slab-static-consistency-m', type=float, default=0.90, help='online Nav2 3D slab static-occupancy consistency shell in metres')
@@ -650,6 +656,9 @@ def main():
                                    '--slab-window-frames', str(options.nav_slab_window_frames),
                                    '--slab-min-cell-leaves', str(options.nav_slab_min_cell_leaves),
                                    '--slab-pose-ignore-radius', str(options.nav_slab_pose_ignore_radius),
+                                   '--slab-ror-radius', str(options.nav_slab_ror_radius),
+                                   '--slab-ror-min-neighbors', str(options.nav_slab_ror_min_neighbors),
+                                   '--slab-ror-passes', str(options.nav_slab_ror_passes),
                                    '--slab-min-neighbors', str(options.nav_slab_min_neighbors),
                                    '--slab-min-component-cells', str(options.nav_slab_min_component_cells),
                                    '--slab-static-consistency-m', str(options.nav_slab_static_consistency_m),

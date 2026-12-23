@@ -19,7 +19,7 @@ os.environ.pop('STAGE3_LIVE_NAV_BASE_MAP', None)
 import live_opti_acoustic_nav_route as route  # noqa: E402
 from slab_filter import (  # noqa: E402
     confirm_slab_mask, filter_slab_mask, project_leaf_counts,
-    project_leaf_max_metric,
+    project_leaf_max_metric, radius_outlier_filter,
 )
 
 
@@ -260,3 +260,12 @@ def test_temporal_confirmation_requires_current_frame_when_enabled():
     np.testing.assert_array_equal(confirm_slab_mask(history, 2), current)
     stale = confirm_slab_mask(history, 2, require_current=False)
     np.testing.assert_array_equal(stale, old)
+
+
+def test_radius_outlier_filter_keeps_dense_surface_and_drops_particles():
+    dense = [(x * .03, y * .03, -2.2, .06, 0.) for x in range(10) for y in range(10)]
+    sparse = [(3.0 + i * .5, 3.0, -2.2, .06, 0.) for i in range(5)]
+    kept = radius_outlier_filter(dense + sparse, radius_m=0.20,
+                                 min_neighbors=16, passes=2)
+    assert len(kept) == len(dense)
+    assert all(row[0] < 1.0 for row in kept)

@@ -22,6 +22,33 @@ def _projection_box(x, y, s, shape, origin, res):
     return iy0, iy1, ix0, ix1
 
 
+def radius_outlier_filter(rows, radius_m, min_neighbors, passes=1):
+    """Drop sparse 3-D slab leaves with too few neighbours within radius_m.
+
+    This is the 3-D counterpart of a lidar radius-outlier-removal filter:
+    coherent obstacle surfaces stay, while diffuse suspended-particle points
+    are removed before 2-D projection.
+    """
+    radius_m = float(radius_m)
+    min_neighbors = int(min_neighbors)
+    passes = int(passes)
+    if radius_m < 0. or min_neighbors < 0 or passes < 0:
+        raise ValueError('invalid radius-outlier filter parameters')
+    kept = list(rows)
+    if radius_m == 0. or min_neighbors == 0 or passes == 0:
+        return kept
+    from scipy.spatial import cKDTree
+    for _ in range(passes):
+        if len(kept) <= min_neighbors:
+            return []
+        xyz = np.asarray([row[:3] for row in kept], dtype=float)
+        tree = cKDTree(xyz)
+        counts = tree.query_ball_point(xyz, radius_m, return_length=True) - 1
+        kept = [row for row, count in zip(kept, counts)
+                if int(count) >= min_neighbors]
+    return kept
+
+
 def project_leaf_counts(rows, shape, origin, res):
     """Count slab leaves projected into each base-grid cell."""
     counts = np.zeros((int(shape[0]), int(shape[1])), dtype=np.uint16)
