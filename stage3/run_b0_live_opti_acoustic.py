@@ -126,7 +126,8 @@ def resolve_global_map_backend(options):
     return options
 
 
-def write_blind_goal_assets(directory, goal, *, resolution=0.06, margin=2.0):
+def write_blind_goal_assets(directory, goal, *, resolution=0.06, margin=2.0,
+                            round_trip=False):
     """Write a free-prior base map and single-goal initial path for blind mode."""
     import numpy as np
 
@@ -165,11 +166,11 @@ def write_blind_goal_assets(directory, goal, *, resolution=0.06, margin=2.0):
     np.savez(base_path, grid=grid,
              resolution=res, origin=np.array([min_x, min_y, 0.0], dtype=float),
              frame='stage3_map')
-    path_path.write_text(json.dumps({
-        'frame': 'stage3_map',
-        'blind_goal': True,
-        'path_xy': [[gx, gy]],
-    }, indent=2) + '\n')
+    doc = {'frame': 'stage3_map', 'blind_goal': True, 'path_xy': [[gx, gy]]}
+    if round_trip:
+        doc['goals'] = [[gx, gy], [0.0, 0.0]]
+        doc['round_trip'] = True
+    path_path.write_text(json.dumps(doc, indent=2) + '\n')
     return base_path, path_path
 
 
@@ -295,6 +296,8 @@ def main():
     ap.add_argument('--blind-goal', nargs=2, type=float, metavar=('X', 'Y'), default=None,
                     help='one-command online mapping navigation goal in stage3_map (m): '
                          'maps while navigating, routes online with Nav2, then latches and holds at arrival')
+    ap.add_argument('--blind-round-trip', action='store_true',
+                    help='with --blind-goal, navigate to goal then return to the start point')
     ap.add_argument('--blind-goal-margin-m', type=float, default=2.0,
                     help='blind goal free-prior navigation bounds margin around start/goal (default 2 m)')
     ap.add_argument('--blind-goal-resolution-m', type=float, default=0.06,
@@ -386,6 +389,9 @@ def main():
             ap.error('--blind-goal cannot be combined with --nav-path or --nav-base-map')
         if not all(isfinite(float(v)) for v in options.blind_goal):
             ap.error('--blind-goal coordinates must be finite')
+    elif options.blind_round_trip:
+        ap.error('--blind-round-trip requires --blind-goal')
+    if blind_goal_enabled:
         options.echo_pose_graph = True
         options.echo_pose_graph_feedback = True
         options.nav_online = True
@@ -439,7 +445,8 @@ def main():
             options.nav_base_map, options.nav_path = write_blind_goal_assets(
                 blind_dir, options.blind_goal,
                 resolution=options.blind_goal_resolution_m,
-                margin=options.blind_goal_margin_m)
+                margin=options.blind_goal_margin_m,
+                round_trip=options.blind_round_trip)
         except ValueError as exc:
             ap.error(str(exc))
     loader = importlib.util.spec_from_file_location('live_opti_acoustic_stage2_runner', SOURCE)
@@ -759,6 +766,7 @@ def main():
         mode = dict(route=route_name, global_map_backend=options.global_map_backend,
                     water_jerlov=options.water_jerlov,
                     blind_goal=list(map(float, options.blind_goal)) if blind_goal_enabled else None,
+                    blind_round_trip=bool(options.blind_round_trip),
                     blind_goal_margin_m=options.blind_goal_margin_m,
                     blind_goal_resolution_m=options.blind_goal_resolution_m,
                     imu_profile=options.imu_profile,

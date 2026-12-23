@@ -154,6 +154,12 @@ def test_write_blind_goal_assets_creates_free_prior_and_single_goal(tmp_path):
     doc = json.loads(path.read_text())
     assert doc["path_xy"] == [[7.0, 0.2]]
     assert doc["blind_goal"] is True
+    _, round_path = write_blind_goal_assets(tmp_path / "rt", [7.0, 0.2],
+                                            resolution=0.1, margin=1.0,
+                                            round_trip=True)
+    round_doc = json.loads(round_path.read_text())
+    assert round_doc["goals"] == [[7.0, 0.2], [0.0, 0.0]]
+    assert round_doc["round_trip"] is True
     try:
         write_blind_goal_assets(tmp_path, [1.0, 2.0], margin=0.0)
     except ValueError:

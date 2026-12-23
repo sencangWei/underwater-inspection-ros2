@@ -191,3 +191,16 @@ bash .local/run_echo_short_opts.sh B0_live_opti_echo_omniscan3d_blind_goal_clear
   - `sonar_30`：完成；ROR 后 fallback 时 goal 附近 live 伪障碍由原 152 个降到 **1 个**，但到点后 Nav2 返回 `status=4 points=1` 被误计为连续规划失败，触发一次 `planning_failures` 回退；
   - 增加“目标 0.25 m 内跳过周期重规划”后 `sonar_31`：**完成，无任何 `nav2_base_fallback`**，`nav2_replan_failed=1`，tracking_loss 仅开头 1 次（0.19 s），到点锁存 `[7.0, -0.2]` 并保持；25 passed。
   - 追加 `sonar_32/33/34` 三轮：**3/3 完成**，均无 `nav2_base_fallback`，`nav2_replan_failed=1`；tracking_loss 为 1/0/1 次，均为开头短失锁 0.34/0/0.25 s；三轮均到点锁存 `[7.0, -0.2]` 并保持；入图 `rtab_links_sent` 32/39、32/37、28/32，`rtab_links_failed=0`，WM 节点 232/229/219，Stonefish 均退出 0。
+
+### 清水往返闭环建图验证（20261223）
+
+- 新增 `--blind-round-trip`（配合 `--blind-goal X Y`）：
+  - 初始目标序列写入 `initial_path.json` 的 `goals=[[X,Y],[0,0]]`；
+  - Nav2 replanner 到达第一个目标 0.20 m 内并保持 0.8 s 后自动切换第二个目标（起点），发 `nav2_goal_switched`；
+  - pilot `on_path` 收到新终点后解除旧 `GOAL_HOLD_LOCAL`，重新跟踪返航路径；返航回到起点并重新锁存才算完成；
+  - 任务时长按全部 goals 路径长度计算，测试更新 25 passed。
+- 验证 `B0_live_opti_echo_omniscan3d_blind_roundtrip_01/02/03`（清水 sonar_graph，目标 `(7.0,0.2)` → 起点 `(0,0)`）：
+  - **3/3 完成**并均在 `[7.0,-0.2]` 和 `[0.01,-0.01]` 产生两次 `goal_arrival_latched`，均触发一次 `nav2_goal_switched` 并返航锁存起点；Stonefish 均退出 0；
+  - tracking_loss：01 为 2 次（含返航保持期 5.97 s 长恢复），02/03 各 1 次（0.29/0.27 s）；
+  - 回环/入图：01 有 455 keyframes、54 selected_closures、返航段 Echo loops=21、`rtab_links_sent=18/22`、RTAB type4=36 行（18 对）；02 为 161 keyframes、4 closures、loops=106、RTAB links=2；03 因 Echo 扫描低点数偏高（2092/2810）keyframes=136、closures=0、RTAB links=0；
+  - 02/03 途中各有一次 `planning_failures` 底图回退后恢复完成（03 fallback 时仍有 230 个 live 伪障碍，说明 ROR 对更长时程累积伪障碍只能部分抑制，后续可继续调 ROR 参数/源头过滤）。

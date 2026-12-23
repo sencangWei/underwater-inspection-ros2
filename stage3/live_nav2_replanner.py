@@ -44,7 +44,14 @@ class LiveNav2Replanner(Node):
         self.origin = np.asarray(b['origin'][:2], dtype=float)
         doc = json.loads(Path(args.initial_path).read_text())
         self.current_path = [(float(x), float(y)) for x, y in doc.get('path_xy', [])]
-        self.goal = self.current_path[-1] if self.current_path else None
+        self.goals = [(float(x), float(y)) for x, y in (doc.get('goals') or [])]
+        if self.goals:
+            self.goal = self.goals[0]
+            self.goal_index = 0
+        else:
+            self.goal = self.current_path[-1] if self.current_path else None
+            self.goal_index = 0
+        self.goal_dwell_since = None
         self.volume = None; self.cert_safe = None
         self.zlo = self.zhi = 0; self.zvals = None
         if getattr(args, 'volume', None):
@@ -512,11 +519,33 @@ class LiveNav2Replanner(Node):
             return
         if self.goal_future is not None or self.result_future is not None:
             return
-        if math.dist(self.pose, self.goal) < 0.25:
+        if math.dist(self.pose, self.goal) < 0.20:
             # The pilot latches its own goal hold inside 0.15 m; asking Nav2
             # for a one-point path at the goal is not a planning failure.
-            self.want_since = None
-            return
+            if self.goal_index + 1 < len(self.goals):
+                now_goal = time.monotonic()
+                if self.goal_dwell_since is None:
+                    self.goal_dwell_since = now_goal
+                if now_goal - self.goal_dwell_since >= 0.8:
+                    self.goal_index += 1
+                    self.goal = self.goals[self.goal_index]
+                    self.current_path = []
+                    self.current_path_z = None
+                    self.want_since = None
+                    self.last_periodic = 0.
+                    self.goal_dwell_since = None
+                    self.consecutive_replan_failures = 0
+                    self._event('nav2_goal_switched', index=self.goal_index,
+                                goal=list(self.goal))
+                    self.publish_path()
+                else:
+                    self.want_since = None
+                    return
+            else:
+                self.want_since = None
+                return
+        else:
+            self.goal_dwell_since = None
         nav_safe = safe_mask(g, self.res, min(0.20, float(self.args.clearance)))
         fallback_reason = self.live_unsafe_fallback_reason(nav_safe)
         if fallback_reason is not None:

@@ -35,7 +35,9 @@ PLAN_STAGE = ([(float(x), float(y)) for x, y in _stage_xy]
               if len(_stage_xy) >= 2 else [])
 PLAN_Z_STAGE = None
 LAST_LOCAL_Z = None
-GOAL_STAGE = (float(_stage_xy[-1][0]), float(_stage_xy[-1][1]))
+GOALS_STAGE = [(float(x), float(y)) for x, y in (_doc.get('goals') or [])]
+GOAL_STAGE = (GOALS_STAGE[0] if GOALS_STAGE
+              else (float(_stage_xy[-1][0]), float(_stage_xy[-1][1])))
 WAYPOINTS = ([(x, -y) for x, y in PLAN_STAGE] if PLAN_STAGE
              else [(GOAL_STAGE[0], -GOAL_STAGE[1])])   # local NED for initial route
 
@@ -62,10 +64,12 @@ LAST_PLAN_CHECK = None
 START_LOCAL = None
 TASK_SECONDS = float(os.environ.get('STAGE3_LIVE_NAV_SECONDS', '0'))
 if TASK_SECONDS <= 0:
+    _route_pts = GOALS_STAGE if WAIT_FOR_PLAN and GOALS_STAGE else WAYPOINTS
     _route_length = sum(math.dist(a, b) for a, b in zip(
-        [(0., 0.), *WAYPOINTS][:-1], [(0., 0.), *WAYPOINTS][1:]))
+        [(0., 0.), *_route_pts][:-1], [(0., 0.), *_route_pts][1:]))
     if WAIT_FOR_PLAN:
-        TASK_SECONDS = max(80.0, 2.0 * _route_length / SPEED_MPS + 30.0 + HOLD_S)
+        TASK_SECONDS = max(80.0, 2.0 * _route_length / SPEED_MPS + 30.0
+                           + HOLD_S * max(1, len(GOALS_STAGE)))
     else:
         TASK_SECONDS = max(12.0, _route_length / SPEED_MPS + HOLD_S)
 RECOVERY_DEADLINE_S = int(TASK_SECONDS + 20.)
@@ -92,10 +96,17 @@ def configure(node):
     if PLANNER_MODE == 'nav2':
         last_sig = {'sig': None}
         def on_path(msg):
-            global PLAN_STAGE, PLAN_Z_STAGE, NO_PATH, HOLD_LOCAL
+            global PLAN_STAGE, PLAN_Z_STAGE, NO_PATH, HOLD_LOCAL, GOAL_STAGE
+            global GOAL_HOLD_LOCAL, LAST_GOAL_HOLD_RESET_S
             pts = [(float(p.pose.position.x), float(p.pose.position.y)) for p in msg.poses]
             zs = [float(p.pose.position.z) for p in msg.poses]
             if len(pts) >= 2:
+                new_goal = pts[-1]
+                if math.dist(new_goal, GOAL_STAGE) > 0.05:
+                    GOAL_STAGE = new_goal
+                    GOAL_HOLD_LOCAL = None
+                    LAST_GOAL_HOLD_RESET_S = None
+                    _reset_position_controller()
                 has_z = len(zs) == len(pts) and any(abs(z) > 1e-6 for z in zs)
                 sig = (len(pts), round(pts[0][0], 3), round(pts[0][1], 3),
                        round(pts[-1][0], 3), round(pts[-1][1], 3),
