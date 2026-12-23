@@ -130,6 +130,10 @@ def resolve_global_map_backend(options):
         # Rebuilding the latest-frame local grid on every map update doubles
         # RTAB CPU load without helping octomap freshness enough.
         options.rtabmap_map_always_update = False
+    if blind and getattr(options, 'rtabmap_update_error', None) is None:
+        # Loop-closure pose shifts below 5 cm need not force a full map
+        # reassembly (default 1 cm triggered 2-3 s map-update stalls).
+        options.rtabmap_update_error = 0.05
     if getattr(options, 'nav_robot_radius', None) is None:
         options.nav_robot_radius = 0.10 if blind else 0.20
     if getattr(options, 'nav_inflation_radius', None) is None:
@@ -303,6 +307,8 @@ def main():
     ap.add_argument('--rtabmap-detection-rate', type=float, default=None, help='RTAB-Map Rtabmap/DetectionRate Hz override (default 2)')
     ap.add_argument('--rtabmap-max-nodes', type=int, default=None,
                     help='RTAB-Map GridGlobal/MaxNodes: nearest nodes used to assemble live global map (0=all)')
+    ap.add_argument('--rtabmap-update-error', type=float, default=None,
+                    help='RTAB-Map GridGlobal/UpdateError pose-change threshold for full map rebuild (m)')
     ap.add_argument('--rtabmap-map-always-update', action=argparse.BooleanOptionalAction,
                     default=None, help='RTAB-Map map_always_update override (default true)')
     ap.add_argument('--rtabmap-omp-threads', type=int, default=None, help='OMP_NUM_THREADS for RTAB-Map process (default 4)')
@@ -770,6 +776,8 @@ def main():
                 params['Rtabmap/DetectionRate'] = str(options.rtabmap_detection_rate)
             if options.rtabmap_max_nodes is not None:
                 params['GridGlobal/MaxNodes'] = str(options.rtabmap_max_nodes)
+            if options.rtabmap_update_error is not None:
+                params['GridGlobal/UpdateError'] = str(options.rtabmap_update_error)
             if options.rtabmap_map_always_update is not None:
                 params['map_always_update'] = bool(options.rtabmap_map_always_update)
             if options.loop_optimize_max_error is not None:

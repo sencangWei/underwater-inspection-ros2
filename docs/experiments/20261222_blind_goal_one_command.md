@@ -270,3 +270,9 @@ bash .local/run_echo_short_opts.sh B0_live_opti_echo_omniscan3d_blind_goal_clear
     - `roundtrip_33`：完成、0 fallback、两次到点锁存、loss 1 次（0.27 s）、Echo p95 117 ms、RTAB links 35、nodes463；
     - `sonar_35`（单点盲设）：完成、0 fallback、0 tracking_loss、Echo p95 64 ms/max83 ms、RTAB links 37、nodes262、slow maps 最大0.36 s。
   - 结论：第 2 项收口完成：盲设/往返默认配置下 fallback=0，Echo/RTAB CPU 峰值受控，tracking_loss 仅剩开头短失锁（单点可为 0），63 tests passed。
+
+### 演示前尾项复核（20261223）
+
+- RTAB 2～3 s 慢更新复核：`roundtrip_34` 加 `GridGlobal/UpdateError=0.05` 后 `Maps update` 最大 0.41 s、0 次 >0.5 s；`roundtrip_35` 默认配置完成、0 fallback、**0 tracking_loss**、Echo p95 75 ms、RTAB links 31；已把 `UpdateError=0.05` 设为盲设默认。
+- 35 s 周期“全系统停顿 2.8 s”核查：WSL 主机侧时钟监控显示窗口内 `time.time()` 跳 1～2.6 s、`time.monotonic()` 仅前进 0.02 s；WSL 空闲态同样重复。该现象是 WSL/Hyper-V 对 CLOCK_REALTIME 的校正跳变，不是仿真/控制停顿；`/clock` 仿真时钟与 monotonic 连续，pilot/Nav2/RViz 用仿真时钟不受影响，仅影响 bag/日志墙钟时间戳；`run35` 中 2.96 s 的 RTAB `Maps update` 也恰与墙钟跳变重合，属计时假象。
+- 验证：`run35` tracking_loss 0 次、`sonar_35` 0 次；`roundtrip_32/33` 各 1～2 次短失锁（0.27～0.32 s）；27 passed。
