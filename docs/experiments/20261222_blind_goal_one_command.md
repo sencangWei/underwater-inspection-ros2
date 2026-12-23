@@ -190,3 +190,4 @@ bash .local/run_echo_short_opts.sh B0_live_opti_echo_omniscan3d_blind_goal_clear
 - live 验证：
   - `sonar_30`：完成；ROR 后 fallback 时 goal 附近 live 伪障碍由原 152 个降到 **1 个**，但到点后 Nav2 返回 `status=4 points=1` 被误计为连续规划失败，触发一次 `planning_failures` 回退；
   - 增加“目标 0.25 m 内跳过周期重规划”后 `sonar_31`：**完成，无任何 `nav2_base_fallback`**，`nav2_replan_failed=1`，tracking_loss 仅开头 1 次（0.19 s），到点锁存 `[7.0, -0.2]` 并保持；25 passed。
+  - 追加 `sonar_32/33/34` 三轮：**3/3 完成**，均无 `nav2_base_fallback`，`nav2_replan_failed=1`；tracking_loss 为 1/0/1 次，均为开头短失锁 0.34/0/0.25 s；三轮均到点锁存 `[7.0, -0.2]` 并保持；入图 `rtab_links_sent` 32/39、32/37、28/32，`rtab_links_failed=0`，WM 节点 232/229/219，Stonefish 均退出 0。
