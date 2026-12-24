@@ -16,6 +16,39 @@ track = []
 host = '127.0.0.1:18753'
 
 
+def live_route(grid, parts):
+    """Straight-line preview on the live stage3_map grid (manual web chain)."""
+    x, y, d = (float(v) for v in parts)
+    step = float(grid['resolution'])
+    origin = np.asarray(grid['origin'], dtype=float)
+    state = grid['state']
+    body = np.asarray(grid['body'], dtype=float)
+    shape = state.shape
+
+    def free(px, py):
+        ix = int((px - origin[0]) // step)
+        iy = int((py - origin[1]) // step)
+        return 0 <= ix < shape[0] and 0 <= iy < shape[1] and int(state[ix, iy, 0]) == 0
+
+    inside = (origin[0] <= x < origin[0] + shape[0] * step
+              and origin[1] <= y < origin[1] + shape[1] * step and d > 0)
+    target = [x, y, -d]
+    start = [float(body[0]), float(body[1]), -d]
+    blocked = [False, not (inside and free(x, y))]
+    path = []
+    length = None
+    if not blocked[1]:
+        dist = float(np.hypot(x - body[0], y - body[1]))
+        n = max(2, int(dist / step) + 1)
+        pts = [[body[0] + (x - body[0]) * k / n, body[1] + (y - body[1]) * k / n, -d]
+               for k in range(n + 1)]
+        if all(free(p[0], p[1]) for p in pts):
+            path = pts
+            length = dist
+    return dict(path=path, endpoints=[start, target], strict_path=bool(path),
+                length_m=length, blocked_endpoints=blocked, stamp=int(grid['stamp']))
+
+
 def fresh(name, age):
     return (bus/name).exists() and time.time()-(bus/name).stat().st_mtime < age
 
@@ -54,8 +87,23 @@ class Web(BaseHTTPRequestHandler):
             return self.send_error(403)
         if self.path=='/auto':
             # Manual -> auto handover: the pilot switches to the Nav2 path once
-            # /manual/auto exists (live_opti_acoustic_manual).
+            # /manual/auto exists (live_opti_acoustic_manual).  An optional
+            # {"goal":[x_map,y_map]} overrides the Nav2 target (replanner polls
+            # /manual/goal).
+            goal = None
+            try:
+                n = int(self.headers.get('Content-Length', 0) or 0)
+                if 0 < n <= 400:
+                    doc = json.loads(self.rfile.read(n) or b'{}')
+                    g = doc.get('goal') if isinstance(doc, dict) else None
+                    if (isinstance(g, list) and len(g) == 2
+                            and all(type(v) in (int, float) for v in g)):
+                        goal = [float(g[0]), float(g[1])]
+            except (ValueError, OSError):
+                goal = None
             with lock:
+                if goal is not None:
+                    (bus / 'goal').write_text(json.dumps(goal))
                 (bus/'auto').write_text('{}')
             return self.reply({})
         if self.path!='/drive' or self.headers.get('Content-Type')!='application/json':
@@ -98,7 +146,10 @@ class Web(BaseHTTPRequestHandler):
         if path=='/route' and (folder/'detour.npz').exists():
             try:
                 with np.load(folder/'detour.npz') as f:
-                    return self.reply(route(dict(f),query.split(',')))
+                    grid = {k: f[k] for k in f.files}
+                if 'frame' in grid:
+                    return self.reply(route(grid, query.split(',')))
+                return self.reply(live_route(grid, query.split(',')))
             except ValueError:
                 return self.send_error(400)
         self.send_error(404)

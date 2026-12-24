@@ -64,6 +64,7 @@ class LiveNav2Replanner(Node):
             self.goal = self.current_path[-1] if self.current_path else None
             self.goal_index = 0
         self.goal_dwell_since = None
+        self._goal_file_seen = None
         self.volume = None; self.cert_safe = None; self.cert = None
         self.zlo = self.zhi = 0; self.zvals = None
         self.depth_profile_3d = {'certified': False, 'uncertified_segments': 0}
@@ -499,8 +500,34 @@ class LiveNav2Replanner(Node):
         self._event('nav2_goal_sent', start=list(start), goal=list(self.goal),
                     path_valid=path_valid, path_points=len(self.current_path))
 
+    def poll_goal_override(self):
+        """Allow the manual web page to set a new map-frame goal (/manual/goal)."""
+        path = Path('/manual/goal')
+        try:
+            mtime = path.stat().st_mtime_ns
+        except OSError:
+            return
+        if mtime == self._goal_file_seen:
+            return
+        self._goal_file_seen = mtime
+        try:
+            gx, gy = (float(v) for v in json.loads(path.read_text()))
+        except (OSError, ValueError, TypeError):
+            return
+        self.goals = [(gx, gy)]
+        self.goal_index = 0
+        self.goal = (gx, gy)
+        self.current_path = []
+        self.current_path_z = None
+        self.want_since = None
+        self.goal_dwell_since = None
+        self.last_periodic = 0.0
+        self.consecutive_replan_failures = 0
+        self._event('nav2_goal_override', goal=[gx, gy])
+
     def tick(self):
         now = time.monotonic()
+        self.poll_goal_override()
         self.process_octomap_slab(now)
         g = self.combined()
         safe = safe_mask(g, self.res, self.args.clearance)

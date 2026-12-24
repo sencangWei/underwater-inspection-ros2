@@ -4,6 +4,7 @@ import argparse
 import copy
 import json
 import math
+import os
 import shutil
 import sys
 from types import ModuleType
@@ -24,8 +25,20 @@ CROSSING = ((0., -3.15, -1.28, 2.5), (12., -3.15, -1.28, 2.5),
             (19., -3.15, 0.05, 2.5))
 
 
+def crossing_keys():
+    """Default crossing, or B0_MOVING_CROSSING='x,y0,y1,t1,t2' (world frame, z=2.5)."""
+    spec = os.environ.get('B0_MOVING_CROSSING')
+    if not spec:
+        return CROSSING
+    x, y0, y1, t1, t2 = (float(v) for v in spec.split(','))
+    if not 0.0 <= t1 < t2:
+        raise ValueError('B0_MOVING_CROSSING needs 0 <= t1 < t2')
+    return ((0., x, y0, 2.5), (t1, x, y0, 2.5), (t2, x, y1, 2.5))
+
+
 def change_trajectory(scene):
     """Change only the existing on-state trajectory and add a recording topic."""
+    crossing = crossing_keys()
     world = ET.parse(scene)
     obstacle = world.find("animated[@name='moving_obstacle']")
     on = ET.parse(ROOT/'stage1/scenes/obstacle_on.xml').getroot()
@@ -33,13 +46,13 @@ def change_trajectory(scene):
         raise ValueError('stage one animated obstacle fixture is missing or changed')
     original = obstacle.find('trajectory')
     traj = on.find('trajectory')
-    if original is None or traj is None or len(traj) != len(CROSSING):
+    if original is None or traj is None or len(traj) != len(crossing):
         raise ValueError('animated obstacle trajectory schema changed')
     if any(ET.tostring(obstacle.find(tag)) != ET.tostring(on.find(tag))
            for tag in ('dimensions', 'origin', 'material', 'look')):
         raise ValueError('refusing to change the obstacle physical structure')
     copied = copy.deepcopy(traj)
-    for key, (tick, *xyz) in zip(copied, CROSSING):
+    for key, (tick, *xyz) in zip(copied, crossing):
         key.set('time', str(tick))
         key.set('xyz', ' '.join(map(str, xyz)))
     obstacle.remove(original)

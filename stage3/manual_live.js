@@ -39,8 +39,10 @@ function choose(id){
     halt()
     mode='auto'
     for(const k of Object.keys(modes))$(k).setAttribute('aria-pressed',String(k===mode))
-    fetch('/auto',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}).catch(()=>{})
-    $('modeTitle').textContent='自动巡检 · Nav2 盲设目标'
+    const gx=Number($('x').value),gy=Number($('y').value)
+    const picked=($('x').value!==''&&$('y').value!==''&&Number.isFinite(gx)&&Number.isFinite(gy))?{goal:[gx,gy]}:{}
+    fetch('/auto',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(picked)}).catch(()=>{})
+    $('modeTitle').textContent=picked.goal?('自动巡检 · 目标 ('+gx.toFixed(2)+', '+gy.toFixed(2)+')'):'自动巡检 · Nav2 盲设目标'
     $('inputs').hidden=true
     panel.hidden=true
     return

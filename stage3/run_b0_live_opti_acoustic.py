@@ -278,6 +278,8 @@ def main():
     ap.add_argument('--native-bin', type=Path, help='replace the SVIn2 executable for an explicit experiment')
     ap.add_argument('--octomap-raytracing', action='store_true', help='enable OctoMap free-space ray tracing for clearing')
     ap.add_argument('--moving-obstacle', action='store_true', help='enable the animated moving obstacle crossing in front of B0')
+    ap.add_argument('--moving-crossing', type=str, default=None,
+                    help="with --moving-obstacle: world-frame crossing 'x,y0,y1,t1,t2'")
     ap.add_argument('--record-truth', action='store_true', help='record /bluerov2/odometry only for offline post-run map scoring')
     ap.add_argument('--fls-safety', action='store_true', help='reactive FLS proximity guard: back off when nearest echo is too close')
     ap.add_argument('--fls-safety-trigger', type=float, default=None, help='override FLS safety trigger distance m')
@@ -528,7 +530,7 @@ def main():
         ap.error('output parent must exist')
     if options.manual:
         # A stale /manual/auto from a previous run must not hand over at start.
-        for name in ('auto', 'command', 'state', 'temp', 'pending', 'next.jpg'):
+        for name in ('auto', 'command', 'state', 'temp', 'pending', 'next.jpg', 'goal'):
             try:
                 Path('/manual', name).unlink()
             except OSError:
@@ -838,6 +840,8 @@ def main():
             from loop_survey_reference import add_crate_texture
             add_crate_texture(directory/'world.scn', directory)
         if options.moving_obstacle:
+            if options.moving_crossing is not None:
+                os.environ['B0_MOVING_CROSSING'] = options.moving_crossing
             from run_b0_dynamic_trial import change_trajectory
             change_trajectory(directory/'world.scn')
             cond = yaml.safe_load((directory/'condition.yaml').read_text())
