@@ -321,3 +321,13 @@ bash .local/run_echo_short_opts.sh B0_live_opti_echo_omniscan3d_blind_goal_clear
   - 进一步排查 `roundtrip_47`：`unified_map_tf` 的 step 门控（5 cm）把 RTAB 校正拒绝了 3100/5629 次，导致 `/stage3/live_tf` 从约 50% 起永久冻结在旧值 `[0.17,-0.099]`，而 RTAB 实际已到 `[-0.43,-0.15]`。修复：单帧尖峰仍拒绝，但连续 3 帧持续跳变即接受（不再永久冻结）；`echo_weight=0` 时即使 RTAB 被 source gate 拒绝也绝不回退 `echo_only`，保持上一个 RTAB 输出。新增回归测试。
   - `roundtrip_49/50` 受 `nav_plan_hold/empty_path` 或 Echo-only 泄漏影响，不作为精度结论；`roundtrip_49` 还确认了修复前 `echo_only` 会漏入 1733 次，已一并修掉。
 - 结论：通用分配器已按数据驱动落地，控制器接口未因布局改变；姿态修复显著压低保持漂移。残余长保持漂移仍是视觉对 4 mm/s 慢漂不可观测 + 无 DVL/USBL 导致的估计问题；真机需接 DVL/USBL（或等效速度/位置基准）才能把保持误差稳定压到亚分米以下。
+
+### 估计器融合门控与精度收口（20261224 深夜）
+
+-  修复：
+  - RTAB-only 绝对 source gate 加持久性：默认 0.4 m 外单帧拒绝，连续 3 帧一致且 ≤2.0 m / 0.15 rad 才接受；避免长漂后 live_tf 永久冻结；单测覆盖。
+  - step 门控：单帧尖峰拒绝、连续 3 帧持续跳变接受。
+  -  时绝不回退 ，RTAB 无效保持上一次 RTAB 输出。
+- pilot 地图反馈保护： 单次校正上限从 1.0 m / 0.25 rad 收紧到 **0.5 m / 0.10 rad**（可用环境变量覆盖），超限丢弃并回退原始 SVIn2，防止大校正把位姿推出任务走廊。
+- （最新配置干净往返）：完成、双锁存、0 tracking_loss、0 fallback；xy RMSE **0.243 m**、去趋势 0.159 m、校准 NEES 4.05、yaw 0.86°；返航保持 198 s 真值漂 0.79 m。 为纯 ，step 拒绝 0，source gate 拒绝 1905；无走廊越界。
+- 说明： 中有多轮因 、 或 Echo-only 泄漏无效，不计入精度；当前单点最好  RMSE 0.100 m / 保持 0.075 m，往返最好  RMSE 0.243 m。残余长保持 0.8 m 级漂移需 DVL/USBL 或更强估计器侧零速约束解决。

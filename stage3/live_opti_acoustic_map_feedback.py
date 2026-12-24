@@ -17,8 +17,8 @@ from tf2_msgs.msg import TFMessage
 from scipy.spatial.transform import Rotation
 
 FLIP = np.diag([1., -1., -1.])
-MAX_TRANSLATION_M = 1.0
-MAX_ROTATION_RAD = 0.25
+MAX_TRANSLATION_M = float(os.environ.get('STAGE3_MAP_FEEDBACK_MAX_TRANSLATION_M', '0.5'))
+MAX_ROTATION_RAD = float(os.environ.get('STAGE3_MAP_FEEDBACK_MAX_ROTATION_RAD', '0.10'))
 
 
 def _mat(q, t):
