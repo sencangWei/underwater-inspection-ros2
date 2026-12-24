@@ -167,7 +167,40 @@ def patch_estimator(source):
     b0_sonar_map.process(poseParameterBlock, mapPtr_.get(), multiFrame->timestamp().toNSec());
   }
 '''
-    return '#include "sonar_map.hpp"\n' + est.replace(marker, insert + marker)
+    est = est.replace(marker, insert + marker)
+    speed_block = '''    if (fixturePinned && havePreviousState) {
+      const auto zeroVelocity = std::make_shared<bench_fixture::VelocityError>();
+      if (!mapPtr_->addResidualBlock(zeroVelocity, nullptr, speedAndBiasParameterBlock)) return false;
+    }'''
+    assert est.count(speed_block) == 1
+    zupt_block = speed_block + '''
+    if (!fixturePinned && havePreviousState && b0sonar::zuptEnabled()) {
+      auto prevIt = statesMap_.rbegin();
+      ++prevIt;
+      if (prevIt != statesMap_.rend()) {
+        const auto& prevState = prevIt->second;
+        auto prevPoseBlock = std::static_pointer_cast<ceres::PoseParameterBlock>(
+            mapPtr_->parameterBlockPtr(prevState.id));
+        if (prevPoseBlock) {
+          const auto prevPose = prevPoseBlock->estimate();
+          if (b0sonar::stationaryWindow(imuMeasurements, prevState.timestamp,
+                multiFrame->timestamp(), prevPose, T_WS, imuParametersVec_.at(0).g)) {
+            auto zeroVelocity = std::make_shared<b0sonar::ZeroVelocityError>(b0sonar::zuptSigma());
+            if (mapPtr_->addResidualBlock(zeroVelocity, nullptr, speedAndBiasParameterBlock)) {
+              static long b0_zupt_factors = 0;
+              ++b0_zupt_factors;
+              if (b0_zupt_factors == 1 || b0_zupt_factors % 100 == 0) {
+                LOG(INFO) << "[B0_ZUPT] frame_ns=" << multiFrame->timestamp().toNSec()
+                          << " count=" << b0_zupt_factors
+                          << " sigma_mps=" << b0sonar::zuptSigma();
+              }
+            }
+          }
+        }
+      }
+    }'''
+    est = est.replace(speed_block, zupt_block, 1)
+    return '#include "sonar_map.hpp"\n#include "zupt_factor.hpp"\n' + est
 
 
 def patch_threaded(source):

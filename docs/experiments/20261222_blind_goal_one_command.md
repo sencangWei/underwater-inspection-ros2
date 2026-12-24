@@ -324,10 +324,21 @@ bash .local/run_echo_short_opts.sh B0_live_opti_echo_omniscan3d_blind_goal_clear
 
 ### 估计器融合门控与精度收口（20261224 深夜）
 
--  修复：
-  - RTAB-only 绝对 source gate 加持久性：默认 0.4 m 外单帧拒绝，连续 3 帧一致且 ≤2.0 m / 0.15 rad 才接受；避免长漂后 live_tf 永久冻结；单测覆盖。
+- `unified_map_tf` 修复：
+  - RTAB-only 绝对 source gate 加持久性：默认 0.4 m 外单帧拒绝，连续 3 帧一致且 ≤2.0 m / 0.15 rad 才接受；避免长漂后 `live_tf` 永久冻结；单测覆盖。
   - step 门控：单帧尖峰拒绝、连续 3 帧持续跳变接受。
-  -  时绝不回退 ，RTAB 无效保持上一次 RTAB 输出。
-- pilot 地图反馈保护： 单次校正上限从 1.0 m / 0.25 rad 收紧到 **0.5 m / 0.10 rad**（可用环境变量覆盖），超限丢弃并回退原始 SVIn2，防止大校正把位姿推出任务走廊。
-- （最新配置干净往返）：完成、双锁存、0 tracking_loss、0 fallback；xy RMSE **0.243 m**、去趋势 0.159 m、校准 NEES 4.05、yaw 0.86°；返航保持 198 s 真值漂 0.79 m。 为纯 ，step 拒绝 0，source gate 拒绝 1905；无走廊越界。
-- 说明： 中有多轮因 、 或 Echo-only 泄漏无效，不计入精度；当前单点最好  RMSE 0.100 m / 保持 0.075 m，往返最好  RMSE 0.243 m。残余长保持 0.8 m 级漂移需 DVL/USBL 或更强估计器侧零速约束解决。
+  - `echo_weight=0` 时绝不回退 `echo_only`，RTAB 无效保持上一次 RTAB 输出。
+- pilot 地图反馈保护：`live_opti_acoustic_map_feedback.py` 单次校正上限从 1.0 m / 0.25 rad 收紧到 **0.5 m / 0.10 rad**（可用环境变量覆盖），超限丢弃并回退原始 SVIn2，防止大校正把位姿推出任务走廊。
+- `roundtrip_56`（最新配置干净往返）：完成、双锁存、0 tracking_loss、0 fallback；xy RMSE **0.243 m**、去趋势 0.159 m、校准 NEES 4.05、yaw 0.86°；返航保持 198 s 真值漂 0.79 m。`unified_map_tf` 为纯 `rtab_only`，step 拒绝 0，source gate 拒绝 1905；无走廊越界。
+- 说明：`roundtrip_49～55` 中有多轮因 `nav_plan_hold/empty_path`、`survey_corridor_exceeded` 或 Echo-only 泄漏无效，不计入精度；当前单点最好 `sonar_52` RMSE 0.100 m / 保持 0.075 m，往返最好 `roundtrip_56` RMSE 0.243 m。残余长保持 0.8 m 级漂移需 DVL/USBL 或更强估计器侧零速约束解决。
+
+### SVIn2 零速约束（ZUPT）与声纳几何因子默认启用（20261224）
+
+- 排查发现此前 SVIn2 实际几乎没用声纳：`STAGE2_SONAR_FACTOR count=1`（全程 1 个 Echo 测距因子），Echo/Omni 扫描只进 Echo pose graph/RTAB 建图；`B0_NATIVE_SONAR`（Echo+Omni 地图平面几何因子）默认未开。
+- 改动：
+  - 新增 `stage3/native_sonar/zupt_factor.hpp`：连续静止检测（IMU 低振动 + 相邻帧位姿变化小，避免匀速巡航误判）+ `ZeroVelocityError`（约束速度参数块为 0，σ 默认 0.01 m/s，可环境变量 `B0_ZUPT_SIGMA` 覆盖）；在 `Estimator::addStates()` 对静止帧速度块加零速因子；`stage3/native_sonar/build.py` 构建补丁固化，重编 `okvis-echo-omni/okvis_node`。
+  - Runner Echo 主链路默认 `B0_ZUPT=1`；默认 `--sonar-factors on` 同时启用 Echo SonarError + Echo/Omni 地图平面几何因子（`B0_NATIVE_SONAR=1`，mask7，σ Echo 2 m / Omni 5 m），`--sonar-factors map` 仍为纯地图因子。
+- 验证：
+  - `sonar_57`：完成、0 fallback、0 loss；xy RMSE 0.081 m（之前 0.100）、去趋势 0.044 m、yaw 0.31°；ZUPT 800+ 因子、几何因子累计 2 万+；保持 100 s 真值漂 0.28 m。
+  - `roundtrip_58`：完成、双锁存、0 fallback、0 loss；**返航保持 199.6 s 真值漂 0.109 m**（`roundtrip_56` 0.79 m）；ZUPT ~1600 因子、几何因子 3.4 万+；全程 xy RMSE 0.280 m、去趋势 0.192 m、NEES 5.47、yaw 0.43°。
+- 说明：E 盘曾被当天保留 raw 写满导致 WSL B0 只读；已通过 Ubuntu-24.04 挂载 B0 vhdx 删除 2026-12-24 之前的 36 个 raw（释放 vhdx 内部 238 GB），当天 raw 保留；vhdx 宿主文件尚未压缩。

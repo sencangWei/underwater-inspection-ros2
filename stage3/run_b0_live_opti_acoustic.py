@@ -547,7 +547,7 @@ def main():
     sonar_echo_restored = (options.sonar_profile == 'echo_omniscan3d'
                            and options.sonar_factors in ('on', 'echo-scan'))
     sonar_map_factors = (options.sonar_profile == 'echo_omniscan3d'
-                         and options.sonar_factors == 'map')
+                         and options.sonar_factors in ('map', 'on'))
     echo_scan_factors = (options.sonar_profile == 'echo_omniscan3d'
                          and options.sonar_factors == 'echo-scan')
     sonar_layout = sonar_hardware.layout_for(options.sonar_profile)
@@ -1068,6 +1068,7 @@ def main():
             env['STAGE3_LIVE_ENTRY_OVERLAP_X_LOCK']='1' if entry_overlap_x_lock else '0'
             env['STAGE3_LIVE_FROZEN_PILOT']=str(output/'config_snapshot/pilot.py')
         if label=='svin2':
+            env['B0_ZUPT']='1'
             env['B0_NATIVE_SONAR']='1' if (sonar_map_factors or echo_scan_factors) else '0'
             if echo_scan_factors:
                 env['B0_NATIVE_SONAR_MASK']='1'
