@@ -87,7 +87,8 @@ def resolve_global_map_backend(options):
     if options.global_map_backend == 'sonar_graph':
         options.echo_pose_graph = True
         options.echo_pose_graph_feedback = True
-        options.echo_pose_graph_rtab_links = True
+        if options.echo_pose_graph_rtab_links is None:
+            options.echo_pose_graph_rtab_links = True
         if options.sonar_profile == 'echo_omniscan3d':
             options.echo_pose_graph_omni_scans = True
         if options.map_fusion_echo_weight is None:
@@ -306,8 +307,8 @@ def main():
                     help='enable unified stage3_map frame: run Echo pose graph + fuse its map->odom with RTAB-Map for mapping/Nav2/planning (no pilot feedback yet)')
     ap.add_argument('--echo-pose-graph-feedback', action='store_true',
                     help='feed the unified stage3_map->stage3_odom correction into pilot admitted pose (implies --echo-pose-graph)')
-    ap.add_argument('--echo-pose-graph-rtab-links', action='store_true',
-                    help='add verified Echo acoustic loop closures into the RTAB-Map pose graph via add_link (implies --echo-pose-graph)')
+    ap.add_argument('--echo-pose-graph-rtab-links', action=argparse.BooleanOptionalAction, default=None,
+                    help='add verified Echo acoustic loop closures into the RTAB-Map pose graph via add_link (implies --echo-pose-graph; sonar_graph preset enables; --no-echo-pose-graph-rtab-links disables for A/B)')
     ap.add_argument('--echo-pose-graph-omni-scans', action='store_true',
                     help='merge standard Omniscan3D port/stbd scans into the Echo keyframe pose graph (implies --echo-pose-graph, requires echo_omniscan3d)')
     ap.add_argument('--echo-loop-yaw', action=argparse.BooleanOptionalAction, default=None,

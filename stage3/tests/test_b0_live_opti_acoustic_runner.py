@@ -36,7 +36,7 @@ def test_global_map_backend_presets_leave_visual_default_unchanged():
         values = dict(
             global_map_backend="visual_rtab", sonar_profile="echo_omniscan3d",
             echo_pose_graph=False, echo_pose_graph_feedback=False,
-            echo_pose_graph_rtab_links=False, echo_pose_graph_omni_scans=False,
+            echo_pose_graph_rtab_links=None, echo_pose_graph_omni_scans=False,
             echo_loop_yaw=None, echo_loop_max_translation_correction_m=None,
             echo_loop_max_rotation_correction_rad=None,
             map_fusion_echo_hold_timeout_s=None, echo_rtab_node_tolerance_s=None,
@@ -51,7 +51,7 @@ def test_global_map_backend_presets_leave_visual_default_unchanged():
     resolve_global_map_backend(visual)
     assert visual.echo_pose_graph is False
     assert visual.echo_pose_graph_feedback is False
-    assert visual.echo_pose_graph_rtab_links is False
+    assert not visual.echo_pose_graph_rtab_links
     assert visual.echo_pose_graph_omni_scans is False
     assert visual.echo_loop_yaw is None
     assert visual.echo_loop_max_translation_correction_m is None
@@ -101,6 +101,11 @@ def test_global_map_backend_presets_leave_visual_default_unchanged():
         echo_rtab_link_min_interval_s=0.5)
     resolve_global_map_backend(explicit)
     assert explicit.echo_pose_graph_omni_scans is False
+    disabled_links = backend_namespace(global_map_backend="sonar_graph",
+                                       echo_pose_graph_rtab_links=False)
+    resolve_global_map_backend(disabled_links)
+    assert disabled_links.echo_pose_graph is True
+    assert disabled_links.echo_pose_graph_rtab_links is False
     assert explicit.echo_loop_yaw is False
     assert explicit.echo_loop_max_translation_correction_m == 0.2
     assert explicit.echo_loop_max_rotation_correction_rad == 0.15
@@ -269,21 +274,24 @@ def test_wide_blind_corridor_survey_schedule(monkeypatch):
     sys.modules.pop("live_opti_acoustic_wide_survey", None)
     try:
         survey = importlib.import_module("live_opti_acoustic_wide_survey")
-        assert len(survey.WAYPOINTS_LOCAL) == 11
+        assert len(survey.WAYPOINTS_LOCAL) == 12
         assert survey.DWELL_S == 7.0
         dwells = [event for event in survey._SCHEDULE if event[2] == "dwell"]
-        assert len(dwells) == 9
+        assert len(dwells) == 10
         anchor = np.array([0.0, 0.0, 2.502, 0.0])
-        # Station 5 (1.29, -4.56) faces the next station due east; the dwell
+        # First station (0.40, -2.20) looks back at the start pose.
+        look_back = survey.reference(anchor, dwells[0][0] + 0.05)
+        assert abs(look_back[3] - math.atan2(2.20, -0.40)) < 0.1
+        # Station at (1.29, -4.56) faces the next station due east; the dwell
         # sways the yaw and sweeps depth once per dwell.
-        t5 = dwells[4][0] + 0.05
+        t5 = dwells[5][0] + 0.05
         start = survey.reference(anchor, t5)
         peak_depth = survey.reference(anchor, t5 + survey.DWELL_S / 2)
         sway = survey.reference(anchor, t5 + survey.DWELL_S / 8)
         assert peak_depth[2] > 2.502 + survey.DOWN_M + 0.3
         assert abs(sway[3] - start[3]) > 0.2
         assert abs(math.atan2(math.sin(start[3]), math.cos(start[3]))) < 0.1
-        station = survey.WAYPOINTS_LOCAL[5]
+        station = survey.WAYPOINTS_LOCAL[6]
         assert survey.within_corridor(anchor, [station[0], station[1], 2.502 + survey.DOWN_M, 0.0])
     finally:
         sys.modules.pop("live_opti_acoustic_wide_survey", None)
