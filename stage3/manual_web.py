@@ -42,7 +42,9 @@ def live_route(grid, parts):
         n = max(2, int(dist / step) + 1)
         pts = [[body[0] + (x - body[0]) * k / n, body[1] + (y - body[1]) * k / n, -d]
                for k in range(n + 1)]
-        if all(free(p[0], p[1]) for p in pts):
+        # The robot's own cell is often still unknown; ignore the 0.25 m around it.
+        if all(free(p[0], p[1]) for p in pts
+               if np.hypot(p[0] - body[0], p[1] - body[1]) >= 0.25):
             path = pts
             length = dist
     return dict(path=path, endpoints=[start, target], strict_path=bool(path),

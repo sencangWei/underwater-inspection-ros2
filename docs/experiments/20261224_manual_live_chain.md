@@ -52,8 +52,18 @@ B0_RAW_MODE=discard bash .local/run_echo_short_opts.sh B0_live_opti_echo_omnisca
 bash scripts/handoff/manual-web-live.sh evidence/phase3/<run>
 ```
 
+## 选点→设目标（20261224 补）
+
+- `manual_live_bridge.py`：修正 `stage3_map` 帧（y = -local NED y）；`body=[x,y,-depth,yaw_map]`、`front=[cos,sin,0,0]`、`origin z=-depth`。
+- `manual_web.py`：`/route?x,y,d` 在 live detour（无 `frame` 字段）上调用 `live_route()`：目标在栅格内且自由、从当前 body 到目标的直线采样均 free（忽略 body 0.25 m 内的未知自格）才返回 path；`/auto` 可带 `{"goal":[x_map,y_map]}` → 写 `/manual/goal`。
+- `manual_live.js`：点“自动巡检”时若 x/y 输入框有值，把该点作为 goal 一起 POST。
+- `live_nav2_replanner.py`：`poll_goal_override()` 监听 `/manual/goal`，变化时记 `nav2_goal_override` 并重设 goal、清空路径重规划；runner 启动时清理 `/manual/goal` 等残留。
+- 验证：
+  - `manual_auto_03`：`/route?2.0,0.3,2.13` → 31 点 1.75 m；`POST /auto {"goal":[2.0,0.3]}` → `nav2_goal_override [2.0,0.3]`；但该点距主柱排除区仅 0.32 m（Nav2 需 0.55 m）→ 3 次 `nav2_replan_failed points=0` → base fallback，未到达（说明选点须在可通行区）。
+  - `manual_auto_04`：`/route?1.5,0.0,2.13` → 27 点 1.53 m；`POST /auto {"goal":[1.5,0.0]}` → `nav2_goal_override` → `nav2_replan_ok 27 pts 1.56 m depth_profile=true certified=true` → pilot `goal_arrival_latched [1.53,-0.03]` ✓（经由一次短暂的 `nav_plan_stop empty_path`/`nav_plan_hold` 后恢复）。
+
 ## 已知限制
 
-- `goal_preview.py` 的 `/route`（航线预览）仍依赖旧 detour 的那些字段（`measured/log_odds/frame=...`），未适配 live 地图；`/map` 实时栅格显示可用。
+- `goal_preview.py` 的旧 `/route` 依赖旧 detour 字段（`measured/log_odds/frame=...`）；live 链改用 `manual_web.py` 的 `live_route()` 实时栅格直线预览（只查直线上的 free 格，不是完整避障规划）。
 - 手动模式默认不带 `--fls-safety`（需要时显式加）；限幅/指令过期与旧手动栈一致。
 - `manual_view` 在容器停止时退出码 -2 是 SIGINT，不是故障。
