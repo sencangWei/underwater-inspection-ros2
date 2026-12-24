@@ -164,7 +164,9 @@ def write_blind_planning_volume(directory, base_map, *, min_depth=1.5,
     grid_rev = grid[::-1]
     vox = np.where(grid_rev.T[:, :, None] == 0, 0, 1).astype(np.int8)
     vox = np.repeat(vox, nz, axis=2)
-    origin_y = -(origin[1] + grid.shape[0] * res) + 0.5 * res
+    # Row 0 of the NED volume is the last stage3_map row: its centre sits at
+    # -(origin_y + (height - 0.5) * res), so the outer corner has no half-cell bias.
+    origin_y = -(origin[1] + grid.shape[0] * res)
     volume_path = Path(directory) / 'planning_volume.npz'
     np.savez_compressed(
         volume_path, voxels=vox,
@@ -392,6 +394,8 @@ def main():
     ap.add_argument('--wide-second-branch', action='store_true', help='wide survey: add a southern branch around the main pillar')
     ap.add_argument('--wide-full-scan', action='store_true', help='wide survey: stationary 360-degree station scans along the southern branch')
     ap.add_argument('--wide-segmented', action='store_true', help='wide survey: dwell stationary and sweep small yaw/depth angles')
+    ap.add_argument('--wide-blind-corridor', action='store_true',
+                    help='wide survey: 360-degree depth-swept station scans along the blind-goal corridor')
     ap.add_argument('--wide-depth-sweep', type=float, default=None, help='wide survey segmented depth sweep amplitude m')
     ap.add_argument('--nav-online-period', type=float, default=0.0, help='periodic online Nav2 replan interval seconds (0=only on block)')
     ap.add_argument('--nav-no-live-overlay', action='store_true', help='online Nav2: use base map only, without live 2D obstacle overlay')
@@ -615,6 +619,7 @@ def main():
         os.environ['STAGE3_WIDE_SPEED'] = str(options.wide_speed)
     os.environ['STAGE3_WIDE_SECOND_BRANCH'] = '1' if options.wide_second_branch else '0'
     os.environ['STAGE3_WIDE_SEGMENTED'] = '1' if options.wide_segmented else '0'
+    os.environ['STAGE3_WIDE_BLIND_CORRIDOR'] = '1' if options.wide_blind_corridor else '0'
     if options.wide_depth_sweep is not None:
         os.environ['STAGE3_WIDE_DEPTH_SWEEP'] = str(options.wide_depth_sweep)
     wide_route = None
@@ -1059,6 +1064,7 @@ def main():
             if options.wide_speed is not None:
                 env['STAGE3_WIDE_SPEED']=str(options.wide_speed)
             env['STAGE3_WIDE_SEGMENTED']='1' if options.wide_segmented else '0'
+            env['STAGE3_WIDE_BLIND_CORRIDOR']='1' if options.wide_blind_corridor else '0'
             if options.wide_depth_sweep is not None:
                 env['STAGE3_WIDE_DEPTH_SWEEP']=str(options.wide_depth_sweep)
             env['STAGE3_LIVE_NAV_ROUTE']='1' if nav_route is not None else '0'

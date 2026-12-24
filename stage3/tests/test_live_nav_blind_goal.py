@@ -103,3 +103,41 @@ def test_empty_nav2_path_keeps_last_geometry_while_holding(monkeypatch, tmp_path
     captured['/stage3/nav/plan_path'](_Msg([(0.0, 0.0), (1.0, 0.0)]))
     assert route.NO_PATH is False
     assert route.PLAN_STAGE == [(0.0, 0.0), (1.0, 0.0)]
+
+
+def test_depth_profile_segments_must_stay_in_certified_space():
+    import sys
+    sys.path.insert(0, str(ROOT / "stage4"))
+    sys.path.insert(0, str(ROOT / "stage3"))
+    from live_nav2_replanner import certify_depth_profile
+    from volume_planner import CertifiedSpace, OCCUPIED, Volume
+
+    voxels = np.zeros((40, 40, 40), dtype=np.int8)
+    voxels[20, :, :] = OCCUPIED  # wall column across the middle of the volume
+    cert = CertifiedSpace(Volume(voxels, [0.0, 0.0, 0.0], 0.1, "local_ned"), 0.2)
+    clear = [(0.6, 2.0), (1.5, 2.0)]
+    assert certify_depth_profile(cert, clear, [2.0, 2.0]) == (True, 0)
+    crossing = [(0.6, 2.0), (3.4, 2.0)]
+    assert certify_depth_profile(cert, crossing, [2.0, 2.0]) == (False, 1)
+
+
+def test_depth_profile_uses_only_certified_transitions():
+    import types
+    from live_nav2_replanner import LiveNav2Replanner, certify_depth_profile
+    from volume_planner import CertifiedSpace, OCCUPIED, Volume
+
+    voxels = np.zeros((120, 50, 100), dtype=np.int8)  # 0.06 m: x 7.2, y 3.0, z 6.0
+    voxels[50:58, 32:40, 30:36] = OCCUPIED           # clutter beside the z=2.1 band
+    volume = Volume(voxels, [0.0, 0.0, 0.0], 0.06, "local_ned")
+    cert = CertifiedSpace(volume, 0.55)
+    res = volume.step
+    stub = types.SimpleNamespace(
+        volume=volume, cert=cert, cert_safe=cert.safe,
+        zlo=int(round(1.5 / res)), zhi=int(round(3.5 / res)),
+        args=types.SimpleNamespace(preferred_depth=2.1, max_depth_slope=1.0))
+    stub.zvals = volume.origin[2] + (np.arange(stub.zlo, stub.zhi) + .5) * res
+    path_ned = [(1.0 + 0.08 * k, 1.5) for k in range(64)]
+    zs = LiveNav2Replanner.depth_profile(stub, [(x, -y) for x, y in path_ned])
+    assert zs is not None
+    assert max(zs) > 2.5
+    assert certify_depth_profile(cert, path_ned, zs)[0]

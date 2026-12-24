@@ -208,6 +208,27 @@ def test_blind_goal_planning_volume_has_certified_055_path(tmp_path):
     assert all(cs.edge_free(a, b) for a, b in zip(path, path[1:]))
 
 
+def test_blind_goal_planning_volume_aligns_with_base_grid(tmp_path):
+    import numpy as np
+    sys.path.insert(0, str(ROOT / 'stage4'))
+    from volume_planner import Volume
+    from run_b0_live_opti_acoustic import (write_blind_goal_assets,
+                                           write_blind_planning_volume)
+    base, _ = write_blind_goal_assets(tmp_path, [7.0, 0.2], resolution=0.1, margin=1.0)
+    v = Volume.read(write_blind_planning_volume(tmp_path, base))
+    with np.load(base) as data:
+        grid, res, origin = data["grid"], float(data["resolution"]), data["origin"]
+    height, width = grid.shape
+    xs = origin[0] + (np.arange(width) + .5) * res
+    east = -(origin[1] + (np.arange(height) + .5) * res)
+    ix = np.floor((xs - v.origin[0]) / res).astype(int)
+    iy = np.floor((east - v.origin[1]) / res).astype(int)
+    assert ((ix >= 0) & (ix < v.voxels.shape[0])).all()
+    assert ((iy >= 0) & (iy < v.voxels.shape[1])).all()
+    rows = v.voxels[np.ix_(ix, iy)][:, :, 10].T
+    assert np.array_equal(rows == 0, grid == 0)
+
+
 def test_feedback_patch_compiles_and_adds_pair_grace_diagnostics():
     from contour_survey_reference import PHASE2
     from live_opti_acoustic_survey_reference import survey_pilot_source
@@ -237,3 +258,32 @@ def test_live_replanner_falls_back_when_live_overlay_blocks_pose_or_goal():
     node_src = (ROOT / "src/b0/adapters/ros2/echo_pose_graph_node.py").read_text()
     assert "rtab_link_min_interval_s" in node_src
     assert "rtab_links_throttled" in node_src
+
+
+def test_wide_blind_corridor_survey_schedule(monkeypatch):
+    import importlib
+    import math
+    import numpy as np
+    sys.path.insert(0, str(ROOT / "stage3"))
+    monkeypatch.setenv("STAGE3_WIDE_BLIND_CORRIDOR", "1")
+    sys.modules.pop("live_opti_acoustic_wide_survey", None)
+    try:
+        survey = importlib.import_module("live_opti_acoustic_wide_survey")
+        assert len(survey.WAYPOINTS_LOCAL) == 11
+        assert survey.DWELL_S == 7.0
+        dwells = [event for event in survey._SCHEDULE if event[2] == "dwell"]
+        assert len(dwells) == 9
+        anchor = np.array([0.0, 0.0, 2.502, 0.0])
+        # Station 5 (1.29, -4.56) faces the next station due east; the dwell
+        # sways the yaw and sweeps depth once per dwell.
+        t5 = dwells[4][0] + 0.05
+        start = survey.reference(anchor, t5)
+        peak_depth = survey.reference(anchor, t5 + survey.DWELL_S / 2)
+        sway = survey.reference(anchor, t5 + survey.DWELL_S / 8)
+        assert peak_depth[2] > 2.502 + survey.DOWN_M + 0.3
+        assert abs(sway[3] - start[3]) > 0.2
+        assert abs(math.atan2(math.sin(start[3]), math.cos(start[3]))) < 0.1
+        station = survey.WAYPOINTS_LOCAL[5]
+        assert survey.within_corridor(anchor, [station[0], station[1], 2.502 + survey.DOWN_M, 0.0])
+    finally:
+        sys.modules.pop("live_opti_acoustic_wide_survey", None)

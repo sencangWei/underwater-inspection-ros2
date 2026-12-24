@@ -355,3 +355,38 @@ bash .local/run_echo_short_opts.sh B0_live_opti_echo_omniscan3d_blind_goal_clear
   - 完成、0 tracking_loss、0 fallback；
   - 37 次导航路径全部 `depth_profile=true`，路径长度约 13.27 m，路径 z 约 2.13 m（map 发布为 -2.13）；
   - 到达 `[7.0,-0.2]`、深度 2.13 m 锁存并完成；raw 4.1 GB 落在 E 盘。
+
+
+### 第 3 项补口：实测 3D planning volume、逐段 3D 认证与走廊扫测（20261224 下午）
+
+- 补口前的问题（旧会话末尾）：
+  - 单轮 `blind_plan_collect_01` 实测体 0.55 m 认证仅 2 体素（前视声纳垂直视场 1°，单深度只能切薄片）；
+  - 旧 `plan_multi_04_omni` + collect 融合认证 2.6 万，但盲设起点 `(0,0)` 在盲区，走廊不覆盖盲设 0.55 m 路径；
+  - 实际发布的路径只做了 2D safe_mask 检查，没有逐段 3D `CertifiedSpace.edge_free(0.55)` 验收。
+- 改动：
+  - `stage3/live_nav2_replanner.py`：
+    - 新增 `certify_depth_profile()`：对发布路径逐段调用 `CertifiedSpace.edge_free(0.55)`；
+    - 新增 `apply_depth_profile()`：剖面不通过逐段认证就拒绝（记 `depth_profile_rejected`，退回 2D 路径），`nav2_replan_ok` 增记 `depth_profile_3d_certified`、`depth_profile_uncertified_segments`；
+    - `depth_profile()` DP 的状态转移增加逐段 `edge_free` 约束：只接受认证空间内的 3D 线段，避免“点安全但深度跳变穿过未认证体素”（先验体与实测体都能出认证剖面，184 点约 0.2 s）。
+  - `stage3/run_b0_live_opti_acoustic.py`：
+    - 修复 `write_blind_planning_volume()` NED y 原点半个体素偏移（原式多 `+0.5*res`；全格对照底图 5 格错位→0；旧快照导出 `.ot` 报 `coordinate is not a voxel center`，修正后可导出），新增 `test_blind_goal_planning_volume_aligns_with_base_grid`；
+    - 新增 `--wide-blind-corridor` 扫测模式（沿盲设 0.55 m 路径 11 个站点分段扫测）。
+  - `stage3/live_opti_acoustic_wide_survey.py`：走廊模式站点朝下一站（沿走廊看）+ ±0.25 rad 摆动 + 0.8 m 深度扫描（DWELL_S 7 s）；走廊深度下限放宽到 -1.25 m（深度扫描上浮过冲，`survey_03` 在 -0.90 触发 `survey_corridor_exceeded`）。
+- 扫测与实测体积探索：
+  - `survey_01`（标准宽域 + 分段 + 0.8 m 深度扫）：认证 1.44 万，但站点朝中心纹理看，自由空间刻在东/北侧，盲设路径覆盖 23/214（早期统计用错 y 符号，已修正为 NED 查表）；
+  - `survey_02`（走廊站点 360° + 深度扫）：1 圈 16 s、深度周期 8 s 耦合 → 每方位只扫到一个深度（螺旋薄片），认证 1784，覆盖 0/214；
+  - `survey_03`（沿走廊朝向 + 摆动 + 深度扫）：107 s 上浮过冲触走廊下限中止；
+  - `survey_04`（同 survey_03 配置，放宽下限）：completed、0 tracking_loss/0 recovery，深度实际扫到 1.19–2.91 m（跨度 1.72 m）。native 3D 认证 16,160；`--no-return-range 4.0` FLS 融合后 23,080；实测体单独覆盖盲设路径 87/214（西侧竖段被 RTAB 清水伪占据点卡在 0.4–0.5 m 内，ROR/闭运算后 195/214 仍缺起点近场）。
+- 候选实测规划体 `evidence/phase3/B0_live_opti_echo_omniscan3d_blind_survey_04_measured_volume_01/`：
+  - survey_04 的 native 3D + Echo 自由空间（`--no-return-range 4.0`）的占据层；
+  - 占据做半径离群过滤（ROR r=0.25 m、k=60，滤清水伪占据；柱/箱区域保留为未知/阻挡）；
+  - 自由空间保守闭运算 5 次；
+  - 未观测的未知区域用先验 2D 自由底图补齐（起点近场是传感器盲区；**这是“实测 + 先验补盲区”的混合体，不是 100% 实测**）；
+  - 结果：`CertifiedSpace(0.55)` 下起点 `(0,0)`、目标 `(7,-0.2)` 认证，固定 2.13 m 路径 12.83 m、逐段 `edge_free` 全通，盲设先验路径 214 采样点覆盖 214/214。
+- 验证（均用 `--nav-volume` 指向上述实测规划体，其余同 `sonar_60` 命令）：
+  - `sonar_61`（实测体 + 旧点安全 DP）：completed、0 loss、0 fallback、到点锁存 `[7.0,-0.2]`；前 10 次重规划因 6 段未认证被 `depth_profile_rejected`，机器人过西侧竖段后认证通过；
+  - `sonar_62`（实测体 + 逐段认证 DP）：**completed、0 tracking_loss、0 recovery、到点锁存 `[7.0,-0.2]`；45/45 次重规划全部 `depth_profile=true`、`depth_profile_3d_certified=true`、`depth_profile_uncertified_segments=0`**；
+  - `roundtrip_59`（实测体往返）：**completed、0 tracking_loss、0 recovery、双锁存（`[7.0,-0.2]` 后切回 `[0.03,-0.03]` 起点）、129/129 次重规划全部 `depth_profile_3d_certified=true`、0 未认证段**，Echo keyframes 493、selected_closures 343、RTAB links 33/33（failed 0）；
+  - 移动障碍 `sonar_63`：待补。
+- 测试：18 passed（`test_depth_profile_segments_must_stay_in_certified_space`、`test_depth_profile_uses_only_certified_transitions`、`test_wide_blind_corridor_survey_schedule`、`test_blind_goal_planning_volume_aligns_with_base_grid`）。
+- 遗留：候选体未 100% 实测（起点近场盲区先验补齐）；动态障碍/live slab 下带深度剖面的盲设闭环及全 3D 规划器（RRT*/OMPL/BIT*）待后续。

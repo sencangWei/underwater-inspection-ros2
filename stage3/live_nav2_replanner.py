@@ -32,6 +32,18 @@ def safe_mask(g, res, clearance):
     return free & (dist > clearance + math.sqrt(2) * res / 2)
 
 
+def certify_depth_profile(cert, path_ned, zs):
+    """Check every 3-D segment of a path plus its depth profile for clearance.
+
+    ``path_ned`` holds (north, east) pairs in the planning volume's local_ned frame.
+    """
+    if zs is None or len(zs) != len(path_ned) or len(path_ned) < 2:
+        return False, 0
+    bad = sum(not cert.edge_free((a[0], a[1], za), (b[0], b[1], zb))
+              for a, za, b, zb in zip(path_ned, zs, path_ned[1:], zs[1:]))
+    return bad == 0, bad
+
+
 class LiveNav2Replanner(Node):
     def __init__(self, args):
         super().__init__('b0_live_nav2_replanner')
@@ -52,18 +64,20 @@ class LiveNav2Replanner(Node):
             self.goal = self.current_path[-1] if self.current_path else None
             self.goal_index = 0
         self.goal_dwell_since = None
-        self.volume = None; self.cert_safe = None
+        self.volume = None; self.cert_safe = None; self.cert = None
         self.zlo = self.zhi = 0; self.zvals = None
+        self.depth_profile_3d = {'certified': False, 'uncertified_segments': 0}
         if getattr(args, 'volume', None):
             sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'stage4'))
             from volume_planner import Volume, CertifiedSpace
             self.volume = Volume.read(Path(args.volume))
-            self.cert_safe = CertifiedSpace(self.volume, args.clearance_3d).safe
+            self.cert = CertifiedSpace(self.volume, args.clearance_3d)
+            self.cert_safe = self.cert.safe
             res = self.volume.step
             self.zlo = max(0, int(round((args.min_depth - self.volume.origin[2]) / res)))
             self.zhi = min(self.volume.voxels.shape[2], int(round((args.max_depth - self.volume.origin[2]) / res)))
             self.zvals = self.volume.origin[2] + (np.arange(self.zlo, self.zhi) + .5) * res
-        self.current_path_z = self.depth_profile(self.current_path) if self.volume is not None else None
+        self.current_path_z = self.apply_depth_profile(self.current_path)
         static_filter = int(getattr(args, 'static_filter_voxels', 2))
         if static_filter < 0:
             raise ValueError('static filter voxels cannot be negative')
@@ -359,10 +373,18 @@ class LiveNav2Replanner(Node):
                         continue
                     dz = np.abs(zvals - zvals[j])
                     prev = prev_row + np.where(dz <= maxdz, dz, INF)
-                    k = int(np.argmin(prev))
-                    if prev[k] < INF:
-                        cost[i, j] = prev[k] + abs(zvals[j] - pref)
-                        par[i, j] = k
+                    # A jump between two safe cells can still cross an uncertified
+                    # voxel; only accept transitions that stay inside CertifiedSpace.
+                    for k in np.argsort(prev):
+                        k = int(k)
+                        if prev[k] >= INF:
+                            break
+                        if self.cert.edge_free(
+                                (path[i-1][0], -path[i-1][1], zvals[k]),
+                                (path[i][0], -path[i][1], zvals[j])):
+                            cost[i, j] = prev[k] + abs(zvals[j] - pref)
+                            par[i, j] = k
+                            break
             if cost[-1].min() < INF:
                 j = int(np.argmin(cost[-1]))
                 prof = []
@@ -373,6 +395,22 @@ class LiveNav2Replanner(Node):
                 prof.reverse()
                 return prof
         return None
+
+    def apply_depth_profile(self, path):
+        """Attach a 3-D depth profile only when every published segment is certified."""
+        self.depth_profile_3d = {'certified': False, 'uncertified_segments': 0}
+        if self.volume is None:
+            return None
+        zs = self.depth_profile(path)
+        if zs is None:
+            return None
+        ok, bad = certify_depth_profile(self.cert, [(x, -y) for x, y in path], zs)
+        self.depth_profile_3d = {'certified': ok, 'uncertified_segments': bad}
+        if not ok:
+            self._event('depth_profile_rejected', points=len(path),
+                        uncertified_segments=bad)
+            return None
+        return zs
 
     def publish_map(self, g):
         m = OccupancyGrid()
@@ -493,13 +531,15 @@ class LiveNav2Replanner(Node):
             if status == 4 and len(pts) >= 2:
                 self.consecutive_replan_failures = 0
                 self.current_path = pts
-                self.current_path_z = self.depth_profile(pts) if self.volume is not None else None
+                self.current_path_z = self.apply_depth_profile(pts)
                 self.want_since = None
                 self._event('nav2_replan_ok', status=status, points=len(pts),
                             length_m=round(sum(math.dist(a, b) for a, b in zip(pts, pts[1:])), 3),
                             depth_profile=bool(self.current_path_z),
                             depth_min=round(min(self.current_path_z), 3) if self.current_path_z else None,
                             depth_max=round(max(self.current_path_z), 3) if self.current_path_z else None,
+                            depth_profile_3d_certified=self.depth_profile_3d['certified'],
+                            depth_profile_uncertified_segments=self.depth_profile_3d['uncertified_segments'],
                             start=list(pts[0]), goal=list(pts[-1]))
                 self.publish_path()
             else:

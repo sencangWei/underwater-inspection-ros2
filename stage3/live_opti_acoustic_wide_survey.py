@@ -92,6 +92,24 @@ FULL_SCAN_WAYPOINTS = [
 if os.environ.get('STAGE3_WIDE_FULL_SCAN') == '1':
     WAYPOINTS_LOCAL = FULL_SCAN_WAYPOINTS
 
+# Blind-goal 0.55 m certified path vertices (NED local): 360-degree station scans
+# with a depth sweep cover the same corridor the blind planner must certify.
+CORRIDOR_WAYPOINTS = [
+    (0.0, 0.0),
+    (0.03, 0.0),
+    (0.15, -3.54),
+    (0.39, -4.02),
+    (0.87, -4.44),
+    (1.29, -4.56),
+    (3.15, -4.56),
+    (3.63, -4.32),
+    (3.99, -3.90),
+    (6.99, -0.18),
+    (7.0, -0.20),
+]
+if os.environ.get('STAGE3_WIDE_BLIND_CORRIDOR') == '1':
+    WAYPOINTS_LOCAL = CORRIDOR_WAYPOINTS
+
 
 SPEED_MPS = float(os.environ.get('STAGE3_WIDE_SPEED', '0.14'))
 DOWN_M = float(os.environ.get('STAGE3_WIDE_DOWN', '-0.40'))
@@ -99,6 +117,7 @@ MULTIDEPTH = os.environ.get('STAGE3_WIDE_MULTIDEPTH') == '1'
 MULTIANGLE = os.environ.get('STAGE3_WIDE_MULTIANGLE') == '1'
 SEGMENTED = os.environ.get('STAGE3_WIDE_SEGMENTED') == '1'
 FULL_SCAN = os.environ.get('STAGE3_WIDE_FULL_SCAN') == '1'
+CORRIDOR = os.environ.get('STAGE3_WIDE_BLIND_CORRIDOR') == '1'
 DWELL_S = float(os.environ.get('STAGE3_WIDE_DWELL', '40.0' if FULL_SCAN else '7.0'))
 YAW_SWEEP = float(os.environ.get('STAGE3_WIDE_YAW_SWEEP', '0.25'))
 DEPTH_SWEEP = float(os.environ.get('STAGE3_WIDE_DEPTH_SWEEP', '0.5'))
@@ -118,7 +137,7 @@ _LENGTHS = _seg_lengths()
 _TOTAL = sum(_LENGTHS)
 _env_sec = float(os.environ.get('STAGE3_WIDE_SECONDS', '0'))
 def _build_schedule():
-    if not (SEGMENTED or FULL_SCAN):
+    if not (SEGMENTED or FULL_SCAN or CORRIDOR):
         return None, 0.0
     events = []
     t = 0.0
@@ -134,7 +153,7 @@ def _build_schedule():
 
 
 _SCHEDULE, _SCHED_TIME = _build_schedule()
-TASK_SECONDS = _env_sec if _env_sec > 0 else (_SCHED_TIME + HOLD_S if (SEGMENTED or FULL_SCAN) else max(30.0, _TOTAL / max(SPEED_MPS, 1e-3) + HOLD_S))
+TASK_SECONDS = _env_sec if _env_sec > 0 else (_SCHED_TIME + HOLD_S if (SEGMENTED or FULL_SCAN or CORRIDOR) else max(30.0, _TOTAL / max(SPEED_MPS, 1e-3) + HOLD_S))
 RECOVERY_DEADLINE_S = int(TASK_SECONDS + 20.)
 
 
@@ -163,12 +182,21 @@ def _segmented_reference(anchor, elapsed):
         x = a[0] + frac * (b[0] - a[0])
         y = a[1] + frac * (b[1] - a[1])
         down = DOWN_M
-        yaw = math.atan2(LOOK_TARGET[1] - y, LOOK_TARGET[0] - x)
+        if CORRIDOR:
+            yaw = math.atan2(b[1] - a[1], b[0] - a[0])
+        else:
+            yaw = math.atan2(LOOK_TARGET[1] - y, LOOK_TARGET[0] - x)
     else:
         idx = ev[3]
         x, y = pts[idx]
         td = t - ev[0]
-        base_yaw = math.atan2(LOOK_TARGET[1] - y, LOOK_TARGET[0] - x)
+        if CORRIDOR:
+            # Face along the corridor (towards the next station) so the sonar fan
+            # and stereo cover the water the blind path will traverse.
+            nxt = pts[min(idx + 1, len(pts) - 1)]
+            base_yaw = math.atan2(nxt[1] - y, nxt[0] - x)
+        else:
+            base_yaw = math.atan2(LOOK_TARGET[1] - y, LOOK_TARGET[0] - x)
         if FULL_SCAN:
             yaw = base_yaw + 2 * math.pi * td / max(1.0, DWELL_S)
             down = DOWN_M
@@ -179,7 +207,7 @@ def _segmented_reference(anchor, elapsed):
 
 
 def reference(anchor, elapsed):
-    if SEGMENTED or FULL_SCAN:
+    if SEGMENTED or FULL_SCAN or CORRIDOR:
         return _segmented_reference(anchor, elapsed)
     z = float(anchor[2]) + DOWN_M
     s = max(0.0, float(elapsed)) * SPEED_MPS
@@ -219,4 +247,6 @@ def within_corridor(anchor, pose):
         return False
     pts = WAYPOINTS_LOCAL
     d = min(_seg_dist(x, y, a, b) for a, b in zip(pts[:-1], pts[1:]))
-    return bool(d <= 2.00 and -.9 <= z <= 1.20)
+    # The depth sweep can overshoot ~0.5 m past the shallowest target (DOWN_M).
+    z_min = -1.25 if CORRIDOR else -.9
+    return bool(d <= 2.00 and z_min <= z <= 1.20)
