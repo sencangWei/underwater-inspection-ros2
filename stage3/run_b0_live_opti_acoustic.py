@@ -397,6 +397,10 @@ def main():
     ap.add_argument('--wide-segmented', action='store_true', help='wide survey: dwell stationary and sweep small yaw/depth angles')
     ap.add_argument('--wide-blind-corridor', action='store_true',
                     help='wide survey: 360-degree depth-swept station scans along the blind-goal corridor')
+    ap.add_argument('--manual', action='store_true',
+                    help='live manual driving: pilot reads /manual/command; with --blind-goal the web can hand over via /manual/auto')
+    ap.add_argument('--manual-seconds', type=float, default=None,
+                    help='override the manual task duration in seconds (default 600)')
     ap.add_argument('--wide-depth-sweep', type=float, default=None, help='wide survey segmented depth sweep amplitude m')
     ap.add_argument('--nav-online-period', type=float, default=0.0, help='periodic online Nav2 replan interval seconds (0=only on block)')
     ap.add_argument('--nav-no-live-overlay', action='store_true', help='online Nav2: use base map only, without live 2D obstacle overlay')
@@ -522,6 +526,13 @@ def main():
     output = options.output.resolve()
     if not output.parent.is_dir():
         ap.error('output parent must exist')
+    if options.manual:
+        # A stale /manual/auto from a previous run must not hand over at start.
+        for name in ('auto', 'command', 'state', 'temp', 'pending', 'next.jpg'):
+            try:
+                Path('/manual', name).unlink()
+            except OSError:
+                pass
     if blind_goal_enabled:
         blind_dir = ROOT / '.local' / f'blind-goal-{output.name}'
         try:
@@ -621,6 +632,10 @@ def main():
     os.environ['STAGE3_WIDE_SECOND_BRANCH'] = '1' if options.wide_second_branch else '0'
     os.environ['STAGE3_WIDE_SEGMENTED'] = '1' if options.wide_segmented else '0'
     os.environ['STAGE3_WIDE_BLIND_CORRIDOR'] = '1' if options.wide_blind_corridor else '0'
+    if options.manual_seconds is not None:
+        if not options.manual_seconds > 0:
+            ap.error('--manual-seconds must be positive')
+        os.environ['STAGE3_MANUAL_SECONDS'] = str(options.manual_seconds)
     if options.wide_depth_sweep is not None:
         os.environ['STAGE3_WIDE_DEPTH_SWEEP'] = str(options.wide_depth_sweep)
     wide_route = None
@@ -653,6 +668,10 @@ def main():
     elif options.box_two_face_revisit or entry_trace:
         import live_opti_acoustic_two_face_revisit as two_face
     route = loop or long_loop or wide_route or corner or focus or two_face or nav_route
+    manual_route = None
+    if options.manual:
+        import live_opti_acoustic_manual as manual_route
+        route = route or manual_route
     if route:
         voxel_m = .025
 
@@ -770,6 +789,10 @@ def main():
                                    '--slab-static-min-component-cells', str(options.nav_slab_static_min_component_cells),
                                    '--slab-static-fraction-threshold', str(options.nav_slab_static_fraction_threshold),
                                    *(['--slab-require-current'] if options.nav_slab_require_current else ['--no-slab-require-current'])]})
+        if options.manual:
+            jobs_out['manual_bridge'] = [sys.executable, str(HERE/'manual_live_bridge.py'), str(result)]
+            jobs_out['manual_view'] = [sys.executable, '-c',
+                                       'import sys; sys.path.insert(0, "stage3"); import manual_sim; manual_sim.camera()']
         return jobs_out
 
     def snapshot(directory):
@@ -865,7 +888,7 @@ def main():
                 shutil.copy2(HERE/'live_nav2_replanner.py', directory/'live_nav2_replanner.py')
             (output/'stage3_observer').mkdir()
         (directory/'live_jobs.json').write_text(json.dumps(jobs(output,directory),indent=2)+'\n')
-        route_name = ('B0 two-face survey entry prefix with native traces' if entry_trace else 'middle/lower stops at two distinct faces' if two_face else 'middle/lower short two-view revisits' if focus else 'three-depth box corner revisits' if corner else 'wide-area multi-target survey loop' if wide_route else '30-minute continuous box orbit' if long_loop else 'Nav2 path tracking' if nav_route else 'two-depth closed box loops'
+        route_name = ('live manual driving' if manual_route is not None else 'B0 two-face survey entry prefix with native traces' if entry_trace else 'middle/lower stops at two distinct faces' if two_face else 'middle/lower short two-view revisits' if focus else 'three-depth box corner revisits' if corner else 'wide-area multi-target survey loop' if wide_route else '30-minute continuous box orbit' if long_loop else 'Nav2 path tracking' if nav_route else 'two-depth closed box loops'
                       if loop else 'existing box-facing multiview')
         mount_note = ('forward downward vertical fan diagnostic' if options.sonar_profile == 'legacy' else
                       'Echo forward 120x20 deg 256-beam horizontal fan + Omniscan3D dual 90 deg side-scan fans, '
@@ -1007,6 +1030,8 @@ def main():
             shutil.copy2(HERE/'live_opti_acoustic_wide_survey.py',directory/'live_opti_acoustic_wide_survey.py')
         if nav_route is not None:
             shutil.copy2(HERE/'live_opti_acoustic_nav_route.py',directory/'live_opti_acoustic_nav_route.py')
+        if manual_route is not None:
+            shutil.copy2(HERE/'live_opti_acoustic_manual.py',directory/'live_opti_acoustic_manual.py')
         if options.fls_safety:
             shutil.copy2(HERE/'live_opti_acoustic_safety.py',directory/'live_opti_acoustic_safety.py')
         if options.rtab_pose_feedback or options.echo_pose_graph_feedback:
@@ -1069,6 +1094,9 @@ def main():
             if options.wide_depth_sweep is not None:
                 env['STAGE3_WIDE_DEPTH_SWEEP']=str(options.wide_depth_sweep)
             env['STAGE3_LIVE_NAV_ROUTE']='1' if nav_route is not None else '0'
+            env['STAGE3_LIVE_MANUAL']='1' if options.manual else '0'
+            if options.manual_seconds is not None:
+                env['STAGE3_MANUAL_SECONDS']=str(options.manual_seconds)
             env['STAGE3_LIVE_NAV_WAIT_FOR_PLAN']='1' if blind_goal_enabled else '0'
             if options.nav_path is not None:
                 env['STAGE3_LIVE_NAV_PATH']=str(options.nav_path.resolve())
@@ -1149,7 +1177,10 @@ def main():
     if options.record_truth:
         runner.TOPICS.append('/bluerov2/odometry')
     args=['B0','svin2','1','--domain',str(options.domain),*PROFILE]
-    timeout=(int(route.TASK_SECONDS + 120) if (long_loop or wide_route is not None) else (470 if paced else 350)) if route else (170 if paced else 110)
+    if manual_route is not None:
+        timeout=int(manual_route.TASK_SECONDS + 120)
+    else:
+        timeout=(int(route.TASK_SECONDS + 120) if (long_loop or wide_route is not None) else (470 if paced else 350)) if route else (170 if paced else 110)
     if raw_only and paced:
         timeout=max(timeout, int(470*.60/wall_pace))
     if entry_trace:

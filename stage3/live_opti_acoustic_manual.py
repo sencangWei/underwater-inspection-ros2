@@ -1,0 +1,142 @@
+"""Manual driving (and optional auto handover) for the live clear-water chain.
+
+The web bridge writes ``/manual/command`` = ``[monotonic_s, forward, right,
+down, yaw]``.  Targets are local NED positions relative to the pilot anchor,
+bounded so a hand-driven demo cannot leave the inspected area.  When
+``/manual/auto`` exists the reference delegates to ``live_opti_acoustic_nav_route``
+(Nav2 path with the certified 3-D depth profile), giving manual -> auto handover.
+"""
+import json
+import math
+import os
+import time
+from pathlib import Path
+
+import numpy as np
+
+BUS = Path('/manual')
+TASK_SECONDS = float(os.environ.get('STAGE3_MANUAL_SECONDS', '600'))
+# The frozen-pilot patch embeds this integer into source, so keep it an int.
+RECOVERY_DEADLINE_S = int(TASK_SECONDS) + 20
+# Local-NED target offsets from the anchor (same box as the manual demo stack).
+LO = np.array([-.6, -.7, -.65])
+HI = np.array([1.95, .7, .45])
+
+_node = None
+_target = None
+_last_tick = 0
+_active = False
+_last_write = 0.0
+_auto = False
+_nav = None
+
+
+def advance(target, pose, axes, dt, released):
+    if released:
+        return pose.copy()
+    f, r, d, turn = axes
+    c, s = math.cos(pose[3]), math.sin(pose[3])
+    delta = np.array([.10*(c*f-s*r), .10*(s*f+c*r), .07*d, .20*turn])
+    q = target + delta * dt
+    q[3] = pose[3] + (q[3]-pose[3]+math.pi) % (2*math.pi) - math.pi
+    return pose + np.clip(q-pose, -.12, .12)
+
+
+def within_corridor(anchor, pose):
+    dx, dy = pose[0] - anchor[0], pose[1] - anchor[1]
+    down = pose[2] - anchor[2]
+    return bool(math.hypot(dx, dy) <= 8.0 and -1.2 <= down <= 2.5)
+
+
+def configure(node):
+    global _node, _nav, _target, _last_tick, _active, _last_write, _auto
+    if _node is not None:
+        return
+    _node = node
+    _target = None
+    _last_tick = 0
+    _active = False
+    _last_write = 0.0
+    _auto = False
+    if os.environ.get('STAGE3_LIVE_NAV_REPLAN') == '1':
+        try:
+            import live_opti_acoustic_nav_route as nav_route
+            if hasattr(nav_route, 'configure'):
+                nav_route.configure(node)
+                _nav = nav_route
+        except Exception as exc:  # pragma: no cover - diagnostic only
+            print('manual: nav route unavailable:', exc, flush=True)
+
+
+def reference(anchor, elapsed):
+    global _target, _last_tick, _active, _last_write, _auto
+    node = _node
+    if node is None:
+        return anchor.copy()
+    if _nav is not None and not _auto and (BUS / 'auto').exists():
+        _auto = True
+        if hasattr(node, 'report'):
+            node.report('manual_auto_handover')
+    if _auto and _nav is not None:
+        out = _nav.reference(anchor, elapsed)
+        now = time.monotonic()
+        if now - _last_write > .10:
+            _last_write = now
+            sample = node.admitted()
+            pose = None
+            speed = 0.0
+            if sample is not None:
+                state, vel, _ = sample
+                pose = [float(state[0]), float(state[1]),
+                        float(node.pressure[1]) if node.pressure else float(state[2]), float(state[5])]
+                speed = float(np.hypot(*vel[:2]))
+            data = dict(time=now, pose=pose, target=[float(v) for v in out], axes=[0, 0, 0, 0],
+                        blocked=False, speed=speed, vertical=0.0, pitch=0.0, roll=0.0,
+                        elapsed=float(elapsed), auto=True)
+            try:
+                (BUS / 'temp').write_text(json.dumps(data))
+                (BUS / 'temp').replace(BUS / 'state')
+            except OSError:
+                pass
+        return out
+    if _target is None:
+        _target = anchor.copy()
+    now = time.monotonic()
+    dt = min(.1, max(0., (node.tick - _last_tick) * 1e-9))
+    _last_tick = node.tick
+    sample = node.admitted()
+    if sample is None or node.loss or not node.pressure:
+        _active = True
+        return _target.copy()
+    state, vel, _ = sample
+    pose = np.array([state[0], state[1], node.pressure[1], state[5]])
+    raw = None
+    try:
+        raw = json.loads((BUS / 'command').read_bytes())
+    except (OSError, ValueError):
+        pass
+    try:
+        depth_age = __import__('pilot').DEPTH_AGE_NS
+    except Exception:
+        depth_age = 300_000_000
+    valid = bool(raw and len(raw) == 5 and 0 <= now - raw[0] < .40
+                 and 0 <= node.tick - node.pressure[0] <= depth_age)
+    axes = raw[1:] if valid else [0, 0, 0, 0]
+    moving = any(axes)
+    if moving or _active:
+        _target = advance(_target, pose, axes, dt, not moving)
+        _target[:3] = anchor[:3] + np.clip(_target[:3] - anchor[:3], LO, HI)
+    _active = moving
+    if now - _last_write > .10:
+        _last_write = now
+        data = dict(time=now, pose=pose.tolist(), target=_target.tolist(), axes=axes,
+                    blocked=False, speed=float(np.hypot(*vel[:2])),
+                    vertical=float(getattr(node, 'pressure_velocity', 0.0)),
+                    pitch=float(np.degrees(state[4])), roll=float(np.degrees(state[3])),
+                    elapsed=float(elapsed), auto=_auto)
+        try:
+            (BUS / 'temp').write_text(json.dumps(data))
+            (BUS / 'temp').replace(BUS / 'state')
+        except OSError:
+            pass
+    return _target.copy()

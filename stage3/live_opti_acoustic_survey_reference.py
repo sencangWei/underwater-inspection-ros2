@@ -221,7 +221,9 @@ if __name__=='__main__':
     pilot.__file__=str(source)
     route=None
     settled_reference=None
-    if os.environ.get('STAGE3_LIVE_WIDE_SURVEY')=='1':
+    if os.environ.get('STAGE3_LIVE_MANUAL')=='1':
+        import live_opti_acoustic_manual as route
+    elif os.environ.get('STAGE3_LIVE_WIDE_SURVEY')=='1':
         import live_opti_acoustic_wide_survey as route
     elif os.environ.get('STAGE3_LIVE_NAV_ROUTE')=='1':
         import live_opti_acoustic_nav_route as route
@@ -299,6 +301,13 @@ if __name__=='__main__':
         configure_nav_replan = route.configure
         _base_setup = setup_position
         def setup_position(node, _base=_base_setup, _cfg=configure_nav_replan):
+            if _base is not None:
+                _base(node)
+            _cfg(node)
+    if os.environ.get('STAGE3_LIVE_MANUAL')=='1' and os.environ.get('STAGE3_LIVE_NAV_REPLAN')!='1':
+        import live_opti_acoustic_manual as configure_manual
+        _base_setup = setup_position
+        def setup_position(node, _base=_base_setup, _cfg=configure_manual.configure):
             if _base is not None:
                 _base(node)
             _cfg(node)

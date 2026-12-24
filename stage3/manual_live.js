@@ -1,7 +1,7 @@
 // Only served by the isolated Stonefish bridge.
 document.title='潜巡 · 手动建图'
-$('auto').disabled=true
-$('auto').title='本次演示仅开放手动驾驶与航线预览'
+$('auto').disabled=false
+$('auto').title='切换到自动导航（Nav2 盲设目标）'
 $('title').textContent='前视相机 · 等待视频'
 $('source').textContent='仿真初始化'
 $('stop').lastChild.textContent='退出驾驶'
@@ -34,7 +34,17 @@ function input(pad){
 $('keys').onclick=()=>input(false)
 $('pad').onclick=()=>input(true)
 function choose(id){
-  if(id==='expand'||id==='auto')return
+  if(id==='expand')return
+  if(id==='auto'){
+    halt()
+    mode='auto'
+    for(const k of Object.keys(modes))$(k).setAttribute('aria-pressed',String(k===mode))
+    fetch('/auto',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}).catch(()=>{})
+    $('modeTitle').textContent='自动巡检 · Nav2 盲设目标'
+    $('inputs').hidden=true
+    panel.hidden=true
+    return
+  }
   halt()
   if(id==='stop'||id==='standby')return
   mode=id
@@ -85,7 +95,7 @@ async function pollState(){
     lastState=Date.now()
     ready=!!s.pose&&s.video
     $('manual').disabled=!ready||s.blocked
-    $('source').textContent='仿真 '+s.run+' · '+(!ready?'等待定位或视频':s.blocked?'近场保护':s.axes.some(Boolean)?'驾驶中':mode==='manual'?'手动就绪':'定点保持')
+    $('source').textContent='仿真 '+s.run+' · '+(!ready?'等待定位或视频':s.blocked?'近场保护':s.axes.some(Boolean)?'驾驶中':mode==='auto'?'自动巡检中':mode==='manual'?'手动就绪':'定点保持')
     $('source').style.color=ready&&!s.blocked?'#52edce':'#ffbd57'
     if(!ready||s.blocked){if(mode==='manual')halt()}
     if(!s.pose){

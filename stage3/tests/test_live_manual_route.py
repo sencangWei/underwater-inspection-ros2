@@ -1,0 +1,82 @@
+import json
+import sys
+import time
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import live_opti_acoustic_manual as manual
+
+
+class FakeNode:
+    def __init__(self):
+        self.tick = 0
+        self.pressure = (0, 2.1, 0.0)
+        self.loss = False
+        self.reports = []
+
+    def admitted(self):
+        return (np.array([0.0, 0.0, 2.1, 0.0, 0.0, 0.0]),
+                np.array([0.0, 0.0, 0.0, 0.0, 0.0, 0.0]), 0)
+
+    def report(self, event, **data):
+        self.reports.append(event)
+
+
+def _fresh(monkeypatch, tmp_path):
+    monkeypatch.setattr(manual, 'BUS', tmp_path)
+    monkeypatch.setattr(manual, '_node', None)
+    monkeypatch.setattr(manual, '_nav', None)
+    monkeypatch.delenv('STAGE3_LIVE_NAV_REPLAN', raising=False)
+    node = FakeNode()
+    manual.configure(node)
+    return node
+
+
+def test_manual_reference_tracks_command_and_writes_state(monkeypatch, tmp_path):
+    node = _fresh(monkeypatch, tmp_path)
+    anchor = np.array([0.0, 0.0, 2.5, 0.0])
+    (tmp_path / 'command').write_text(json.dumps([time.monotonic(), 1, 0, 0, 0]))
+    first = manual.reference(anchor, 0.0)
+    assert abs(first[0]) < 1e-6 and abs(first[1]) < 1e-6
+    assert 2.1 <= first[2] <= 2.5  # target ramps toward the measured depth
+    node.tick = 100_000_000
+    second = manual.reference(anchor, 0.1)
+    assert second[0] > 0.005
+    state = json.loads((tmp_path / 'state').read_text())
+    assert state['axes'] == [1, 0, 0, 0]
+    assert state['auto'] is False
+
+
+def test_manual_reference_ignores_stale_command(monkeypatch, tmp_path):
+    node = _fresh(monkeypatch, tmp_path)
+    anchor = np.array([0.0, 0.0, 2.5, 0.0])
+    (tmp_path / 'command').write_text(json.dumps([time.monotonic() - 2.0, 1, 0, 0, 0]))
+    out = manual.reference(anchor, 0.0)
+    state = json.loads((tmp_path / 'state').read_text())
+    assert state['axes'] == [0, 0, 0, 0]
+    assert abs(out[0]) < 1e-6
+
+
+def test_manual_handover_to_auto_route(monkeypatch, tmp_path):
+    node = _fresh(monkeypatch, tmp_path)
+    sentinel = np.array([9.0, 8.0, 7.0, 6.0])
+    manual._nav = SimpleNamespace(reference=lambda anchor, elapsed: sentinel)
+    (tmp_path / 'auto').write_text('')
+    out = manual.reference(np.array([0.0, 0.0, 2.5, 0.0]), 1.0)
+    assert out is sentinel
+    assert 'manual_auto_handover' in node.reports
+
+
+def test_manual_target_is_bounded_around_anchor(monkeypatch, tmp_path):
+    node = _fresh(monkeypatch, tmp_path)
+    anchor = np.array([0.0, 0.0, 2.5, 0.0])
+    (tmp_path / 'command').write_text(json.dumps([time.monotonic(), 1, 0, 0, 0]))
+    for k in range(1, 60):
+        node.tick = k * 100_000_000
+        out = manual.reference(anchor, k * 0.1)
+    assert out[0] <= anchor[0] + manual.HI[0] + 1e-9
+    assert manual.within_corridor(anchor, [0.0, 0.0, 2.5, 0.0])
+    assert not manual.within_corridor(anchor, [30.0, 0.0, 2.5, 0.0])

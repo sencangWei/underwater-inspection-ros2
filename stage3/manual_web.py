@@ -50,8 +50,15 @@ class Web(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_POST(self):
-        if (self.headers.get('Host')!=host or self.headers.get('Origin')!='http://'+host
-                or self.path!='/drive' or self.headers.get('Content-Type')!='application/json'):
+        if (self.headers.get('Host')!=host or self.headers.get('Origin')!='http://'+host):
+            return self.send_error(403)
+        if self.path=='/auto':
+            # Manual -> auto handover: the pilot switches to the Nav2 path once
+            # /manual/auto exists (live_opti_acoustic_manual).
+            with lock:
+                (bus/'auto').write_text('{}')
+            return self.reply({})
+        if self.path!='/drive' or self.headers.get('Content-Type')!='application/json':
             return self.send_error(403)
         try:
             n=int(self.headers.get('Content-Length',0))
