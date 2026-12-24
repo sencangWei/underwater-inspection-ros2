@@ -1,0 +1,426 @@
+# 通用推进器分配补丁：作用于 build/stonefish_thruster_manager 运行时源码
+# 1) 从 robot.scn 自动生成 TAM/右手性/正反推力系数；2) 通用有界加权最小二乘 QP 分配；3) 逐推逆推力映射；4) launch 增加 robot_scene 参数
+--- a/build/stonefish_thruster_manager/stonefish_thruster_manager/thruster_manager.py
++++ b/build/stonefish_thruster_manager/stonefish_thruster_manager/thruster_manager.py
+@@ -8,6 +8,9 @@
+ Provides utilities for loading and managing TAM from YAML files.
+ """
+ 
++import math
++import xml.etree.ElementTree as ET
++
+ import numpy as np
+ import yaml
+ from pathlib import Path
+@@ -168,36 +171,186 @@
+         return self._tam @ thrust_forces
+ 
+ 
++def _rpy_matrix(rpy):
++    roll, pitch, yaw = [float(v) for v in rpy]
++    cr, sr = math.cos(roll), math.sin(roll)
++    cp, sp = math.cos(pitch), math.sin(pitch)
++    cy, sy = math.cos(yaw), math.sin(yaw)
++    rx = np.array([[1, 0, 0], [0, cr, -sr], [0, sr, cr]], dtype=float)
++    ry = np.array([[cp, 0, sp], [0, 1, 0], [-sp, 0, cp]], dtype=float)
++    rz = np.array([[cy, -sy, 0], [sy, cy, 0], [0, 0, 1]], dtype=float)
++    return rz @ ry @ rx
++
++
++def tam_from_robot_scn(path, water_density=1031.0):
++    """Build a 6xN TAM and thruster parameters directly from a Stonefish robot.scn.
++
++    Each actuator's positive-PWM force direction is local +X for a right-handed
++    propeller and local -X for a left-handed propeller (Stonefish FDThrust).
++    The returned TAM columns map signed PWM-direction force to [Fx,Fy,Fz,Tx,Ty,Tz].
++    This works for any 4/6/8-thruster layout, including fully angled/vectored ones.
++    """
++    tree = ET.parse(path)
++    actuators = [a for a in tree.getroot().iter('actuator')
++                 if a.get('type') == 'thruster']
++    if not actuators:
++        raise ValueError(f'no thruster actuators found in {path}')
++    n = len(actuators)
++    tam = np.zeros((6, n), dtype=float)
++    right_handed = np.zeros(n, dtype=bool)
++    reverse_ratios = np.ones(n, dtype=float)
++    max_thrusts = np.zeros(n, dtype=float)
++    names = []
++    for i, actuator in enumerate(actuators):
++        names.append(actuator.get('name', f'thruster_{i}'))
++        origin = actuator.find('origin')
++        xyz = [float(v) for v in (origin.get('xyz', '0 0 0').split()
++                                  if origin is not None else [0, 0, 0])]
++        rpy = [float(v) for v in (origin.get('rpy', '0 0 0').split()
++                                  if origin is not None else [0, 0, 0])]
++        propeller = actuator.find('propeller')
++        diameter = float(propeller.get('diameter', '0.076')) if propeller is not None else 0.076
++        rh = (propeller.get('right', 'true').lower() == 'true') if propeller is not None else True
++        # Positive PWM thrust direction: local +X for right-handed, -X otherwise.
++        axis = _rpy_matrix(rpy) @ np.array([1.0, 0.0, 0.0])
++        direction = axis if rh else -axis
++        r = np.array(xyz, dtype=float)
++        tam[0:3, i] = direction
++        tam[3:6, i] = np.cross(r, direction)
++        thrust_model = actuator.find('thrust_model')
++        coeff = thrust_model.find('thrust_coeff') if thrust_model is not None else None
++        kt_forward = float(coeff.get('forward', '0.167')) if coeff is not None else 0.167
++        kt_reverse = float(coeff.get('reverse', str(kt_forward))) if coeff is not None else kt_forward
++        specs = actuator.find('specs')
++        max_setpoint = float(specs.get('max_setpoint', '376.991118430775145')) if specs is not None else 376.991118430775145
++        # Normalized setpoint 1.0 corresponds to max_setpoint [rad/s].
++        n_max_rps = max_setpoint / (2.0 * math.pi)
++        max_thrusts[i] = float(water_density) * kt_forward * (n_max_rps ** 2) * (diameter ** 4)
++        right_handed[i] = rh
++        reverse_ratios[i] = kt_reverse / kt_forward if kt_forward > 0 else 1.0
++    return dict(tam=tam, right_handed=right_handed,
++                reverse_ratios=reverse_ratios, max_thrusts=max_thrusts, names=names)
++
++
++def solve_box_qp(tam, wrench, lower, upper, wrench_weights=None,
++                 regularization=1e-8, max_iter=300, tolerance=1e-7):
++    """Generic bounded weighted least-squares thruster allocation.
++
++    minimize ||W (TAM f - wrench)||^2 + reg*||f||^2  s.t. lower <= f <= upper
++    Works for any TAM geometry (N >= 6), including fully angled 8-thruster ROVs.
++    """
++    tam = np.asarray(tam, dtype=float)
++    wrench = np.asarray(wrench, dtype=float)
++    lower = np.asarray(lower, dtype=float)
++    upper = np.asarray(upper, dtype=float)
++    if tam.ndim != 2 or tam.shape[0] != 6:
++        raise ValueError(f'TAM must be 6xN, got {tam.shape}')
++    n = tam.shape[1]
++    if wrench.shape != (6,) or lower.shape != (n,) or upper.shape != (n,):
++        raise ValueError('wrench/lower/upper shape mismatch with TAM')
++    if np.any(lower > upper):
++        raise ValueError('lower bound exceeds upper bound')
++    wq = np.ones(6) if wrench_weights is None else np.asarray(wrench_weights, dtype=float)
++    if wq.shape != (6,):
++        raise ValueError('wrench_weights must have length 6')
++    wq2 = wq * wq
++    reg = max(float(regularization), 1e-12)
++    gram = tam.T @ (wq2[:, None] * tam) + reg * np.eye(n)
++    rhs = tam.T @ (wq2 * wrench)
++    try:
++        f = np.linalg.solve(gram, rhs)
++    except np.linalg.LinAlgError:
++        f = np.linalg.lstsq(gram, rhs, rcond=None)[0]
++    f = np.clip(f, lower, upper)
++    # Fast exit when unconstrained solution is feasible and accurate.
++    residual = tam @ f - wrench
++    if np.all(f > lower + 1e-12) and np.all(f < upper - 1e-12) and np.linalg.norm(residual) < tolerance:
++        return f
++    # Projected gradient refinement for active bounds / saturation.
++    lipschitz = np.linalg.norm(tam.T @ (wq2[:, None] * tam), 2) + reg
++    step = 1.0 / max(lipschitz, 1e-12)
++    for _ in range(max_iter):
++        grad = tam.T @ (wq2 * (tam @ f - wrench)) + reg * f
++        f_next = np.clip(f - step * grad, lower, upper)
++        if np.linalg.norm(f_next - f) <= tolerance * (1.0 + np.linalg.norm(f)):
++            f = f_next
++            break
++        f = f_next
++    return f
++
++
+ def force_to_pwm(forces, max_thrust):
+-    """추력 명령[N] → Stonefish 추진기 setpoint(rpm 분율, -1~1) 역추력맵.
++    """推力指令[N] -> Stonefish 推进器 setpoint（最大转速分数，-1~1）逆推力映射。
+ 
+-    Stonefish `Thruster`는 setpoint를 최대 회전수 분율 n/n_max로 해석하고
+-    정적 추력은 T = ρ·kT·n|n|·D⁴ ∝ n² 이다. 따라서 힘 F를 얻으려면
+-    pwm = sign(F)·√(|F|/T_max) 가 필요하다 — 종전의 선형 나눗셈(F/scale)은
+-    실제 추력을 제곱으로 왜곡했다(예: scale=100일 때 100 N 명령 → 실추력 7.3 N).
++    Stonefish `Thruster` 把 setpoint 解释为最大转速分数 n/n_max，
++    静态推力为 T = rho*kT*n|n|*D^4，与 n^2 成正比。要得到推力 F，
++    需要 pwm = sign(F)*sqrt(|F|/T_max)；旧版线性除法会按平方扭曲推力。
+ 
+     Args:
+-        forces: 추진기별 추력 명령 [N] (array-like).
+-        max_thrust: 추진기당 물리 최대 추력 T_max [N]. |F| > T_max는 ±1로 클립.
++        forces: 各推进器推力指令 [N]（array-like）。
++        max_thrust: 单推进器物理最大推力 T_max [N]；超出会裁剪到 ±1。
+ 
+     Returns:
+-        np.ndarray: setpoint ∈ [-1, 1].
++        np.ndarray: setpoint 属于 [-1, 1]。
+     """
+     forces = np.asarray(forces, dtype=float)
+     ratio = np.minimum(np.abs(forces) / max_thrust, 1.0)
+     return np.sign(forces) * np.sqrt(ratio)
+ 
+ 
++def thrust_capacity(forces, max_thrust, right_handed, reverse_ratio):
++    """Per-thruster available force for the requested signed direction.
++
++    TAM columns are signed by propeller handedness: positive force always maps
++    to positive setpoint. With right-handed propellers positive setpoint uses
++    the forward coefficient; with left-handed propellers it uses the reverse
++    coefficient. Forward/reverse thrust coefficients are not equal on the
++    BlueROV2, so a single symmetric sqrt map distorts allocation and leaves
++    residual wrench.
++    """
++    forces = np.asarray(forces, dtype=float)
++    rh = np.asarray(right_handed, dtype=bool)
++    if rh.shape != forces.shape:
++        raise ValueError(f'right_handed shape {rh.shape} != forces shape {forces.shape}')
++    mt = np.broadcast_to(np.asarray(max_thrust, dtype=float), forces.shape)
++    reverse_ratio = np.broadcast_to(np.asarray(reverse_ratio, dtype=float), forces.shape)
++    if np.any(reverse_ratio <= 0.0) or np.any(reverse_ratio > 1.0):
++        raise ValueError('reverse_ratio must be in (0, 1]')
++    forward = (forces > 0.0) == rh
++    return np.where(forward, mt, mt * reverse_ratio)
++
++
++def scale_thrust_to_limit_asymmetric(forces, max_thrust, right_handed, reverse_ratio):
++    """Direction-preserving uniform scaling using per-thruster capacities."""
++    forces = np.asarray(forces, dtype=float)
++    limits = np.asarray(thrust_capacity(forces, max_thrust, right_handed, reverse_ratio), dtype=float)
++    ratios = np.zeros_like(forces)
++    active = np.abs(forces) > 1e-12
++    ratios[active] = np.abs(forces[active]) / limits[active]
++    peak = float(np.max(ratios)) if ratios.size else 0.0
++    if peak <= 1.0:
++        return forces, 1.0
++    factor = 1.0 / peak
++    return forces * factor, factor
++
++
++def force_to_pwm_asymmetric(forces, max_thrust, right_handed, reverse_ratio):
++    """Inverse quadratic thrust map with per-thruster handedness/coefficients."""
++    forces = np.asarray(forces, dtype=float)
++    limits = thrust_capacity(forces, max_thrust, right_handed, reverse_ratio)
++    ratio = np.minimum(np.abs(forces) / limits, 1.0)
++    return np.sign(forces) * np.sqrt(ratio)
++
++
+ def scale_thrust_to_limit(forces, max_thrust):
+-    """다축 동시명령이 추진기당 한계를 넘으면 방향보존 균등 스케일링.
++    """多轴指令超过单推进器上限时，按比例统一缩放并保持力矩方向。
+ 
+-    element-wise 클립은 초과한 추진기만 잘라 wrench 방향(선회 기하)을
+-    왜곡한다 — 예: surge 55 N + yaw 8 N·m 동시 명령은 추진기당 31.5 N
+-    (T_max의 153%)을 요구하는데, 클립하면 yaw가 4.4 N·m로 붕괴한다.
+-    균등 스케일링은 크기만 줄이고 wrench 방향을 보존한다.
++    逐元素裁剪只会砍掉超限推进器，扭曲 wrench 方向（几何转向）；
++    例如 surge 55 N + yaw 8 N*m 会要求单推进器 31.5 N（T_max 的 153%），
++    裁剪后 yaw 会塌缩到 4.4 N*m。统一缩放只减小幅值，保持 wrench 方向。
+ 
+     Returns:
+-        (scaled_forces, factor): factor < 1.0 이면 스케일링이 발동한 것.
++        (scaled_forces, factor): factor < 1.0 表示触发了缩放。
+     """
+     forces = np.asarray(forces, dtype=float)
+     peak = np.max(np.abs(forces)) if forces.size else 0.0
+--- a/build/stonefish_thruster_manager/stonefish_thruster_manager/nodes/thruster_allocator_node.py
++++ b/build/stonefish_thruster_manager/stonefish_thruster_manager/nodes/thruster_allocator_node.py
+@@ -13,13 +13,16 @@
+ import rclpy
+ from rclpy.node import Node
+ from rclpy.qos import QoSProfile, ReliabilityPolicy, DurabilityPolicy
++import os
+ import numpy as np
+ from pathlib import Path
+ 
+ from geometry_msgs.msg import WrenchStamped
+ from std_msgs.msg import Float64MultiArray
+ 
+-from ..thruster_manager import ThrusterManager, force_to_pwm, scale_thrust_to_limit
++from ..thruster_manager import (
++    ThrusterManager, force_to_pwm_asymmetric, solve_box_qp, tam_from_robot_scn,
++    thrust_capacity)
+ 
+ 
+ class ThrusterAllocatorNode(Node):
+@@ -48,52 +51,89 @@
+         self.declare_parameter('base_link', 'base_link')
+         self.declare_parameter('update_rate', 50.0)
+         self.declare_parameter('timeout', 1.0)
+-        # 추진기당 물리 최대 추력 T_max [N] — bluerov2.scn specs 유도:
+-        # T_max = ρ·kT·n_max²·D⁴ = 1031.0 · 0.167 · 60² · 0.076⁴ ≈ 20.68 N
+-        # (thrust_coeff=0.167, max_rpm=3600 → n_max=60 rev/s, D=0.076 m,
+-        #  ρ=1031.0은 data/worlds/common/environment.scn의 water density —
+-        #  albc 담수 시나리오(ρ=998)에서는 3% 과대이나 허용 오차)
++        # 单推进器物理最大推力 T_max [N]，由 bluerov2.scn 参数推导：
++        # T_max = rho*kT*n_max^2*D^4 = 1031.0 * 0.167 * 60^2 * 0.076^4 ≈ 20.68 N
++        # （thrust_coeff=0.167，max_rpm=3600 -> n_max=60 rev/s，D=0.076 m；
++        #   rho=1031.0 来自 data/worlds/common/environment.scn 水密度）
+         self.declare_parameter('max_thrust', 20.68)
++        # BlueROV2 Heavy thruster order: FR, FL, BR, BL, DFR, DFL, DBR, DBL.
++        # TAM columns already encode handedness; the inverse quadratic map still
++        # needs each thruster's handedness and reverse/forward coefficient ratio
++        # from robot.scn (0.13042 / 0.167 = 0.780958).
++        self.declare_parameter('right_handed', [True, True, False, False,
++                                                True, False, False, True])
++        self.declare_parameter('reverse_thrust_ratio', 0.13042 / 0.167)
++        self.declare_parameter('robot_scene', '')
++        self.declare_parameter('water_density', 1031.0)
++        self.declare_parameter('wrench_weights', [1.0, 1.0, 1.0, 1.0, 1.0, 1.0])
++        self.declare_parameter('regularization', 1e-8)
+ 
+         # Get parameters
+         tam_file = self.get_parameter('tam_file').value
+         self.vehicle_name = self.get_parameter('vehicle_name').value
+         self.base_link = self.get_parameter('base_link').value
++        robot_scene = str(self.get_parameter('robot_scene').value
++                          or os.environ.get('B0_ROBOT_SCENE', ''))
++        self.wrench_weights = np.asarray(
++            self.get_parameter('wrench_weights').value, dtype=float)
++        self.regularization = float(self.get_parameter('regularization').value)
+ 
+         # Output topic: dynamically generated from vehicle_name
+         # Matches Stonefish scenario: <ros_subscriber thrusters="/$(vehicle_name)/setpoint/pwm"/>
+         self.output_topic = f'/{self.vehicle_name}/setpoint/pwm'
+         update_rate = self.get_parameter('update_rate').value
+         self.timeout = self.get_parameter('timeout').value
+-        self.max_thrust = self.get_parameter('max_thrust').value
+-        if self.max_thrust <= 0.0:
+-            raise ValueError(
+-                f'max_thrust must be positive, got {self.max_thrust}')
+-
+-        # Initialize TAM if file is provided
+-        if tam_file:
+-            tam_path = Path(tam_file)
++
++        if robot_scene:
++            parsed = tam_from_robot_scn(
++                robot_scene, float(self.get_parameter('water_density').value))
++            self.tam_manager = ThrusterManager(tam_matrix=parsed['tam'])
++            self.right_handed = np.asarray(parsed['right_handed'], dtype=bool)
++            self.reverse_thrust_ratio = np.asarray(parsed['reverse_ratios'], dtype=float)
++            self.max_thrust = np.asarray(parsed['max_thrusts'], dtype=float)
++            self.get_logger().info(
++                f'TAM auto-generated from {robot_scene}: '
++                f'{self.tam_manager.n_thrusters} thrusters {parsed["names"]}')
+         else:
+-            # Default TAM path based on vehicle name
+-            # Assumes package stonefish_description is installed
+-            from ament_index_python.packages import get_package_share_directory
++            self.right_handed = np.asarray(
++                self.get_parameter('right_handed').value, dtype=bool)
++            self.reverse_thrust_ratio = np.asarray(
++                self.get_parameter('reverse_thrust_ratio').value, dtype=float)
++            self.max_thrust = np.asarray(
++                self.get_parameter('max_thrust').value, dtype=float)
++            if tam_file:
++                tam_path = Path(tam_file)
++            else:
++                from ament_index_python.packages import get_package_share_directory
++                try:
++                    stonefish_desc_path = get_package_share_directory('stonefish_description')
++                    tam_path = Path(stonefish_desc_path) / 'data' / 'robots' / self.vehicle_name / 'config' / 'TAM.yaml'
++                except Exception as e:
++                    self.get_logger().error(f'Could not find default TAM file: {e}')
++                    raise
++            self.get_logger().info(f'Loading TAM from: {tam_path}')
+             try:
+-                stonefish_desc_path = get_package_share_directory('stonefish_description')
+-                tam_path = Path(stonefish_desc_path) / 'data' / 'robots' / self.vehicle_name / 'config' / 'TAM.yaml'
++                self.tam_manager = ThrusterManager(tam_file_path=str(tam_path))
+             except Exception as e:
+-                self.get_logger().error(f'Could not find default TAM file: {e}')
++                self.get_logger().error(f'Failed to load TAM: {e}')
+                 raise
+ 
+-        self.get_logger().info(f'Loading TAM from: {tam_path}')
+-
+-        try:
+-            self.tam_manager = ThrusterManager(tam_file_path=str(tam_path))
+-            self.get_logger().info(
+-                f'TAM loaded successfully: {self.tam_manager.n_thrusters} thrusters'
+-            )
+-        except Exception as e:
+-            self.get_logger().error(f'Failed to load TAM: {e}')
+-            raise
++        n = self.tam_manager.n_thrusters
++        shape = (n,)
++        self.right_handed = np.broadcast_to(self.right_handed, shape).copy()
++        self.reverse_thrust_ratio = np.broadcast_to(
++            self.reverse_thrust_ratio, shape).copy()
++        self.max_thrust = np.broadcast_to(self.max_thrust, shape).copy()
++        if np.any(self.max_thrust <= 0.0):
++            raise ValueError(f'max_thrust must be positive, got {self.max_thrust}')
++        if np.any(self.reverse_thrust_ratio <= 0.0) or np.any(self.reverse_thrust_ratio > 1.0):
++            raise ValueError('reverse_thrust_ratio must be in (0, 1]')
++        self.lower_force = -np.asarray(
++            thrust_capacity(-np.ones(n), self.max_thrust,
++                            self.right_handed, self.reverse_thrust_ratio), dtype=float)
++        self.upper_force = np.asarray(
++            thrust_capacity(np.ones(n), self.max_thrust,
++                            self.right_handed, self.reverse_thrust_ratio), dtype=float)
+ 
+         # Initialize state
+         self.last_wrench_time = self.get_clock().now()
+@@ -160,22 +200,15 @@
+         Args:
+             wrench (np.ndarray): 6DOF wrench [Fx, Fy, Fz, Tx, Ty, Tz].
+         """
+-        # Compute thrust forces using TAM pseudo-inverse
+-        self.thrust_forces = self.tam_manager.compute_thrust_forces(wrench)
+-
+-        # 방향보존 균등 스케일링 (Force in Newton) — element-wise 클립은
+-        # 다축 동시명령에서 wrench 방향을 왜곡하므로 전체를 균등 축소
+-        self.thrust_forces, scale = scale_thrust_to_limit(
+-            self.thrust_forces, self.max_thrust)
+-        if scale < 1.0:
+-            self.get_logger().warning(
+-                f'Thruster demand exceeds T_max={self.max_thrust:.2f} N '
+-                f'- wrench scaled by {scale:.2f}',
+-                throttle_duration_sec=1.0)
+-
+-        # Inverse thrust map: Stonefish는 setpoint를 rpm 분율로 해석하고
+-        # 추력은 T ∝ n|n| — 선형 나눗셈은 추력을 제곱 왜곡하므로 √ 역맵 사용
+-        self.thrust_pwm = force_to_pwm(self.thrust_forces, self.max_thrust)
++        # Generic bounded weighted least-squares allocation for any TAM geometry.
++        self.thrust_forces = solve_box_qp(
++            self.tam_manager.tam, wrench, self.lower_force, self.upper_force,
++            self.wrench_weights, self.regularization)
++        # Inverse thrust map with per-thruster handedness and forward/reverse
++        # coefficient ratio: T = rho*kT*n|n|*D^4, so pwm = sign(F)*sqrt(|F|/Tmax_dir)
++        self.thrust_pwm = force_to_pwm_asymmetric(
++            self.thrust_forces, self.max_thrust,
++            self.right_handed, self.reverse_thrust_ratio)
+ 
+         # Publish PWM setpoints
+         self.publish_thrust_forces()
+--- a/build/stonefish_thruster_manager/launch/thruster_manager.launch.py
++++ b/build/stonefish_thruster_manager/launch/thruster_manager.launch.py
+@@ -26,6 +26,12 @@
+         description='Path to TAM YAML file (empty = use default based on vehicle_name)'
+     )
+ 
++    robot_scene_arg = DeclareLaunchArgument(
++        'robot_scene',
++        default_value='',
++        description='Stonefish robot.scn path; if set, auto-generate TAM and thruster parameters'
++    )
++
+     update_rate_arg = DeclareLaunchArgument(
+         'update_rate',
+         default_value='50.0',
+@@ -40,7 +46,7 @@
+ 
+     max_thrust_arg = DeclareLaunchArgument(
+         'max_thrust',
+-        # bluerov2.scn specs + environment.scn ρ=1031 유도: T_max ≈ 20.68 N
++        # 由 bluerov2.scn 参数和 environment.scn 水密度 rho=1031 推导：T_max ≈ 20.68 N
+         default_value='20.68',
+         description='Physical maximum thrust per thruster [N] (inverse thrust map scale)'
+     )
+@@ -61,6 +67,7 @@
+         parameters=[{
+             'vehicle_name': LaunchConfiguration('vehicle_name'),
+             'tam_file': LaunchConfiguration('tam_file'),
++            'robot_scene': LaunchConfiguration('robot_scene'),
+             'update_rate': LaunchConfiguration('update_rate'),
+             'timeout': LaunchConfiguration('timeout'),
+             'max_thrust': LaunchConfiguration('max_thrust'),
+@@ -75,6 +82,7 @@
+     return LaunchDescription([
+         vehicle_name_arg,
+         tam_file_arg,
++        robot_scene_arg,
+         update_rate_arg,
+         timeout_arg,
+         max_thrust_arg,

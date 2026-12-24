@@ -296,3 +296,19 @@ bash .local/run_echo_short_opts.sh B0_live_opti_echo_omniscan3d_blind_goal_clear
   - `sonar_45`（默认真实生效确认，不带开关）：snapshot `publishImuPropagatedState: true`，完成、0 fallback、**0 tracking_loss**，延迟 p50 10 ms / p99 20 ms / max 20 ms，odometry/quality 15710/15710。
 - 注意/后续：当前传播帧复用最近一次 10 Hz 优化协方差快照（≤0.1 s 未额外膨胀），优化帧位姿与旧配置一致；100 Hz 反馈使 `feedback.jsonl` 明显变大（单点约 47 MB、往返约 82 MB），后续若上真机需按需限流 trace/日志；现在 Echo 主链路已默认启用（无需开关，`--no-svin2-imu-propagated-state` 仅作诊断）。
 - 精度对比（同一路线 `sonar_43` 10 Hz 基线 vs `sonar_44` 传播版，`audit_svin2_covariance.py` 对真值）：xy RMSE 0.133→0.110 m，去趋势 RMSE 0.108→0.057 m；校准后 xy NEES 均值 8.16→4.67（期望 2，仍偏自信但明显改善），95% 覆盖率 0.652→0.675；yaw RMS 0.13→0.61°（传播帧包含 IMU 推算中间朝向，仍 <1°）；`sonar_43` 有 1 次 0.36 s 短失锁，`sonar_44` 0 次。
+
+### 保持漂移根因修复与通用推进器分配（20261224）
+
+- 保持漂移排查：场景 `world.scn/condition.yaml` 明确 `current=[0,0,0]`（清水无流）；`roundtrip_41` 保持段真值漂 0.66 m 不是水流。真因组合：
+  1. 保持时机器人俯仰约 0.9°（被动稳性弱、无 roll/pitch 主动姿态控制），垂向推力约 9～10 N 倾斜产生水平分量；
+  2. 原 6×8 全 TAM 伪逆把姿态力矩混配到水平推进器（水平推进器有 z 力臂），小 PWM 残差/转子延迟造成水平推力；
+  3. `force_to_pwm` 使用单一 T_max，未区分右手性和正/反推力系数（`ktp=0.167, ktn=0.13042`）；
+  4. SVIn2 对约 4 mm/s 慢漂不可观测（10 Hz 光流约 0.05 px/帧），反馈停在 0 附近、0.2 m 保持死区内不纠偏。
+- 修复：
+  - 推进器分配改为**通用数据驱动分配**（不再写死水平/垂向分组）：`tam_from_robot_scn()` 从 `robot.scn` 自动解析每个 actuator 的 origin/rpy/right/正反推力系数，生成 6×N TAM；`solve_box_qp()` 做有界加权最小二乘（含逐推方向相关推力上限）；`force_to_pwm_asymmetric()` 做逐推右手性/正反系数精确逆映射；运行时通过 `B0_ROBOT_SCENE`（或 launch `robot_scene` 参数）指向快照场景。当前仿真 4+4 蓝 ROV 和未来 8 推全斜置/任意布局都用同一套代码，控制器 wrench 接口不变。补丁：`patches/stonefish_thruster_generic_allocation.patch`；测试 `stage3/tests/test_generic_thruster_allocator.py`。
+  - pilot 增加主动 roll/pitch 姿态保持（用反馈已输出的**机体系**角速度，修复了之前重复旋转导致大偏航振荡的 bug）；保持死区改为 10 cm/16 cm 迟滞；姿态积分带限幅/条件积分。
+- 验证：
+  - `sonar_47`（强姿态+迟滞）：xy RMSE 0.065 m、去趋势 0.039 m、校准 NEES 2.73、yaw 0.09°；保持 108.5 s 真值漂 0.058 m；偶发 1 次 fallback。
+  - `sonar_50`（通用 QP+自动 TAM 最终版）：完成、0 fallback、0 tracking_loss，xy RMSE 0.140 m、去趋势 0.086 m、校准 NEES 5.91、yaw 0.52°；保持 86 s 真值漂 0.20 m（俯仰均值 0.78°）。
+  - `roundtrip_44`（通用 QP+自动 TAM）：完成、双锁存、0 fallback、0 tracking_loss；xy RMSE 0.331 m、去趋势 0.220 m；返航保持 194 s 真值漂 0.33 m（原 `roundtrip_43` 0.97 m），横向修正脉冲仍存在（frac>0.1 0.28）。
+- 结论：通用分配器已按数据驱动落地，控制器接口未因布局改变；姿态修复显著压低保持漂移。残余长保持漂移仍是视觉对 4 mm/s 慢漂不可观测 + 无 DVL/USBL 导致的估计问题；真机需接 DVL/USBL（或等效速度/位置基准）才能把保持误差稳定压到亚分米以下。

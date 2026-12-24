@@ -203,6 +203,9 @@ def test_feedback_patch_compiles_and_adds_pair_grace_diagnostics():
     assert "cause=self.admit_cause" in patched
     assert "self.last_xy_yaw" in patched
     assert "GOAL_HOLD_DEADBAND_M" in patched
+    assert "GOAL_HOLD_ENTER_M" in patched
+    assert "self.att_integral" in patched
+    assert "self.send(*xy,z,yaw,tx,ty)" in patched
     assert "blind_goal_not_reached" in patched
     assert "self.tick-self.pause_source_ns>(8 if" in patched
 

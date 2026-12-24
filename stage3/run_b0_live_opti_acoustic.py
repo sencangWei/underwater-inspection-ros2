@@ -1084,6 +1084,8 @@ def main():
         if label=='router':
             argv=[*argv,'--dispatch-on-pair']
             env['STAGE2_CALIBRATED_COVARIANCE']='1' if options.covariance_calibration=='calibrated' else '0'
+        if label=='allocator':
+            env['B0_ROBOT_SCENE']=str(output/'config_snapshot/robot.scn')
         if label=='stonefish':
             for name,command in jobs(output,output/'config_snapshot').items():
                 spawn(log,processes,name,pin_cpus(name,command),optical_env)

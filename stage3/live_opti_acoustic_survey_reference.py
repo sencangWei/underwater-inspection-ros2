@@ -61,7 +61,10 @@ def patch_pilot_feedback(source):
         "        self.pair_pending_since=None\n"
         "        self.pair_grace_active=False\n"
         "        self.pair_grace_count=0\n"
-        "        self.last_xy_yaw=(0.0,0.0,0.0)\n"), 1)
+        "        self.last_xy_yaw=(0.0,0.0,0.0)\n"
+        "        self.goal_hold_active=False\n"
+        "        self.att_integral=[0.0,0.0]\n"
+        "        self.last_att=(0.0,0.0)\n"), 1)
     start = source.index('    def admitted(self):\n')
     end = source.index('\n    def send(self, fx=0.', start)
     source = source[:start] + PILOT_ADMITTED + source[end:]
@@ -92,9 +95,26 @@ def patch_pilot_feedback(source):
             self.pair_grace_active=False
             self.pair_pending_since=None"""
     source = source[:loss_start] + loss_new + source[loss_end:]
+    send_old = """    def send(self, fx=0.,fy=0.,fz=0.,yaw=0.):
+        m=WrenchStamped()
+        m.header.stamp.sec,m.header.stamp.nanosec=divmod(self.tick,NS)
+        m.header.frame_id=BODY
+        m.wrench.force.x,m.wrench.force.y,m.wrench.force.z,m.wrench.torque.z=map(float,(fx,fy,fz,yaw))
+        self.wrench.publish(m)"""
+    send_new = """    def send(self, fx=0.,fy=0.,fz=0.,yaw=0.,tx=0.,ty=0.):
+        m=WrenchStamped()
+        m.header.stamp.sec,m.header.stamp.nanosec=divmod(self.tick,NS)
+        m.header.frame_id=BODY
+        (m.wrench.force.x,m.wrench.force.y,m.wrench.force.z,
+         m.wrench.torque.x,m.wrench.torque.y,m.wrench.torque.z)=map(float,(fx,fy,fz,tx,ty,yaw))
+        self.wrench.publish(m)"""
+    if source.count(send_old) != 1:
+        raise ValueError('unexpected frozen pilot send method')
+    source = source.replace(send_old, send_new, 1)
     ctl_start = source.index('        xy,yaw=(0.,0.),0.\n')
     ctl_end = source.index('\n        if depth:\n', ctl_start)
     ctl_new = """        xy,yaw=(0.,0.),0.
+        tx,ty=0.,0.
         if sample is not None and not self.loss:
             pose,vel,_=sample
             planar_pose=pose.copy(); planar_pose[2]=target[2]
@@ -103,15 +123,47 @@ def patch_pilot_feedback(source):
             if (nav_route is not None
                     and getattr(nav_route,'GOAL_HOLD_LOCAL',None) is not None):
                 ex,ey=target[0]-pose[0],target[1]-pose[1]
-                if ex*ex+ey*ey <= nav_route.GOAL_HOLD_DEADBAND_M**2:
+                err2=ex*ex+ey*ey
+                enter=getattr(nav_route,'GOAL_HOLD_ENTER_M',nav_route.GOAL_HOLD_DEADBAND_M)
+                exit_m=getattr(nav_route,'GOAL_HOLD_EXIT_M',enter)
+                if err2 <= enter*enter:
+                    self.goal_hold_active=True
+                elif err2 >= exit_m*exit_m:
+                    self.goal_hold_active=False
+                if self.goal_hold_active:
                     planar_pose[:2]=target[:2]
                     planar_vel[:2]=0.
+            else:
+                self.goal_hold_active=False
             tau,_=self.position.compute_control(target,planar_pose,planar_vel,dt)
             xy,yaw=tau[:2],tau[-1]
+            # Active roll/pitch levelling on the vertical thrusters: weak passive
+            # stability + tilted heave thrust otherwise causes horizontal creep.
+            R_cur=Rotation.from_euler('xyz',pose[3:6])
+            R_level=Rotation.from_euler('xyz',[0.,0.,float(pose[5])])
+            theta=(R_cur.inv()*R_level).as_rotvec()
+            # Feedback contract already outputs angular velocity in body frame.
+            omega_body=np.asarray(vel[3:6], dtype=float)
+            att_tau=[0.0,0.0]
+            for idx in range(2):
+                raw=4.0*theta[idx]-2.0*omega_body[idx]+0.8*self.att_integral[idx]
+                att_tau[idx]=float(np.clip(raw,-3.0,3.0))
+                if abs(raw) < 2.4:
+                    self.att_integral[idx]=float(np.clip(
+                        self.att_integral[idx]+theta[idx]*dt,-0.8,0.8))
+            tx,ty=att_tau
             self.last_xy_yaw=(float(xy[0]),float(xy[1]),float(yaw))
+            self.last_att=(tx,ty)
         elif not self.loss and self.pair_grace_active:
-            xy,yaw=self.last_xy_yaw[:2],self.last_xy_yaw[2]"""
+            xy,yaw=self.last_xy_yaw[:2],self.last_xy_yaw[2]
+            tx,ty=self.last_att
+        else:
+            self.att_integral=[0.0,0.0]"""
     source = source[:ctl_start] + ctl_new + source[ctl_end:]
+    if source.count('        self.send(*xy,z,yaw)\n') != 1:
+        raise ValueError('unexpected frozen pilot control send site')
+    source = source.replace('        self.send(*xy,z,yaw)\n',
+                            '        self.send(*xy,z,yaw,tx,ty)\n', 1)
     finish_old = """        if elapsed>=TASK_SECONDS and self.finished is None:
             self.finished=self.tick
             self.report('task_finished',loss_count=self.loss_count,recovery_count=self.recovery_count,
