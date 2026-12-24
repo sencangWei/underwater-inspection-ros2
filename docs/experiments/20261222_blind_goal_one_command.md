@@ -287,10 +287,12 @@ bash .local/run_echo_short_opts.sh B0_live_opti_echo_omniscan3d_blind_goal_clear
   - IMU 传播帧（`publishImuPropagatedState: true`）在 `imuConsumerLoop` 复制该快照并附带在 `OptimizationResults`，`publisherLoop` 让 100 Hz odometry 与 100 Hz `stage2_state_quality` 同时间戳成对发布；
   - 放开 `okvis_node.cpp` 中拒绝 propagated state 的 covariance ABI 检查（仍保留固定世界速度/IMU 共位检查）；
   - acceptance 源码树保持原样，补丁在 build.py 的构建副本中应用。
-- Runner 新增 opt-in 开关 `--svin2-imu-propagated-state`（`enable_imu_propagated_state()` 将 snapshot YAML 的 `publishImuPropagatedState` 改 true）；默认二进制 `.local/okvis-echo-omni/okvis_node` 已重编包含该能力。**待办：后续多轮测试确认稳定后，将 Echo 主链路改为默认启用并去掉用户需要显式加开关的要求。**
+- Runner 新增 `--svin2-imu-propagated-state` 开关（`enable_imu_propagated_state()` 将 snapshot YAML 的 `publishImuPropagatedState` 改 true）；经 `roundtrip_38/39` 两轮往返复验后已改为 Echo 主链路默认启用（仅保留 `--no-svin2-imu-propagated-state` 诊断关闭项），默认二进制 `.local/okvis-echo-omni/okvis_node` 已重编包含该能力。
 - 验证：
   - `sonar_41`：任务完成、0 fallback、**0 tracking_loss**，反馈延迟 p50 10 ms / p99 20 ms / max 20 ms，odometry 与 quality 均 100 Hz 且逐条配对 15724/15724；
   - `roundtrip_37`：往返完成、两次到点锁存、0 fallback、**0 tracking_loss**，延迟 p50 10 ms / p99 20 ms，Echo p95 106 ms、RTAB links 34/34；
-  - `sonar_42`（重编后的默认二进制）：完成、0 fallback、**0 tracking_loss**，延迟 p50 10 ms / p99 20 ms / max 20 ms，odometry/quality 15707/15707。
-- 注意/后续：当前传播帧复用最近一次 10 Hz 优化协方差快照（≤0.1 s 未额外膨胀），优化帧位姿与旧配置一致；100 Hz 反馈使 `feedback.jsonl` 明显变大（单点约 47 MB、往返约 82 MB），后续若上真机需按需限流 trace/日志；当前仍为 opt-in；后续测试确认稳定后切为 Echo 默认（无需开关）。
+  - `sonar_42`（重编后的默认二进制）：完成、0 fallback、**0 tracking_loss**，延迟 p50 10 ms / p99 20 ms / max 20 ms，odometry/quality 15707/15707；
+  - `roundtrip_38/39`（改默认前复验）：均完成、两次到点锁存、0 fallback、**0 tracking_loss**，Echo p95 156/79 ms，RTAB links 34/31；
+  - `sonar_45`（默认真实生效确认，不带开关）：snapshot `publishImuPropagatedState: true`，完成、0 fallback、**0 tracking_loss**，延迟 p50 10 ms / p99 20 ms / max 20 ms，odometry/quality 15710/15710。
+- 注意/后续：当前传播帧复用最近一次 10 Hz 优化协方差快照（≤0.1 s 未额外膨胀），优化帧位姿与旧配置一致；100 Hz 反馈使 `feedback.jsonl` 明显变大（单点约 47 MB、往返约 82 MB），后续若上真机需按需限流 trace/日志；现在 Echo 主链路已默认启用（无需开关，`--no-svin2-imu-propagated-state` 仅作诊断）。
 - 精度对比（同一路线 `sonar_43` 10 Hz 基线 vs `sonar_44` 传播版，`audit_svin2_covariance.py` 对真值）：xy RMSE 0.133→0.110 m，去趋势 RMSE 0.108→0.057 m；校准后 xy NEES 均值 8.16→4.67（期望 2，仍偏自信但明显改善），95% 覆盖率 0.652→0.675；yaw RMS 0.13→0.61°（传播帧包含 IMU 推算中间朝向，仍 <1°）；`sonar_43` 有 1 次 0.36 s 短失锁，`sonar_44` 0 次。
