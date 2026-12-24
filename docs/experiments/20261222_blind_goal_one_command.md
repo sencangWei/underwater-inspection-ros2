@@ -306,9 +306,12 @@ bash .local/run_echo_short_opts.sh B0_live_opti_echo_omniscan3d_blind_goal_clear
   4. SVIn2 对约 4 mm/s 慢漂不可观测（10 Hz 光流约 0.05 px/帧），反馈停在 0 附近、0.2 m 保持死区内不纠偏。
 - 修复：
   - 推进器分配改为**通用数据驱动分配**（不再写死水平/垂向分组）：`tam_from_robot_scn()` 从 `robot.scn` 自动解析每个 actuator 的 origin/rpy/right/正反推力系数，生成 6×N TAM；`solve_box_qp()` 做有界加权最小二乘（含逐推方向相关推力上限）；`force_to_pwm_asymmetric()` 做逐推右手性/正反系数精确逆映射；运行时通过 `B0_ROBOT_SCENE`（或 launch `robot_scene` 参数）指向快照场景。当前仿真 4+4 蓝 ROV 和未来 8 推全斜置/任意布局都用同一套代码，控制器 wrench 接口不变。补丁：`patches/stonefish_thruster_generic_allocation.patch`；测试 `stage3/tests/test_generic_thruster_allocator.py`。
-  - pilot 增加主动 roll/pitch 姿态保持（用反馈已输出的**机体系**角速度，修复了之前重复旋转导致大偏航振荡的 bug）；保持死区改为 10 cm/16 cm 迟滞；姿态积分带限幅/条件积分。
+  - pilot 增加主动 roll/pitch 姿态保持（用反馈已输出的**机体系**角速度，修复了之前重复旋转导致大偏航振荡的 bug）；保持迟滞最终为 enter 10 cm / exit 30 cm（10/16 噪声下横向脉冲偏多，30 cm 下 `sonar_52` 精度和保持均改善）；姿态积分带限幅/条件积分。
 - 验证：
   - `sonar_47`（强姿态+迟滞）：xy RMSE 0.065 m、去趋势 0.039 m、校准 NEES 2.73、yaw 0.09°；保持 108.5 s 真值漂 0.058 m；偶发 1 次 fallback。
   - `sonar_50`（通用 QP+自动 TAM 最终版）：完成、0 fallback、0 tracking_loss，xy RMSE 0.140 m、去趋势 0.086 m、校准 NEES 5.91、yaw 0.52°；保持 86 s 真值漂 0.20 m（俯仰均值 0.78°）。
   - `roundtrip_44`（通用 QP+自动 TAM）：完成、双锁存、0 fallback、0 tracking_loss；xy RMSE 0.331 m、去趋势 0.220 m；返航保持 194 s 真值漂 0.33 m（原 `roundtrip_43` 0.97 m），横向修正脉冲仍存在（frac>0.1 0.28）。
+  - `sonar_52`（enter 10 cm/exit 30 cm）：完成、0 tracking_loss，xy RMSE 0.100 m、去趋势 0.034 m、yaw 0.28°；保持 105 s 真值仅漂 0.075 m；1 次 fallback。
+  - `roundtrip_45`（enter 10 cm/exit 30 cm）：完成、双锁存、0 loss、0 fallback；xy RMSE 0.343 m、去趋势 0.321 m；返航保持 198 s 真值漂 0.87 m。时间序列显示是 SVIn2 长保持估计漂约 0.3～0.4 m 越过 exit 后 pilot 发出 14 N 横向修正脉冲，把真值推走（不是水流）；`roundtrip_46` 因 Nav2 `empty_path` 提前 `nav_plan_hold` 未到第一目标，无效不统计。
+  - 精度结论：单点正常任务已压到 xy RMSE 0.10 m、动态误差 0.034 m、保持 0.075 m；往返长保持仍受 SVIn2 长时慢漂 + 无 DVL/USBL 限制，需要从估计器/地图反馈融合层面继续压，而不是继续加大控制动作。
 - 结论：通用分配器已按数据驱动落地，控制器接口未因布局改变；姿态修复显著压低保持漂移。残余长保持漂移仍是视觉对 4 mm/s 慢漂不可观测 + 无 DVL/USBL 导致的估计问题；真机需接 DVL/USBL（或等效速度/位置基准）才能把保持误差稳定压到亚分米以下。
