@@ -287,9 +287,9 @@ bash .local/run_echo_short_opts.sh B0_live_opti_echo_omniscan3d_blind_goal_clear
   - IMU 传播帧（`publishImuPropagatedState: true`）在 `imuConsumerLoop` 复制该快照并附带在 `OptimizationResults`，`publisherLoop` 让 100 Hz odometry 与 100 Hz `stage2_state_quality` 同时间戳成对发布；
   - 放开 `okvis_node.cpp` 中拒绝 propagated state 的 covariance ABI 检查（仍保留固定世界速度/IMU 共位检查）；
   - acceptance 源码树保持原样，补丁在 build.py 的构建副本中应用。
-- Runner 新增 opt-in 开关 `--svin2-imu-propagated-state`（`enable_imu_propagated_state()` 将 snapshot YAML 的 `publishImuPropagatedState` 改 true）；默认二进制 `.local/okvis-echo-omni/okvis_node` 已重编包含该能力。
+- Runner 新增 opt-in 开关 `--svin2-imu-propagated-state`（`enable_imu_propagated_state()` 将 snapshot YAML 的 `publishImuPropagatedState` 改 true）；默认二进制 `.local/okvis-echo-omni/okvis_node` 已重编包含该能力。**待办：后续多轮测试确认稳定后，将 Echo 主链路改为默认启用并去掉用户需要显式加开关的要求。**
 - 验证：
   - `sonar_41`：任务完成、0 fallback、**0 tracking_loss**，反馈延迟 p50 10 ms / p99 20 ms / max 20 ms，odometry 与 quality 均 100 Hz 且逐条配对 15724/15724；
   - `roundtrip_37`：往返完成、两次到点锁存、0 fallback、**0 tracking_loss**，延迟 p50 10 ms / p99 20 ms，Echo p95 106 ms、RTAB links 34/34；
   - `sonar_42`（重编后的默认二进制）：完成、0 fallback、**0 tracking_loss**，延迟 p50 10 ms / p99 20 ms / max 20 ms，odometry/quality 15707/15707。
-- 注意/后续：当前传播帧复用最近一次 10 Hz 优化协方差快照（≤0.1 s 未额外膨胀），优化帧位姿与旧配置一致；100 Hz 反馈使 `feedback.jsonl` 明显变大（单点约 47 MB、往返约 82 MB），后续若上真机需按需限流 trace/日志；默认仍为 opt-in，确认需要后可将盲设/往返默认切到该开关。
+- 注意/后续：当前传播帧复用最近一次 10 Hz 优化协方差快照（≤0.1 s 未额外膨胀），优化帧位姿与旧配置一致；100 Hz 反馈使 `feedback.jsonl` 明显变大（单点约 47 MB、往返约 82 MB），后续若上真机需按需限流 trace/日志；当前仍为 opt-in；后续测试确认稳定后切为 Echo 默认（无需开关）。
