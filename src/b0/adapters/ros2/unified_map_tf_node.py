@@ -105,6 +105,7 @@ class UnifiedMapTfNode:
         self.last_stamp_ns: int | None = None
         self.echo_first_correction_stamp_ns: int | None = None
         self._last_rtab: tuple[int, np.ndarray, np.ndarray, np.ndarray] | None = None
+        self._rtab_reject_streak = 0
         self._last_echo_pose: np.ndarray | None = None
         self._last_echo_stamp_ns: int | None = None
         self._last_echo_wall: float | None = None
@@ -139,9 +140,14 @@ class UnifiedMapTfNode:
                 step_rotation = float(abs(wrap_angle(float(current[2] - previous[2]))))
                 if (step_translation > self.config.max_source_step_translation_m
                         or step_rotation > self.config.max_source_step_rotation_rad):
-                    self.rtab_step_rejections += 1
-                    self._publish(stamp_override_ns=parsed[0])
-                    return
+                    self._rtab_reject_streak += 1
+                    if self._rtab_reject_streak < 3:
+                        self.rtab_step_rejections += 1
+                        self._publish(stamp_override_ns=parsed[0])
+                        return
+                # Accept a persistent loop-closure jump after 3 consecutive
+                # updates; a single-frame spike is still rejected above.
+            self._rtab_reject_streak = 0
             self._last_rtab = parsed
             self._publish()
             return

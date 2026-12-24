@@ -105,6 +105,21 @@ def test_unified_map_tf_node_fuses_and_publishes_canonical_stage3_map():
         held = received[-1].transforms[0]
         assert held.transform.translation.x == pytest.approx(0.1, abs=1e-3)
         assert held.transform.translation.y == pytest.approx(0.05, abs=1e-3)
+        # Persistent consistent jump is accepted after 3 updates (no freeze).
+        persistent = _tf_message(
+            "stage3_map", "stage3_odom", 0.2, -0.3, z=-0.03, yaw=0.02,
+            stamp_ns=7_000_000_000)
+        for _ in range(5):
+            rtab_pub.publish(persistent)
+            for item in (publisher_node, receiver_node, node.node):
+                rclpy.spin_once(item, timeout_sec=0.05)
+        accepted = [
+            msg for msg in received
+            if msg.transforms
+            and abs(msg.transforms[0].transform.translation.x - 0.1) < 1e-3
+            and abs(msg.transforms[0].transform.translation.y + 0.1) < 1e-3
+        ]
+        assert accepted
     finally:
         if node is not None:
             summary = node.close()

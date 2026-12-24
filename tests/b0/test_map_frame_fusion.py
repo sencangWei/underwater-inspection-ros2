@@ -54,6 +54,8 @@ def test_zero_echo_weight_is_rtab_only_even_on_disagreement():
     result = fuse_map_to_odom([0.1, -0.3, 0.0], [0.0, 0.0, 0.0], config)
     assert result.source == "rtab_only"
     np.testing.assert_allclose(result.pose, [0.1, -0.3, 0.0])
+    with pytest.raises(ValueError):
+        fuse_map_to_odom(None, [0.0, 0.0, 0.0], config)
 
 
 def test_source_plausibility_gate_drops_outlier():

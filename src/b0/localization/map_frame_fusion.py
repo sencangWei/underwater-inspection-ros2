@@ -97,6 +97,8 @@ def fuse_map_to_odom(
             echo_pose=None, discrepancy_translation_m=None,
             discrepancy_rotation_rad=None)
     if rtab is None:
+        if float(cfg.echo_weight) == 0.0:
+            raise ValueError("echo_weight=0 requires a valid rtab pose")
         return MapFusionResult(
             pose=echo, source="echo_only", rtab_pose=None,
             echo_pose=echo.copy(), discrepancy_translation_m=None,
