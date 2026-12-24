@@ -58,6 +58,13 @@ def test_zero_echo_weight_is_rtab_only_even_on_disagreement():
         fuse_map_to_odom(None, [0.0, 0.0, 0.0], config)
 
 
+def test_rtab_only_allows_larger_correction_than_fused_gate():
+    config = MapFusionConfig(echo_weight=0.0)
+    result = fuse_map_to_odom([0.9, 0.0, 0.0], None, config)
+    assert result.source == "rtab_only"
+    np.testing.assert_allclose(result.pose, [0.9, 0.0, 0.0])
+
+
 def test_source_plausibility_gate_drops_outlier():
     config = MapFusionConfig(max_source_translation_m=0.4,
                              max_source_rotation_rad=0.05)

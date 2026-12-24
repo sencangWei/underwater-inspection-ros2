@@ -27,6 +27,10 @@ class MapFusionConfig:
     max_source_rotation_rad: float = 0.05
     max_source_step_translation_m: float = 0.05
     max_source_step_rotation_rad: float = 0.03
+    # RTAB-only long runs can legitimately accumulate >0.4 m map correction
+    # before loop closure; the node's persistent-step gate still rejects spikes.
+    rtab_only_max_source_translation_m: float = 2.0
+    rtab_only_max_source_rotation_rad: float = 0.15
 
     def __post_init__(self) -> None:
         if not isfinite(self.echo_weight) or not 0.0 <= self.echo_weight <= 1.0:
@@ -38,6 +42,8 @@ class MapFusionConfig:
             ("max_source_rotation_rad", self.max_source_rotation_rad),
             ("max_source_step_translation_m", self.max_source_step_translation_m),
             ("max_source_step_rotation_rad", self.max_source_step_rotation_rad),
+            ("rtab_only_max_source_translation_m", self.rtab_only_max_source_translation_m),
+            ("rtab_only_max_source_rotation_rad", self.rtab_only_max_source_rotation_rad),
         ):
             if not isfinite(value) or value <= 0.0:
                 raise ValueError(f"{name} must be positive")
@@ -60,10 +66,16 @@ def _pose(value: Sequence[float], name: str) -> np.ndarray:
     return pose.copy()
 
 
-def _within_source_gate(pose: np.ndarray, config: MapFusionConfig) -> bool:
+def _within_source_gate(
+    pose: np.ndarray, config: MapFusionConfig, *, rtab_only: bool = False
+) -> bool:
+    max_translation = (config.rtab_only_max_source_translation_m
+                       if rtab_only else config.max_source_translation_m)
+    max_rotation = (config.rtab_only_max_source_rotation_rad
+                    if rtab_only else config.max_source_rotation_rad)
     return bool(
-        np.linalg.norm(pose[:2]) <= config.max_source_translation_m
-        and abs(wrap_angle(float(pose[2]))) <= config.max_source_rotation_rad
+        np.linalg.norm(pose[:2]) <= max_translation
+        and abs(wrap_angle(float(pose[2]))) <= max_rotation
     )
 
 
@@ -85,7 +97,8 @@ def fuse_map_to_odom(
     echo = None if echo_pose is None else _pose(echo_pose, "echo_pose")
     if rtab is None and echo is None:
         raise ValueError("at least one of rtab_pose and echo_pose is required")
-    if rtab is not None and not _within_source_gate(rtab, cfg):
+    if rtab is not None and not _within_source_gate(
+            rtab, cfg, rtab_only=float(cfg.echo_weight) == 0.0):
         rtab = None
     if echo is not None and not _within_source_gate(echo, cfg):
         echo = None
