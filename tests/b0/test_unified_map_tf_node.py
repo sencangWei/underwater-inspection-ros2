@@ -135,6 +135,55 @@ def test_unified_map_tf_node_fuses_and_publishes_canonical_stage3_map():
             rclpy.shutdown()
 
 
+def test_unified_map_tf_node_accepts_persistent_rtab_only_out_of_gate():
+    rtab_topic = "/b0/test/unified_map_gate/rtab_tf"
+    echo_topic = "/b0/test/unified_map_gate/echo_tf"
+    out_topic = "/b0/test/unified_map_gate/live_tf"
+    rclpy.init()
+    node = publisher_node = receiver_node = None
+    try:
+        node = UnifiedMapTfNode(
+            node_name="b0_unified_map_tf_gate_test",
+            rtab_tf_topic=rtab_topic, echo_tf_topic=echo_topic,
+            out_tf_topic=out_topic, config=MapFusionConfig(echo_weight=0.0))
+        publisher_node = rclpy.create_node("b0_unified_map_tf_gate_pub")
+        receiver_node = rclpy.create_node("b0_unified_map_tf_gate_recv")
+        received = []
+        receiver_node.create_subscription(TFMessage, out_topic, received.append, 10)
+        rtab_pub = publisher_node.create_publisher(TFMessage, rtab_topic, 10)
+
+        def spin(msg, count):
+            for _ in range(count):
+                rtab_pub.publish(msg)
+                for item in (publisher_node, receiver_node, node.node):
+                    rclpy.spin_once(item, timeout_sec=0.03)
+
+        spin(_tf_message("stage3_map", "stage3_odom", 0.0, 0.0,
+                         stamp_ns=1_000_000_000), 4)
+        assert node.source_counts.get("rtab_only", 0) >= 1
+        out_of_gate = _tf_message("stage3_map", "stage3_odom", 0.8, 0.0,
+                                  stamp_ns=2_000_000_000)
+        accepted = []
+        deadline = time.monotonic() + 2.0
+        while time.monotonic() < deadline and not accepted:
+            spin(out_of_gate, 1)
+            accepted = [
+                m for m in received
+                if m.transforms
+                and abs(m.transforms[0].transform.translation.x - 0.8) < 1e-3
+            ]
+        assert node.source_gate_rejections >= 1
+        assert accepted
+    finally:
+        if node is not None:
+            node.close()
+        for item in (receiver_node, publisher_node):
+            if item is not None:
+                item.destroy_node()
+        if rclpy.ok():
+            rclpy.shutdown()
+
+
 def test_unified_map_tf_node_falls_back_to_rtab_when_echo_update_expires():
     rtab_topic = "/b0/test/unified_map_expire/rtab_tf"
     echo_topic = "/b0/test/unified_map_expire/echo_tf"

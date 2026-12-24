@@ -14,7 +14,7 @@ import json
 import math
 import sys
 import time
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 
 import numpy as np
@@ -106,6 +106,12 @@ class UnifiedMapTfNode:
         self.echo_first_correction_stamp_ns: int | None = None
         self._last_rtab: tuple[int, np.ndarray, np.ndarray, np.ndarray] | None = None
         self._rtab_reject_streak = 0
+        self._rtab_gate_streak = 0
+        self._rtab_gate_candidate: np.ndarray | None = None
+        self._relaxed_rtab_config = replace(
+            self.config,
+            max_source_translation_m=max(self.config.max_source_translation_m, 2.0),
+            max_source_rotation_rad=max(self.config.max_source_rotation_rad, 0.15))
         self._last_echo_pose: np.ndarray | None = None
         self._last_echo_stamp_ns: int | None = None
         self._last_echo_wall: float | None = None
@@ -201,9 +207,36 @@ class UnifiedMapTfNode:
                 self.stale_echo_update_publishes += 1
         try:
             result = fuse_map_to_odom(rtab_pose, echo_pose, self.config)
+            self._rtab_gate_streak = 0
+            self._rtab_gate_candidate = None
         except ValueError:
-            self.source_gate_rejections += 1
-            return
+            if float(self.config.echo_weight) == 0.0:
+                # RTAB-only long runs: a correct correction can exceed the
+                # 0.4 m absolute gate. Accept it only after 3 consistent
+                # frames and only within a 2.0 m / 0.15 rad hard cap.
+                candidate = rtab_pose.copy()
+                if (self._rtab_gate_candidate is None
+                        or float(np.linalg.norm(candidate[:2] - self._rtab_gate_candidate[:2])) > 0.30
+                        or abs(wrap_angle(float(candidate[2] - self._rtab_gate_candidate[2]))) > 0.10):
+                    self._rtab_gate_candidate = candidate
+                    self._rtab_gate_streak = 1
+                else:
+                    self._rtab_gate_streak += 1
+                if self._rtab_gate_streak >= 3:
+                    try:
+                        result = fuse_map_to_odom(
+                            rtab_pose, echo_pose, self._relaxed_rtab_config)
+                        self._rtab_gate_streak = 0
+                        self._rtab_gate_candidate = None
+                    except ValueError:
+                        self.source_gate_rejections += 1
+                        return
+                else:
+                    self.source_gate_rejections += 1
+                    return
+            else:
+                self.source_gate_rejections += 1
+                return
         self.source_counts[result.source] = self.source_counts.get(result.source, 0) + 1
         if result.discrepancy_translation_m is not None:
             self.max_discrepancy_translation_m = max(
