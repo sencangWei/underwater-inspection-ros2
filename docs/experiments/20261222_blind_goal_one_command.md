@@ -342,3 +342,16 @@ bash .local/run_echo_short_opts.sh B0_live_opti_echo_omniscan3d_blind_goal_clear
   - `sonar_57`：完成、0 fallback、0 loss；xy RMSE 0.081 m（之前 0.100）、去趋势 0.044 m、yaw 0.31°；ZUPT 800+ 因子、几何因子累计 2 万+；保持 100 s 真值漂 0.28 m。
   - `roundtrip_58`：完成、双锁存、0 fallback、0 loss；**返航保持 199.6 s 真值漂 0.109 m**（`roundtrip_56` 0.79 m）；ZUPT ~1600 因子、几何因子 3.4 万+；全程 xy RMSE 0.280 m、去趋势 0.192 m、NEES 5.47、yaw 0.43°。
 - 说明：E 盘曾被当天保留 raw 写满导致 WSL B0 只读；已通过 Ubuntu-24.04 挂载 B0 vhdx 删除 2026-12-24 之前的 36 个 raw（释放 vhdx 内部 238 GB），再 `fstrim` + 管理员 diskpart compact 将 `E:\WSL\B0\ext4.vhdx` 从 508 GB 压到 **259 GB**，E 盘可用约 248 GB。`.local/run_echo_short_opts.sh` 现在在每轮结束后把 `evidence/phase3/<run>/raw` 移到 `/mnt/e/B0-raw/<run>` 并留软链，删除 E 上 raw 立即释放宿主空间；`sonar_59` 验证 `completed=true`、0 tracking_loss、`capture_complete=true`，raw 3.9 GB 已落在 E 盘。
+
+### 第 3 项：3D planning volume / 深度剖面接入盲设导航（20261224）
+
+- 参考开源架构：SVIn2（估计）、sonar-SLAM（声纳图/回环）、stereosonar_camera_mapping（声纳+相机体积地图与安全净空）、Blue（ROS2 水下自主控制分层）、jie_3d_nav（OctoMap 管理 + 3D 规划/跟踪 + Web）、OctoMap/UFOMap/Nvblox（3D 占据地图）；工程上采用“2D Nav2（XY）+ 3D planning volume 深度剖面（Z）+ 0.55 m CertifiedSpace 净空 + live slab 动态障碍”的 2.5D 方案，保留后续替换成 3D RRT*/OMPL/BIT* 的接口。
+- 发现与修复：
+  - 盲设底图原 margin=2 m 被主柱/箱体排除区压住，0.55 m 认证净空下无连通路径；将盲设默认 `--blind-goal-margin-m` 扩到 6 m，覆盖南侧绕行通道（实际路径约 13.27 m、y 最深约 -4.6 m）。
+  - 新增 `write_blind_planning_volume()`：把盲设 2D free/no-go 先验挤出为 `local_ned` 3D planning volume（深度带 0.9～4.1 m，含 0.55 m 净空边界），随 run 保存到 `config_snapshot/blind_goal_planning_volume.npz`，并接入 `live_nav2_replanner --volume`（`--clearance-3d 0.55`、`--preferred-depth 2.1`、depth profile DP）。
+  - 盲设默认导航净空对齐 0.55 m：`nav_robot_radius=0.55`、`nav_inflation_radius=0.65`、`nav_replanner_clearance=0.55`；不降低认证净空。
+  - 新增单测 `test_blind_goal_planning_volume_has_certified_055_path`，验证起点 `(0,0,2.1)`/目标 `(7,-0.2,2.1)` 在 0.55 m CertifiedSpace 下连通且每段 `edge_free`。
+- 验证 `sonar_60`：
+  - 完成、0 tracking_loss、0 fallback；
+  - 37 次导航路径全部 `depth_profile=true`，路径长度约 13.27 m，路径 z 约 2.13 m（map 发布为 -2.13）；
+  - 到达 `[7.0,-0.2]`、深度 2.13 m 锁存并完成；raw 4.1 GB 落在 E 盘。

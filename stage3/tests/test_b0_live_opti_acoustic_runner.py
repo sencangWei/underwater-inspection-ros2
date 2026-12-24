@@ -191,6 +191,23 @@ def test_write_blind_goal_assets_creates_free_prior_and_single_goal(tmp_path):
         raise AssertionError("expected invalid margin rejection")
 
 
+def test_blind_goal_planning_volume_has_certified_055_path(tmp_path):
+    import numpy as np
+    sys.path.insert(0, str(ROOT / 'stage4'))
+    from volume_planner import CertifiedSpace, Volume
+    from run_b0_live_opti_acoustic import (write_blind_goal_assets,
+                                           write_blind_planning_volume)
+    base, _ = write_blind_goal_assets(tmp_path, [7.0, 0.2])
+    vol_path = write_blind_planning_volume(tmp_path, base)
+    v = Volume.read(vol_path)
+    cs = CertifiedSpace(v, 0.55)
+    start, goal = [0.0, 0.0, 2.1], [7.0, -0.2, 2.1]
+    assert cs.contains(start) and cs.contains(goal)
+    path = cs.plan(start, goal, fixed_depth=True)
+    assert len(path) >= 2
+    assert all(cs.edge_free(a, b) for a, b in zip(path, path[1:]))
+
+
 def test_feedback_patch_compiles_and_adds_pair_grace_diagnostics():
     from contour_survey_reference import PHASE2
     from live_opti_acoustic_survey_reference import survey_pilot_source

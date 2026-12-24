@@ -139,15 +139,42 @@ def resolve_global_map_backend(options):
         # reassembly (default 1 cm triggered 2-3 s map-update stalls).
         options.rtabmap_update_error = 0.05
     if getattr(options, 'nav_robot_radius', None) is None:
-        options.nav_robot_radius = 0.10 if blind else 0.20
+        options.nav_robot_radius = 0.55 if blind else 0.20
     if getattr(options, 'nav_inflation_radius', None) is None:
-        options.nav_inflation_radius = 0.30 if blind else 0.40
+        options.nav_inflation_radius = 0.65 if blind else 0.40
     if getattr(options, 'nav_replanner_clearance', None) is None:
-        options.nav_replanner_clearance = 0.30
+        options.nav_replanner_clearance = 0.55 if blind else 0.30
     return options
 
 
-def write_blind_goal_assets(directory, goal, *, resolution=0.06, margin=2.0,
+def write_blind_planning_volume(directory, base_map, *, min_depth=1.5,
+                                max_depth=3.5, depth_pad=0.6):
+    """Extrude the blind-goal 2D free/no-go prior into a 3D local_ned planning volume."""
+    import numpy as np
+    b = np.load(base_map)
+    grid = np.asarray(b['grid'], dtype=np.int8)
+    res = float(b['resolution'])
+    origin = np.asarray(b['origin'][:2], dtype=float)
+    if not (0 < res <= 0.5) or min_depth <= 0 or max_depth <= min_depth:
+        raise ValueError('invalid blind planning volume dimensions')
+    zlo = max(0.0, float(min_depth) - float(depth_pad))
+    zhi = float(max_depth) + float(depth_pad)
+    nz = max(1, int(np.ceil((zhi - zlo) / res)))
+    # Base grid rows increase with stage3_map y; local_ned y = -stage y.
+    grid_rev = grid[::-1]
+    vox = np.where(grid_rev.T[:, :, None] == 0, 0, 1).astype(np.int8)
+    vox = np.repeat(vox, nz, axis=2)
+    origin_y = -(origin[1] + grid.shape[0] * res) + 0.5 * res
+    volume_path = Path(directory) / 'planning_volume.npz'
+    np.savez_compressed(
+        volume_path, voxels=vox,
+        origin_ned_m=np.array([origin[0], origin_y, zlo], dtype=np.float64),
+        resolution_m=res, frame='local_ned',
+        source='blind-goal 2D free/no-go prior extruded in depth band')
+    return volume_path
+
+
+def write_blind_goal_assets(directory, goal, *, resolution=0.06, margin=6.0,
                             round_trip=False):
     """Write a free-prior base map and single-goal initial path for blind mode."""
     import numpy as np
@@ -347,8 +374,8 @@ def main():
                     help='with --blind-goal, navigate to goal then return to the start point')
     ap.add_argument('--rtab-stereo-median-kernel', type=int, default=0,
                     help='optional median filter kernel for RTAB-only stereo images (0=off)')
-    ap.add_argument('--blind-goal-margin-m', type=float, default=2.0,
-                    help='blind goal free-prior navigation bounds margin around start/goal (default 2 m)')
+    ap.add_argument('--blind-goal-margin-m', type=float, default=6.0,
+                    help='blind goal free-prior navigation bounds margin around start/goal (default 6 m)')
     ap.add_argument('--blind-goal-resolution-m', type=float, default=0.06,
                     help='blind goal synthetic base-map resolution (default 0.06 m)')
     ap.add_argument('--nav-replan', action='store_true', help='replan the nav path online from live RTAB grid + base map')
@@ -498,6 +525,9 @@ def main():
                 resolution=options.blind_goal_resolution_m,
                 margin=options.blind_goal_margin_m,
                 round_trip=options.blind_round_trip)
+            if options.nav_volume is None:
+                options.nav_volume = write_blind_planning_volume(
+                    blind_dir, options.nav_base_map)
         except ValueError as exc:
             ap.error(str(exc))
     loader = importlib.util.spec_from_file_location('live_opti_acoustic_stage2_runner', SOURCE)
@@ -837,6 +867,8 @@ def main():
         if blind_goal_enabled:
             shutil.copy2(options.nav_path, directory/'blind_goal_initial_path.json')
             shutil.copy2(options.nav_base_map, directory/'blind_goal_base_map.npz')
+            if options.nav_volume is not None and Path(options.nav_volume).is_file():
+                shutil.copy2(options.nav_volume, directory/'blind_goal_planning_volume.npz')
         mode = dict(route=route_name, global_map_backend=options.global_map_backend,
                     water_jerlov=options.water_jerlov,
                     blind_goal=list(map(float, options.blind_goal)) if blind_goal_enabled else None,
