@@ -293,3 +293,4 @@ bash .local/run_echo_short_opts.sh B0_live_opti_echo_omniscan3d_blind_goal_clear
   - `roundtrip_37`：往返完成、两次到点锁存、0 fallback、**0 tracking_loss**，延迟 p50 10 ms / p99 20 ms，Echo p95 106 ms、RTAB links 34/34；
   - `sonar_42`（重编后的默认二进制）：完成、0 fallback、**0 tracking_loss**，延迟 p50 10 ms / p99 20 ms / max 20 ms，odometry/quality 15707/15707。
 - 注意/后续：当前传播帧复用最近一次 10 Hz 优化协方差快照（≤0.1 s 未额外膨胀），优化帧位姿与旧配置一致；100 Hz 反馈使 `feedback.jsonl` 明显变大（单点约 47 MB、往返约 82 MB），后续若上真机需按需限流 trace/日志；当前仍为 opt-in；后续测试确认稳定后切为 Echo 默认（无需开关）。
+- 精度对比（同一路线 `sonar_43` 10 Hz 基线 vs `sonar_44` 传播版，`audit_svin2_covariance.py` 对真值）：xy RMSE 0.133→0.110 m，去趋势 RMSE 0.108→0.057 m；校准后 xy NEES 均值 8.16→4.67（期望 2，仍偏自信但明显改善），95% 覆盖率 0.652→0.675；yaw RMS 0.13→0.61°（传播帧包含 IMU 推算中间朝向，仍 <1°）；`sonar_43` 有 1 次 0.36 s 短失锁，`sonar_44` 0 次。
