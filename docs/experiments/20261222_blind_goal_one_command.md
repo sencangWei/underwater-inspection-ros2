@@ -314,4 +314,8 @@ bash .local/run_echo_short_opts.sh B0_live_opti_echo_omniscan3d_blind_goal_clear
   - `sonar_52`（enter 10 cm/exit 30 cm）：完成、0 tracking_loss，xy RMSE 0.100 m、去趋势 0.034 m、yaw 0.28°；保持 105 s 真值仅漂 0.075 m；1 次 fallback。
   - `roundtrip_45`（enter 10 cm/exit 30 cm）：完成、双锁存、0 loss、0 fallback；xy RMSE 0.343 m、去趋势 0.321 m；返航保持 198 s 真值漂 0.87 m。时间序列显示是 SVIn2 长保持估计漂约 0.3～0.4 m 越过 exit 后 pilot 发出 14 N 横向修正脉冲，把真值推走（不是水流）；`roundtrip_46` 因 Nav2 `empty_path` 提前 `nav_plan_hold` 未到第一目标，无效不统计。
   - 精度结论：单点正常任务已压到 xy RMSE 0.10 m、动态误差 0.034 m、保持 0.075 m；往返长保持仍受 SVIn2 长时慢漂 + 无 DVL/USBL 限制，需要从估计器/地图反馈融合层面继续压，而不是继续加大控制动作。
+- 估计器/融合侧继续压（20261224）：
+  - 离线拆源对比 `roundtrip_45`：原始 SVIn2 xy RMSE 0.287 m；`rtab_tf` 单独校正 0.064 m（长保持 0.060 m）；Echo pose graph 0.208 m（长保持 0.318 m）；unified 融合 0.21 m。Echo 回环在清水里精度明显弱于 RTAB，会把 RTAB 拉偏。
+  - 修改 `map_frame_fusion.fuse_map_to_odom()`：`echo_weight == 0` 严格返回 RTAB-only（即使两源分歧也不选 Echo）；新增回归测试。Runner 对清水盲设/往返默认 `map_fusion_echo_weight=0.0`（Echo 仍参与地图与 RTAB 链接，只是不参与 pilot 地图反馈校正；显式 `--map-fusion-echo-weight` 可覆盖）。
+  - `roundtrip_47`（RTAB-only 地图反馈）：完成、双锁存、0 tracking_loss、1 次 fallback；xy RMSE 0.259 m（`roundtrip_45` 0.343 m）、去趋势 0.247 m、校准 NEES 4.57、yaw 0.33°；返航保持 191 s 真值漂 0.62 m（`roundtrip_45` 0.87 m）。RTAB 单独精度仍受本轮自身回环/真值漂影响，但相对融合 Echo 已改善。
 - 结论：通用分配器已按数据驱动落地，控制器接口未因布局改变；姿态修复显著压低保持漂移。残余长保持漂移仍是视觉对 4 mm/s 慢漂不可观测 + 无 DVL/USBL 导致的估计问题；真机需接 DVL/USBL（或等效速度/位置基准）才能把保持误差稳定压到亚分米以下。

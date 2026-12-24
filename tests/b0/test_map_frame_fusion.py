@@ -48,6 +48,14 @@ def test_discrepancy_gate_selects_smaller_correction():
     assert result.source == "discrepancy_rtab_selected"
 
 
+def test_zero_echo_weight_is_rtab_only_even_on_disagreement():
+    config = MapFusionConfig(echo_weight=0.0, max_discrepancy_translation_m=0.1,
+                             max_discrepancy_rotation_rad=0.05)
+    result = fuse_map_to_odom([0.1, -0.3, 0.0], [0.0, 0.0, 0.0], config)
+    assert result.source == "rtab_only"
+    np.testing.assert_allclose(result.pose, [0.1, -0.3, 0.0])
+
+
 def test_source_plausibility_gate_drops_outlier():
     config = MapFusionConfig(max_source_translation_m=0.4,
                              max_source_rotation_rad=0.05)

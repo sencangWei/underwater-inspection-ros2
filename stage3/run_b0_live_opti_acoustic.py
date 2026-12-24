@@ -91,7 +91,11 @@ def resolve_global_map_backend(options):
         if options.sonar_profile == 'echo_omniscan3d':
             options.echo_pose_graph_omni_scans = True
         if options.map_fusion_echo_weight is None:
-            options.map_fusion_echo_weight = 1.0
+            # Clear-water blind goal/round-trip: RTAB visual loop correction is
+            # much more accurate than the Echo pose graph; keep Echo for map/
+            # links but do not let it pull the pilot map->odom correction.
+            options.map_fusion_echo_weight = (
+                0.0 if getattr(options, 'blind_goal', None) is not None else 1.0)
         # Turbid-water drift is larger than the clear-water default loop gate:
         # allow 0.30 m / 0.15 rad loop innovations and use ICP loop yaw.
         if options.echo_loop_yaw is None:

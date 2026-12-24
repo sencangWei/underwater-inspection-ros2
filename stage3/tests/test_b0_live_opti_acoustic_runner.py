@@ -68,6 +68,7 @@ def test_global_map_backend_presets_leave_visual_default_unchanged():
     resolve_global_map_backend(blind)
     assert blind.rtabmap_max_nodes == 60
     assert blind.rtabmap_update_error == 0.05
+    assert blind.map_fusion_echo_weight == 0.0
 
     sonar = backend_namespace(global_map_backend="sonar_graph")
     resolve_global_map_backend(sonar)

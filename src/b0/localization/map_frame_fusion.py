@@ -105,6 +105,13 @@ def fuse_map_to_odom(
     delta = compose_pose(invert_pose(rtab), echo)
     discrepancy_translation = float(np.linalg.norm(delta[:2]))
     discrepancy_rotation = float(abs(wrap_angle(float(delta[2]))))
+    if float(cfg.echo_weight) == 0.0:
+        # Weight 0 explicitly means "RTAB-only": do not let an Echo
+        # disagreement select/contaminate the canonical map->odom correction.
+        return MapFusionResult(
+            pose=rtab, source="rtab_only", rtab_pose=rtab.copy(),
+            echo_pose=echo.copy(), discrepancy_translation_m=discrepancy_translation,
+            discrepancy_rotation_rad=discrepancy_rotation)
     if (discrepancy_translation > cfg.max_discrepancy_translation_m
             or discrepancy_rotation > cfg.max_discrepancy_rotation_rad):
         # When the sources disagree, keep the more conservative (smaller)
