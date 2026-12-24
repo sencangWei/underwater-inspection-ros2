@@ -341,4 +341,4 @@ bash .local/run_echo_short_opts.sh B0_live_opti_echo_omniscan3d_blind_goal_clear
 - 验证：
   - `sonar_57`：完成、0 fallback、0 loss；xy RMSE 0.081 m（之前 0.100）、去趋势 0.044 m、yaw 0.31°；ZUPT 800+ 因子、几何因子累计 2 万+；保持 100 s 真值漂 0.28 m。
   - `roundtrip_58`：完成、双锁存、0 fallback、0 loss；**返航保持 199.6 s 真值漂 0.109 m**（`roundtrip_56` 0.79 m）；ZUPT ~1600 因子、几何因子 3.4 万+；全程 xy RMSE 0.280 m、去趋势 0.192 m、NEES 5.47、yaw 0.43°。
-- 说明：E 盘曾被当天保留 raw 写满导致 WSL B0 只读；已通过 Ubuntu-24.04 挂载 B0 vhdx 删除 2026-12-24 之前的 36 个 raw（释放 vhdx 内部 238 GB），当天 raw 保留；vhdx 宿主文件尚未压缩。
+- 说明：E 盘曾被当天保留 raw 写满导致 WSL B0 只读；已通过 Ubuntu-24.04 挂载 B0 vhdx 删除 2026-12-24 之前的 36 个 raw（释放 vhdx 内部 238 GB），再 `fstrim` + 管理员 diskpart compact 将 `E:\WSL\B0\ext4.vhdx` 从 508 GB 压到 **259 GB**，E 盘可用约 248 GB。`.local/run_echo_short_opts.sh` 现在在每轮结束后把 `evidence/phase3/<run>/raw` 移到 `/mnt/e/B0-raw/<run>` 并留软链，删除 E 上 raw 立即释放宿主空间；`sonar_59` 验证 `completed=true`、0 tracking_loss、`capture_complete=true`，raw 3.9 GB 已落在 E 盘。
