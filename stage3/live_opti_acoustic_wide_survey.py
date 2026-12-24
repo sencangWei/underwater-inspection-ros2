@@ -92,11 +92,14 @@ FULL_SCAN_WAYPOINTS = [
 if os.environ.get('STAGE3_WIDE_FULL_SCAN') == '1':
     WAYPOINTS_LOCAL = FULL_SCAN_WAYPOINTS
 
-# Blind-goal 0.55 m certified path vertices (NED local): 360-degree station scans
-# with a depth sweep cover the same corridor the blind planner must certify.
+# Blind-goal 0.55 m certified path vertices (NED local): station scans with a
+# depth sweep cover the same corridor the blind planner must certify. The first
+# leg detours to (0.40, -2.20) and looks back at the start so the start pose's
+# sensor blind spot is observed too.
 CORRIDOR_WAYPOINTS = [
     (0.0, 0.0),
-    (0.03, 0.0),
+    (0.40, -2.20),
+    (0.0, 0.0),
     (0.15, -3.54),
     (0.39, -4.02),
     (0.87, -4.44),
