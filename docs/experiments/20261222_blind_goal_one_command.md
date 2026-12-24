@@ -387,6 +387,6 @@ bash .local/run_echo_short_opts.sh B0_live_opti_echo_omniscan3d_blind_goal_clear
   - `sonar_61`（实测体 + 旧点安全 DP）：completed、0 loss、0 fallback、到点锁存 `[7.0,-0.2]`；前 10 次重规划因 6 段未认证被 `depth_profile_rejected`，机器人过西侧竖段后认证通过；
   - `sonar_62`（实测体 + 逐段认证 DP）：**completed、0 tracking_loss、0 recovery、到点锁存 `[7.0,-0.2]`；45/45 次重规划全部 `depth_profile=true`、`depth_profile_3d_certified=true`、`depth_profile_uncertified_segments=0`**；
   - `roundtrip_59`（实测体往返）：**completed、0 tracking_loss、0 recovery、双锁存（`[7.0,-0.2]` 后切回 `[0.03,-0.03]` 起点）、129/129 次重规划全部 `depth_profile_3d_certified=true`、0 未认证段**，Echo keyframes 493、selected_closures 343、RTAB links 33/33（failed 0）；
-  - 移动障碍 `sonar_63`：待补。
+  - `sonar_63`（实测体 + `--moving-obstacle`）：completed、0 tracking_loss、0 recovery、到点锁存 `[7.0,-0.2]`；**76/76 次重规划全部 `depth_profile_3d_certified=true`、0 未认证段**；本轮移动障碍按场景轨迹（local x=2.0，y -1.28→0.05，12–19 s）穿过，未与盲设路径相交、无避让事件，仅作“带移动障碍的盲设闭环”冒烟，真实相交场景待后续。
 - 测试：18 passed（`test_depth_profile_segments_must_stay_in_certified_space`、`test_depth_profile_uses_only_certified_transitions`、`test_wide_blind_corridor_survey_schedule`、`test_blind_goal_planning_volume_aligns_with_base_grid`）。
 - 遗留：候选体未 100% 实测（起点近场盲区先验补齐）；动态障碍/live slab 下带深度剖面的盲设闭环及全 3D 规划器（RRT*/OMPL/BIT*）待后续。
