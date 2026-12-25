@@ -21,6 +21,7 @@
   - `20261224_manual_live_chain.md`：手动控制/手动建图接入主链路 + 手动→自动
   - `20261224_moving_obstacle_blind.md`：移动障碍穿越盲设走廊
   - `20261225_full3d_planner_and_repeats.md`：多轮重复验证 + 全 3D 规划器（joint 3-D A*）
+  - `20261225_scan_topics_ab.md`：全传感器 SonarScan 话题路径短程 A/B（3 对，原速 1×）
   - 其余为更早的声纳/估计器/回环等记录
 - `templates/`：README / ADR / runbook / 实验报告模板。
 - 待建：`overview/`、`runbooks/`、`decisions/`、`legacy/`。

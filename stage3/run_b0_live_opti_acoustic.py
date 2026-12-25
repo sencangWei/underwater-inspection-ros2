@@ -301,6 +301,9 @@ def main():
                     help='run the new b0 Echo subscription adapter in shadow mode alongside the legacy cloud node; writes echo_shadow.jsonl/summary')
     ap.add_argument('--echo-scan-source', choices=('image', 'scan'), default='image',
                     help='online Echo mapping consumer input: image = legacy Stonefish Echo Image (default), scan = canonical b0_msgs/SonarScan topic')
+    ap.add_argument('--sonar-scan-topics', action='store_true',
+                    help='online mapping cloud consumes canonical b0_msgs/SonarScan topics for every sonar '
+                         '(forward FLS + OmniScan3D) instead of raw Stonefish images; starts the adapter publishers')
     ap.add_argument('--echo-sonar-source', choices=('image', 'scan'), default='image',
                     help='SVIn2 Echo sonar consumer input: image = legacy raw Echo Image (default), scan = canonical b0_msgs/SonarScan topic (starts Echo producer)')
     ap.add_argument('--echo-scan-consumer', action='store_true',
@@ -693,7 +696,9 @@ def main():
         opti_cmd = [sys.executable,str(HERE/'live_opti_acoustic_cloud.py'),
                     '--scene',str(snapshot/'robot.scn'),'--acoustic-voxel-m',str(voxel_m),
                     '--ros-args','-p','use_sim_time:=true',*PRIVATE_TF]
-        if options.echo_scan_source == 'scan':
+        if options.sonar_scan_topics:
+            opti_cmd += ['--scan-topics']
+        elif options.echo_scan_source == 'scan':
             opti_cmd += ['--echo-scan-topic', '/b0/sensors/sonar/echo/scan']
         mapping = mapping_jobs(
             result, snapshot,
@@ -713,8 +718,8 @@ def main():
                     '--topic', '/b0/sensors/sonar/echo/scan',
                     '--trace', str(result/'echo_scan_consumer.jsonl'),
                     '--summary', str(result/'echo_scan_consumer_summary.json')]
-        elif (options.echo_scan_source == 'scan' or options.echo_sonar_source == 'scan'
-              or options.echo_pose_graph):
+        elif (options.sonar_scan_topics or options.echo_scan_source == 'scan'
+              or options.echo_sonar_source == 'scan' or options.echo_pose_graph):
             jobs_out['echo_scan_publisher'] = [
                 sys.executable, str(ROOT/'src/b0/adapters/sim_stonefish/echo_node.py'),
                 '--summary', str(result/'echo_scan_publisher_summary.json')]
@@ -769,6 +774,11 @@ def main():
                   if options.map_fusion_echo_hold_timeout_s is not None else []),
                 '--trace', str(result/'unified_map_tf.jsonl'),
                 '--summary', str(result/'unified_map_tf_summary.json')]
+        if (options.sonar_scan_topics and sonar_layout.omniscan
+                and not options.echo_pose_graph_omni_scans):
+            jobs_out['omni_scan_publisher'] = [
+                sys.executable, str(ROOT/'src/b0/adapters/sim_stonefish/omni_node.py'),
+                '--summary', str(result/'omni_scan_publisher_summary.json')]
         if options.nav_online:
             jobs_out.update({
                 'nav2_planner': ['ros2','run','nav2_planner','planner_server','--ros-args',
@@ -935,6 +945,7 @@ def main():
                     echo_shadow=bool(options.echo_shadow),
                     echo_scan_source=options.echo_scan_source,
                     echo_sonar_source=options.echo_sonar_source,
+                    sonar_scan_topics=bool(options.sonar_scan_topics),
                     echo_scan_consumer=bool(options.echo_scan_consumer),
                     echo_pose_graph=bool(options.echo_pose_graph),
                     echo_pose_graph_feedback=bool(options.echo_pose_graph_feedback),

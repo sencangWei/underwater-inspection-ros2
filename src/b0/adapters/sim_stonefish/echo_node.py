@@ -88,6 +88,7 @@ class StonefishEchoSubscription:
         self._last_receive_ns: int | None = None
         self._max_gap_ns = 0
         self._decode_ns: list[float] = []
+        self._publish_ms: list[float] = []
         self._summary_path = None if summary_path is None else Path(summary_path)
         self._trace_file = None
         if trace_path is not None:
@@ -133,7 +134,9 @@ class StonefishEchoSubscription:
         if self.on_scan is not None:
             self.on_scan(scan)
         if self._scan_publisher is not None:
+            publish_started = time.perf_counter()
             self._scan_publisher.publish(to_ros_message(scan))
+            self._publish_ms.append((time.perf_counter() - publish_started) * 1000.0)
             self.published_scans += 1
         if self._trace_file is not None:
             finite = scan.ranges_m[scan.valid_mask]
@@ -176,6 +179,9 @@ class StonefishEchoSubscription:
             "decode_ms_p50": _percentile(self._decode_ns, 50.0),
             "decode_ms_p95": _percentile(self._decode_ns, 95.0),
             "decode_ms_max": max(self._decode_ns) if self._decode_ns else None,
+            "publish_ms_p50": _percentile(self._publish_ms, 50.0),
+            "publish_ms_p95": _percentile(self._publish_ms, 95.0),
+            "publish_ms_max": max(self._publish_ms) if self._publish_ms else None,
             "first_stamp_ns": self._first_stamp_ns,
             "last_stamp_ns": self._last_stamp_ns,
         }

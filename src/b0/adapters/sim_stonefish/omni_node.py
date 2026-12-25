@@ -77,7 +77,7 @@ class StonefishOmniScanNode:
             side: {"frames": 0, "valid_beams": 0, "published": 0,
                    "decode_errors": 0, "timestamp_regressions": 0,
                    "first_error": None, "first_stamp_ns": None,
-                   "last_stamp_ns": None, "decode_ms": [],
+                   "last_stamp_ns": None, "decode_ms": [], "publish_ms": [],
                    "last_receive_ns": None, "max_gap_ns": 0}
             for side in OMNISCAN_SIDES
         }
@@ -109,7 +109,9 @@ class StonefishOmniScanNode:
         stat["frames"] += 1
         stat["valid_beams"] += int(scan.valid_mask.sum())
         stat["decode_ms"].append(decode_ms)
+        publish_started = time.perf_counter()
         self._scan_publishers[side].publish(to_ros_message(scan))
+        stat["publish_ms"].append((time.perf_counter() - publish_started) * 1000.0)
         stat["published"] += 1
         if self._trace_file is not None:
             finite = scan.ranges_m[scan.valid_mask]
@@ -153,6 +155,9 @@ class StonefishOmniScanNode:
                 "decode_ms_p50": _percentile(stat["decode_ms"], 50.0),
                 "decode_ms_p95": _percentile(stat["decode_ms"], 95.0),
                 "decode_ms_max": max(stat["decode_ms"]) if stat["decode_ms"] else None,
+                "publish_ms_p50": _percentile(stat["publish_ms"], 50.0),
+                "publish_ms_p95": _percentile(stat["publish_ms"], 95.0),
+                "publish_ms_max": max(stat["publish_ms"]) if stat["publish_ms"] else None,
             }
         summary = {"sensors": summary_sides}
         if self._summary_path is not None:
