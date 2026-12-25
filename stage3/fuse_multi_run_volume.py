@@ -14,36 +14,12 @@ from scipy.spatial import cKDTree
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / 'stage4'))
+sys.path.insert(0, str(HERE.parent / 'src'))
 
-from volume_planner import CertifiedSpace, FREE, OCCUPIED, UNKNOWN, Volume
-
-
-def occ_points(volume):
-    return volume.origin + (np.argwhere(volume.voxels == OCCUPIED) + .5) * volume.step
+from b0.mapping.fusion import find_shift, occ_points
+from b0.mapping.volume import CertifiedSpace, FREE, OCCUPIED, UNKNOWN, Volume
 
 
-def find_shift(volume, base_tree, step):
-    pts = occ_points(volume)
-    if not len(pts):
-        raise ValueError('source volume has no occupied voxels for alignment')
-    coarse = []
-    for dx in range(-30, 31, 2):
-        for dy in range(-30, 31, 2):
-            for dz in range(-12, 13, 2):
-                shifted = pts + np.array([dx, dy, dz]) * step
-                d, _ = base_tree.query(shifted, workers=-1)
-                coarse.append((int((d < 0.12).sum()), dx, dy, dz))
-    coarse.sort(reverse=True)
-    _, bx, by, bz = coarse[0]
-    fine = []
-    for dx in range(bx - 2, bx + 3):
-        for dy in range(by - 2, by + 3):
-            for dz in range(bz - 2, bz + 3):
-                shifted = pts + np.array([dx, dy, dz]) * step
-                d, _ = base_tree.query(shifted, workers=-1)
-                fine.append((int((d < 0.08).sum()), -round(float(d.mean()), 6), dx, dy, dz))
-    fine.sort(reverse=True)
-    return fine[0][2:], dict(best_coarse=coarse[0], best_fine=fine[0], fine_metric='max points<0.08m then min mean distance')
 
 
 def main():

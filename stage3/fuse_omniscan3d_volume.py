@@ -16,7 +16,6 @@ from collections import OrderedDict
 from pathlib import Path
 
 import numpy as np
-from scipy.ndimage import label
 
 from rclpy.serialization import deserialize_message
 from nav_msgs.msg import Odometry
@@ -26,41 +25,18 @@ from tf2_msgs.msg import TFMessage
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / 'stage4'))
+sys.path.insert(0, str(HERE.parent / 'src'))
 
 import sonar_hardware
-from fuse_fls_free_space import (
-    FLIP_NED, STAGE3_MAP, TF_PAIR, bag_database, lookup_transform, pose_at,
-    pose_values, read_rows,
-)
-from live_opti_acoustic_cloud import fan_directions, fls_peaks, source_ns
-from local_mapping_odom import BODY, ODOM
-from volume_planner import CertifiedSpace, FREE, OCCUPIED, UNKNOWN, Volume
+from fuse_fls_free_space import FLIP_NED, STAGE3_MAP, TF_PAIR
+from b0.mapping.fusion import (bag_database, evaluate, lookup_transform, read_rows,
+                               scan_peaks as extract_image, union_metrics)
+from b0.mapping.sonar_cloud import fan_directions, pose_at, pose_values
+from local_mapping_odom import BODY, ODOM, source_ns
+from b0.mapping.volume import CertifiedSpace, FREE, OCCUPIED, UNKNOWN, Volume
 
 
-def extract_image(msg, spec, directions, min_peak):
-    points, strength = fls_peaks(msg, spec, directions)
-    keep = strength >= min_peak
-    return points[keep], strength[keep]
 
-
-def union_metrics(safe, volume, min_depth, max_depth):
-    lo = max(0, int(round((min_depth - volume.origin[2]) / volume.step)))
-    hi = min(volume.voxels.shape[2], int(round((max_depth - volume.origin[2]) / volume.step)))
-    mask = safe[:, :, lo:hi].any(axis=2)
-    labels, count = label(mask, structure=np.ones((3, 3), dtype=int))
-    sizes = sorted((int(v) for v in np.bincount(labels.ravel())[1:]), reverse=True)
-    return dict(union_cells=int(mask.sum()), components=int(count),
-                largest_component=sizes[0] if sizes else 0)
-
-
-def evaluate(volume, clearance, min_depth, max_depth):
-    cert = CertifiedSpace(volume, clearance)
-    result = dict(certified_voxels=int(cert.safe.sum()),
-                  free=int((volume.voxels == FREE).sum()),
-                  occupied=int((volume.voxels == OCCUPIED).sum()),
-                  unknown=int((volume.voxels == UNKNOWN).sum()))
-    result.update(union_metrics(cert.safe, volume, min_depth, max_depth))
-    return result
 
 
 def main():
