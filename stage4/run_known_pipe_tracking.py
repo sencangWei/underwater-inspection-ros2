@@ -83,6 +83,7 @@ def install_fixture(world, plan):
 
 
 def report_tracking(run, plan):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'experiments' / 'audits'))
     from audit_hold_smoke_truth import TRUTH, bag_streams, index_samples
 
     events=[json.loads(line) for line in (run/'pilot.jsonl').read_text().splitlines() if line]

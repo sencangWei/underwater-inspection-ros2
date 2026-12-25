@@ -1,4 +1,10 @@
 """Audit an isolated B0 SVIn2 smoke from sealed files, never live truth."""
+import sys as _sys
+from pathlib import Path as _Path
+_ROOT = _Path(__file__).resolve().parents[2]
+for _p in (_ROOT / 'stage4', _ROOT / 'experiments' / 'audits'):
+    if str(_p) not in _sys.path:
+        _sys.path.insert(0, str(_p))
 
 import argparse
 from bisect import bisect_left

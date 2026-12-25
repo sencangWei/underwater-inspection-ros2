@@ -49,7 +49,7 @@
 ## 测试
 
 - `tests/b0/test_compare_global_map_backends.py`：聚合 mean/std、CLI/manifest 运行列表合并；
-- `stage3/tests/test_b0_live_opti_acoustic_runner.py`：`visual_rtab` 默认行为不变、`sonar_graph` 预设开关与显式 weight 优先；
+- `tests/stage3/test_b0_live_opti_acoustic_runner.py`：`visual_rtab` 默认行为不变、`sonar_graph` 预设开关与显式 weight 优先；
 - 相关测试全部通过。
 
 ## 证据与文件

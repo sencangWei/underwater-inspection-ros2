@@ -154,4 +154,4 @@ docker run --rm --network none \
 - 长程原始运行（completed=true）：`evidence/phase3/B0_live_opti_echo_omniscan3d_unified_02`
 - 核心代码：`src/b0/localization/map_frame_fusion.py`、`src/b0/adapters/ros2/unified_map_tf_node.py`、`src/b0/adapters/ros2/echo_pose_graph_node.py`
 - 启动与反馈：`stage3/run_b0_live_rtabmap.py`、`stage3/run_b0_live_opti_acoustic.py`、`stage3/live_opti_acoustic_map_feedback.py`
-- 单元测试：`tests/b0/test_map_frame_fusion.py`、`tests/b0/test_unified_map_tf_node.py`、`tests/b0/test_echo_pose_graph_node.py`、`tests/b0/test_echo_pose_graph.py`、`stage3/tests/test_live_opti_acoustic_map_feedback.py`
+- 单元测试：`tests/b0/test_map_frame_fusion.py`、`tests/b0/test_unified_map_tf_node.py`、`tests/b0/test_echo_pose_graph_node.py`、`tests/b0/test_echo_pose_graph.py`、`tests/stage3/test_live_opti_acoustic_map_feedback.py`

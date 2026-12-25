@@ -102,5 +102,5 @@ docker run --rm --network none \
 - Feedback 校验摘要：`evidence/phase4/echo_pose_graph_live_feedback_validation_20261221.json`
 - Feedback 离线回放：`evidence/phase4/echo_pose_graph_live_feedback_replay_20261221.json`
 - 运行目录（保留）：`evidence/phase3/B0_live_opti_echo_omniscan3d_posegraph_shadow_01`、`evidence/phase3/B0_live_opti_echo_omniscan3d_posegraph_feedback_01`
-- 单元测试：`tests/b0/test_echo_pose_graph.py`、`tests/b0/test_echo_pose_graph_node.py`、`stage3/tests/test_live_opti_acoustic_map_feedback.py`
+- 单元测试：`tests/b0/test_echo_pose_graph.py`、`tests/b0/test_echo_pose_graph_node.py`、`tests/stage3/test_live_opti_acoustic_map_feedback.py`
 - 代码：`src/b0/localization/echo_pose_graph.py`、`src/b0/adapters/ros2/echo_pose_graph_node.py`、`stage3/live_opti_acoustic_map_feedback.py`、`stage3/run_b0_live_opti_acoustic.py`

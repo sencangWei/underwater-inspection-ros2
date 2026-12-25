@@ -42,7 +42,7 @@
 
 ## 3. 不确定性规划前置检查：SVIn2 协方差一致性
 
-新增 `stage3/audit_svin2_covariance.py`，用录包真值对齐到 feedback 的 local NED 帧，计算水平位置/偏航误差与 `/stage2/feedback/odometry` 协方差的 NEES（归一化估计误差平方）。理想一致时二维水平 NEES 均值应为 2、偏航为 1，95% 卡方覆盖应约 95%。
+新增 `experiments/audits/audit_svin2_covariance.py`，用录包真值对齐到 feedback 的 local NED 帧，计算水平位置/偏航误差与 `/stage2/feedback/odometry` 协方差的 NEES（归一化估计误差平方）。理想一致时二维水平 NEES 均值应为 2、偏航为 1，95% 卡方覆盖应约 95%。
 
 结果（`covariance_consistency.json`）：
 - on_04：水平误差 RMSE 4.38 cm（去均值 3.48 cm），平均预测标准差仅 5.67 mm；NEES 均值 585.6，95% 覆盖 4.45%，方差需膨胀约 109 倍才与当前误差量级匹配；偏航 RMSE 0.356°，预测标准差 0.019°，NEES 均值 744.1，覆盖 3.40%。
@@ -91,7 +91,7 @@
 ## 5. 已运行的基础测试
 
 - `stage4/tests/test_station_hold.py`、`test_horizontal_dob.py`、`test_run_b0_hold_smoke.py` 共 76 项通过；
-- `stage2/tests` 的反馈合同/校准测试、`stage3/tests/test_uncertainty_guided_planning.py` 等共 43 项通过；stage3 运行器/阶段四回归 70 项通过；
+- `stage2/tests` 的反馈合同/校准测试、`tests/stage3/test_uncertainty_guided_planning.py` 等共 43 项通过；stage3 运行器/阶段四回归 70 项通过；
 - 新增诊断选项不改变默认 10 s 保持、0.05 m/s 制动阈值、300 ms 驻留判据、5 s 超时和接触/反馈保护。
 
 ## 后续

@@ -16,7 +16,7 @@
 
 两套地图在进入尾段前 8 秒及尾段内共有 19 个相同源戳，固定两端是否通过和固定路径是否存在均逐帧一致。旧采集航线的实际估计起点仍全部 STOP，不把地图变新等同于在线闭环通过。 [回放逐帧](replay-audit.json) · [基线参数](linear-half-2hz/config_snapshot/rtabmap.yaml) · [候选参数](linear-half-2hz-latest/config_snapshot/rtabmap.yaml)
 
-原生回放输出为本机 `/tmp/b0-latest-observation-replay.qJnHEK/`，含独立录包、数据库、进程日志、快照、源码版本及复核工具输出。原始输入为 `evidence/phase3/B0_svin2_cross_pipe_survey_18/raw`。可用 `stage3/audit_latest_bay_maps.py <baseline> <candidate>` 重算。 [软件包版本](rtabmap-versions.tsv)
+原生回放输出为本机 `/tmp/b0-latest-observation-replay.qJnHEK/`，含独立录包、数据库、进程日志、快照、源码版本及复核工具输出。原始输入为 `evidence/phase3/B0_svin2_cross_pipe_survey_18/raw`。可用 `experiments/audits/audit_latest_bay_maps.py <baseline> <candidate>` 重算。 [软件包版本](rtabmap-versions.tsv)
 
 ## #83 远端不是未知空洞
 
@@ -46,7 +46,7 @@
 
 4090D 原生 720p、0.60×、估计反馈。交接后 30 仿真秒内，提交了 1,298 条非零水平控制命令，实际测到的合成水平推力峰值 4.67 N，但独立评测艇位水平净位移只有 0.010 m，任务超时。多份地图已经在许可条件内收到，跟踪却反复给出同一个入口体素中心。代码原先只要旧路在新图上仍可接入，就沿用旧路，即使从当前位姿重算有更直接的受证路线。 [#82 推进与失败核验](live82/online-audit.json) · [#82 封包摘要](live82/summary.json)
 
-在 #82 的 52 张相同原生图、相同估计位姿上，前看目标使终点直线距离减少超过 3 cm 的次数从 6 次变成 43 次。只把 3 cm 用作衡量回头的诊断指标，未用作放行阈值，也不要求真正的绕障路线处处缩短直线距离。所有新目标仍逐边通过原 0.55 m 净空，未改地图、TF、新鲜度或未知区规则。这是同包计算对账，不是闭环轨迹。 [逐图反查](live82/replan-counterfactual.json) · [重算脚本](../../../stage3/audit_bay_replan.py)
+在 #82 的 52 张相同原生图、相同估计位姿上，前看目标使终点直线距离减少超过 3 cm 的次数从 6 次变成 43 次。只把 3 cm 用作衡量回头的诊断指标，未用作放行阈值，也不要求真正的绕障路线处处缩短直线距离。所有新目标仍逐边通过原 0.55 m 净空，未改地图、TF、新鲜度或未知区规则。这是同包计算对账，不是闭环轨迹。 [逐图反查](live82/replan-counterfactual.json) · [重算脚本](../../../experiments/audits/audit_bay_replan.py)
 
 开关 `--pipe-bay-replan-on-native-map` 只用于隔离的估计绕管验证。新证书图到达时从本时刻准入的位姿重搜，不能从旧路的入口接点接着追。同一地图仍复用结果、核对最新位姿与当前地图；没路就停。思路借鉴 Nav2 从当前位置开始跟踪有效路线并检查前视碰撞，实际使用现有三维证书。 [Nav2 前视与碰撞说明](https://docs.nav2.org/configuration/packages/configuring-regulated-pp.html)
 

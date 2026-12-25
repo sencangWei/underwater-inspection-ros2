@@ -11,7 +11,7 @@ source scripts/env.sh
 export STAGE1_BRIDGE_BUILD_ROOT="$PWD/.local/stage2-sample-clock"
 source stage1/bridge/setup.sh
 python3 stage4/run_b0_hold_smoke.py --physics-only --case B0 --sequence 11 --domain 210
-python3 stage4/audit_hold_trial.py evidence/phase4/B0_truth_hold_physics_11 \
+python3 experiments/audits/audit_hold_trial.py evidence/phase4/B0_truth_hold_physics_11 \
   --trial BR2 --out evidence/phase4/B0_truth_hold_physics_11/trial_audit.json
 ```
 
@@ -27,7 +27,7 @@ build=.local/stage4-thrust-clock-new/build_provenance.json
 python3 stage4/run_b0_hold_smoke.py --physics-only --case B0 --sequence 12 --domain 210 \
   --thrust-clock-build "$build"
 run=evidence/phase4/B0_truth_hold_physics_12
-python3 stage4/audit_hold_dob_shadow.py "$run" --window hold --out "$run/dob_shadow_hold.json"
+python3 experiments/audits/audit_hold_dob_shadow.py "$run" --window hold --out "$run/dob_shadow_hold.json"
 ```
 
 B1 未完成时也可审计已有任务段，使用实际 `_failed` 目录和 `--window task --seconds 4`。观察器使用速度变化、静水阻力模型、实测推进力，辨识的是水平总扰动及模型误差，不是流速。垂向浮力继续单列。离线输出不得记为 DOB 开启试次。方向限速核 `approach_speed_guard.py` 实现 v19 §6.4 的停车约束，但仍需逐方向净距覆盖、延迟和最小净减速度标定才可接控制。

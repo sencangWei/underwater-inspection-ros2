@@ -37,7 +37,7 @@ experiments -> 允许引用以上模块，但运行时不反向引用 experiment
   - `tests/b0/`：15 个测试文件；主链路 runner 已把上述 adapter 节点作为独立进程拉起。
 - `mapping/`、`navigation/`、`control/`、`bringup/` 目前只有占位 README，没有代码。
 - 生产主链路仍在 `stage3/`、`stage4/`：`stage3/` 168 个 py，`stage4/` 46 个 py；`run_b0_live_opti_acoustic.py` 直接 `import sonar_hardware` 并按 `--sonar-profile` 分支。
-- 目录整理只完成了一部分：测试 → `tests/stage3/`（152 个 test 文件），36 个 `audit_*.py` → `experiments/audits/`，16 个探针 → `experiments/probes/`；`stage4/audit_*.py` 还有 10 个未搬；`tools/` 只有 `build/`；文档四分类未做。
+- 目录整理：测试 → `tests/stage3/`（152 个 test 文件），36 个 stage3 `audit_*.py` + 10 个 stage4 `audit_*.py` → `experiments/audits/`，16 个探针 → `experiments/probes/`；文档里 11 个文件的 19 处旧路径已同步更新（2026-12-25）；`tools/` 只有 `build/`、文档四分类未做。
 - 传感器布局 profile 已配置化（2026-12-25）：`configs/sensors/{echo_omniscan3d,legacy}.yaml` 是唯一数据源，由 `b0.adapters.sim_stonefish.sonar_layout_config` 校验加载，`stage3/sonar_hardware.py` 只负责读写 Stonefish 场景 XML；改安装位姿/FOV/量程/频率只改 YAML（`tests/b0/test_sonar_layout_config.py` 验证）。
   `read_layout`、`fls_profile.recording/validate_topics/validate/prepare` 和 `live_opti_acoustic_cloud.sonar_mount` 都改为遍历 `configs/sensors/*.yaml`，不再写死 Echo/legacy；新增一个 YAML profile 无需改代码即可识别（`test_new_yaml_profile_is_recognised_without_code_change`）。
 - 适配器 profile 已绑定 YAML（2026-12-25）：YAML 每个 sensor 新增 `sensor_id`/`scan_topic`；`echo_profile()` / `omni_profile()` 由 `sonar_layout_config.sensor_profile()` 构造，`echo_node` 默认 scan topic 从 YAML 读取；改 YAML 的 mount/FOV 会同步到 adapter（`test_adapters_build_profiles_from_yaml`）。
@@ -84,7 +84,7 @@ experiments -> 允许引用以上模块，但运行时不反向引用 experiment
 | 扫描数据路径 image→SonarScan | 短程 3 对 + 宽域 1 对通过，宽域多轮待测 | 云节点 `--scan-topics`、`scan_matches_spec` 校验、`scan_body_points`；黄金等价测试（Echo/Omni）；runner `--sonar-scan-topics` 接线 + publish_ms 指标；短程 3 对 6/6 + 宽域 1 对 2/2 completed、0 loss、0 拒绝、真值无退化（见 `docs/experiments/20261225_scan_topics_ab.md`）；默认仍 image |
 | bringup 配置化 | 部分完成 | `configs/bringup/{sim_b0,real_b0}.yaml` + `b0.bringup.runtime_config`；runner `--bringup`（默认 `sim_b0`），默认声纳 profile 与 3 个原生估计器二进制路径由 YAML 提供；`real_b0` 为 `planned` 占位，硬件 adapter 未实现 |
 | 4 冻结核心 | 进行中 | 已加核心层 import 检查 + image/scan 黄金等价测试；contracts 未版本化、无核心回归套件 |
-| 5 清理归档 | 部分 | 测试/审计/探针已搬；docs 分类、tools 整理、`stage4/audit_*`（10 个）未做；11 个被跟踪文件里仍有 19 处旧路径 |
+| 5 清理归档 | 部分 | 测试/审计/探针已搬（含 stage4 10 个 `audit_*`，2026-12-25）；11 个文件 19 处旧路径已更新；docs 分类、tools 整理未做 |
 
 ## 阶段 0：基线与清单（不改变运行行为）
 

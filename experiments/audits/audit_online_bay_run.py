@@ -1,4 +1,10 @@
 """Read a stopped live-bay recording and audit guidance, wrench and thrust."""
+import sys as _sys
+from pathlib import Path as _Path
+_ROOT = _Path(__file__).resolve().parents[2]
+for _p in (_ROOT / 'stage4', _ROOT / 'experiments' / 'audits'):
+    if str(_p) not in _sys.path:
+        _sys.path.insert(0, str(_p))
 
 import argparse
 from bisect import bisect_right
@@ -89,7 +95,7 @@ def audit(run, *, feedback='svin2'):
     possible={(r['pose_source_ns'],r['map_source_ns']) for _,r in guidance}
     # Thruster state is a measured output. In this rendered lane its header is
     # a ROS source-clock publication stamp, not native physics integration time.
-    sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'stage1/bridge'))
+    sys.path.insert(0,str(Path(__file__).resolve().parents[2]/'stage1/bridge'))
     from wake_node import thruster_geometry
     _,axes=thruster_geometry(run/'config_snapshot/robot.scn')
     thrust=[]

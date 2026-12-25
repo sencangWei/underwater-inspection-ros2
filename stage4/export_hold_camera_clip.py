@@ -11,6 +11,9 @@ import struct
 import subprocess
 import tempfile
 
+import sys as _sys
+from pathlib import Path as _Path
+_sys.path.insert(0, str(_Path(__file__).resolve().parents[1] / 'experiments' / 'audits'))
 from audit_hold_stereo_profile import CDR, NS, source_stamp
 
 

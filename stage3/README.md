@@ -83,7 +83,7 @@ B0 本机三次对照固定 5 cm / 2 Hz 和光学、声学及控制配置，仅�
 ```bash
 python3 stage3/run_b0_live_rtabmap.py --domain 232 --sequence 7 \
   --map-update-profile linear-half-2hz --trace-graphics
-python3 stage3/audit_b0_feedback_timing.py evidence/phase3/B0_svin2_live_rtabmap_07
+python3 experiments/audits/audit_b0_feedback_timing.py evidence/phase3/B0_svin2_live_rtabmap_07
 ```
 
 分析器使用录包端收到的 `/clock` 把采样戳对到墙钟，再按原戳比较双目、估计和反馈的到达时刻。结果是端到端到达延迟，不能当作单独 GPU 执行时间。未改估计器、看门狗和控制链路。未使用真值作为定位或建图输入。
@@ -95,7 +95,7 @@ python3 stage3/audit_b0_feedback_timing.py evidence/phase3/B0_svin2_live_rtabmap
 ```bash
 python3 stage3/run_b0_live_rtabmap.py --domain 232 --sequence 3 \
   --route crate-revisit --map-update-profile linear-half-2hz --trace-graphics
-python3 stage3/audit_b0_loop_closure.py evidence/phase3/B0_svin2_live_loop_03
+python3 experiments/audits/audit_b0_loop_closure.py evidence/phase3/B0_svin2_live_loop_03
 ```
 
 T2 #19 录包用原速重放逐束声呐、IMU、水压和源时钟，不发布相机、真值或控制量。实测任务内 7 条声学水平相对位移，其中 2 个扫描窗没有通过门控的视觉更新。逐束去畸变能展示这些时窗里重叠的二维结构，但不是全局三维地图。压力仍是独立深度，T2 水平位姿不能输入要求完整姿态的三维建图。不可据此启用 Nav2 或把 T2 的结果外推到更重浑浊。
@@ -146,7 +146,7 @@ python3 stage3/t2_planar_sonar_map.py \
 
 ```bash
 python3 stage3/run_t2_lateral_capture.py --domain 232 --sequence NEW
-python3 stage3/audit_t2_lateral_capture.py CAPTURE_DIR NEW_EVAL_DIR
+python3 experiments/audits/audit_t2_lateral_capture.py CAPTURE_DIR NEW_EVAL_DIR
 ```
 
 仅为模拟正对照，可用 `--standoff-m 3.4 --proof-at-task-s 7.5` 在运动中提高触发距离，原 2 m 保护在此前一直启用。第 01 趟两结构覆盖 8/9 个完整扫程且两条任务约束都入图，但主柱随漂移出扇区，约 +13.84 s 越过估计走廊后终止。第 02 趟未满足启动连续有效状态，未释放支撑、未触发近距否决，因此没有实际滑移结果。离线几何审计才读取仿真真值，不用于估计或控制。仍未通过 T2 完整横扫和闭环验收。
@@ -308,7 +308,7 @@ python3 stage3/run_b0_costmap_replay.py \
 
 ```bash
 python3 stage3/run_b0_dynamic_trial.py --sequence NEW_NUMBER --domain 213 --goal-x 1.60
-python3 stage3/audit_b0_dynamic_trial.py evidence/phase3/B0_svin2_live_dynamic_EXISTING
+python3 experiments/audits/audit_b0_dynamic_trial.py evidence/phase3/B0_svin2_live_dynamic_EXISTING
 ```
 
 预设 pilot 负责采集，规划器无推进权限。`dynamic_audit.json` 分开记录实际地图变化、两次原生 action 和旧路线在后图上的逐段复核。若前后都 STOP，不能算旧路线取消成功。`--goal-x` 只改变显示请求，不改变 pilot 或地图。`--quarter-cell` 用于同场景另一次试验，复测 NX 候选的 0.025 m 线运动门能否使在线更新率超过下限，不作为默认配置。
@@ -322,7 +322,7 @@ python3 stage3/run_b0_multiview_survey.py --cross-pipe --sequence NEW_NUMBER --d
 python3 stage3/run_b0_guarded_stereo_rays.py \
   evidence/phase3/B0_svin2_cross_pipe_survey_EXISTING evidence/phase3/B0_guarded_cross_pipe_NEW \
   --orientation-gate --voxel-end-reserve --native-octomap
-python3 stage3/audit_b0_pipe_native.py \
+python3 experiments/audits/audit_b0_pipe_native.py \
   evidence/phase3/B0_guarded_cross_pipe_NEW/native_octomap evidence/phase3/B0_cross_pipe_route_NEW
 ```
 
@@ -334,7 +334,7 @@ python3 stage3/audit_b0_pipe_native.py \
 
 `--pipe-stations` 用 42 s 在管前后退并分深度驻留，借现有主柱作背景。`--pipe-floor-look` 是另一个 42 s 诊断，使用中层驻留和下俯 18° 的隔离双目向海床取证，同步更新录制快照中 SVIn2 的两眼外参。两者都不穿管，不改变默认相机、净空门或时效门，也不把脚本动作当规划结果。先用 `audit_b0_pipe_goal_feasibility.py` 对采集快照的 `world.scn` 检查理想几何对照。原浅层目标保留不变，`audit_b0_pipe_native.py --station-goal` 另查预先声明的右移浅层目标。只有估计地图自身的自由体素可以进入该查询，解析几何只用于独立对照。
 
-`python3 stage3/audit_b0_pipe_ideal_depth.py EXISTING_COMPLETE_SURVEY NEW_EVIDENCE_DIR` 建立同录包深度对照。模拟几何的第一交点按原戳真实相机位姿生成，再按相同的准入估计位姿、像素采样、守门与规划净空放入独立诊断图。真实双目和理想左眼各产一张单次射线图和一张守门图，另对实际采样像素核查双眼第一交点。理想左眼能通过不代表双目或真实闭环通过，未命中保持未知，理想深度不发布任何话题也不送正式建图。
+`python3 experiments/audits/audit_b0_pipe_ideal_depth.py EXISTING_COMPLETE_SURVEY NEW_EVIDENCE_DIR` 建立同录包深度对照。模拟几何的第一交点按原戳真实相机位姿生成，再按相同的准入估计位姿、像素采样、守门与规划净空放入独立诊断图。真实双目和理想左眼各产一张单次射线图和一张守门图，另对实际采样像素核查双眼第一交点。理想左眼能通过不代表双目或真实闭环通过，未命中保持未知，理想深度不发布任何话题也不送正式建图。
 
 功能湾是独立的正例验证，在同一横管后放置一个相机可直接观测的固定纹理实体。`--pipe-functional-bay --pipe-bay-floor-look --pipe-bay-live-map` 使用双目、估计里程计及实时 RTAB-Map 原生树，额外记录 `/stage3/map/octomap_full`。它不依赖渲染深度或已知地图。两份原速估计图独立筛出的功能湾起终点固定为本地 NED `(0.85,-0.15,3.25)`、`(2.40,1.10,3.25)`，由实录同戳 `map→odom` 转到规划图，不能直接混用坐标。正例要求定深 STOP、三维可通过 0.55 m 且判断所有路线段，再离线对照实际管体。功能湾结果不替代原 B0 场地、浑浊工况和实机验收。
 

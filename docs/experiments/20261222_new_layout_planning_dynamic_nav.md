@@ -145,7 +145,7 @@
   - 时间一致性确认改为“最近 `slab-window-frames` 帧中至少 `slab-confirm-frames` 帧出现，且当前帧仍占据”（`--slab-require-current` 默认开启），障碍消失后不会继续用旧 mask 阻塞；
   - 新增 CLI 参数 `--slab-min-cell-leaves 3`、`--slab-min-neighbors 1`、`--slab-min-component-cells 4`、`--slab-require-current`，并在 `run_b0_live_opti_acoustic.py` 中透传为 `--nav-slab-min-cell-leaves` 等；
   - `octomap_slab_ready` 事件增加 `leaves_after_static`、`raw_mask_cells` 和当前过滤参数。
-- 单元测试：新增 `stage3/tests/test_live_nav_hold_and_slab_filter.py`，覆盖固定保持点/当前航向/深度锁定、恢复路径解除锁定、slab 稀疏/小连通域过滤、当前帧时间门控；相关测试 **20 passed, 1 skipped**。
+- 单元测试：新增 `tests/stage3/test_live_nav_hold_and_slab_filter.py`，覆盖固定保持点/当前航向/深度锁定、恢复路径解除锁定、slab 稀疏/小连通域过滤、当前帧时间门控；相关测试 **20 passed, 1 skipped**。
 
 ### 修改后动态闭环验证（hard_corridor_m12，原速 1×）
 

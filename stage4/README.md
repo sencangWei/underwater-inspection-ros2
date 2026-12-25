@@ -36,7 +36,7 @@ build=evidence/phase3/T2_svin2_full_target_qr_build_01/summary.json
 python3 stage4/run_b0_hold_smoke.py --sequence 10 --domain 213 \
     --feedback-source svin2 --svin2-full-qr-build "$build"
 run=evidence/phase4/B0_svin2_hold_smoke_10
-python3 stage4/audit_hold_smoke_truth.py "$run" --out "$run/truth_audit.json"
+python3 experiments/audits/audit_hold_smoke_truth.py "$run" --out "$run/truth_audit.json"
 ```
 
 可选 QR 构建由阶段三的谱系摘要校验，不覆盖阶段二默认构建。若要复现实验室降墙钟节奏对照，先用 `stage4/build_hold_paced_sim.py --out .local/NEW_BUILD` 建隔离仿真二进制，再给运行器加 `--wall-pace .60 --paced-simulator-build .local/NEW_BUILD/build_provenance.json`。保持的是仿真源钟下的 100 Hz 物理和 50 Hz 控制周期，降速只用于功能与算力分离，不能作为实时性能证据。控制评分是估计系统内部值，离线评分以仿真记录中 Joy 回中时的真实位置为基准，两者不能混报。

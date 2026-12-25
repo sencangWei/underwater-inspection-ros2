@@ -4,7 +4,7 @@ B0 自由艇定点的目标配置为双目采集和 SVIn2 处理均使用 **1280
 
 ## 主机准备
 
-GitHub 保存运行入口、配置来源和审计脚本，不保存录包、编译目录或机器专用路径。新主机需要 ROS 2 Humble、仓库的 `install` 控制与场景资产、阶段二源钟版 Stonefish 1.6 core/bridge、SVIn2 基线与依赖、全目标 QR 候选和该主机上有效的构建谱系摘要。时间戳组件见[阶段二构建说明](../stage2/README.md)。QR 摘要校验本机基线和候选的实际哈希，不把本机摘要单独复制到另一台机器当作构建证明。匹配的构建根已就位时，可用 `stage3/build_t2_full_target_qr_probe.py` 生成新的隔离候选和摘要。未经该运行器的构建验证，不把另一构建宣称为等价复跑。
+GitHub 保存运行入口、配置来源和审计脚本，不保存录包、编译目录或机器专用路径。新主机需要 ROS 2 Humble、仓库的 `install` 控制与场景资产、阶段二源钟版 Stonefish 1.6 core/bridge、SVIn2 基线与依赖、全目标 QR 候选和该主机上有效的构建谱系摘要。时间戳组件见[阶段二构建说明](../stage2/README.md)。QR 摘要校验本机基线和候选的实际哈希，不把本机摘要单独复制到另一台机器当作构建证明。匹配的构建根已就位时，可用 `experiments/probes/build_t2_full_target_qr_probe.py` 生成新的隔离候选和摘要。未经该运行器的构建验证，不把另一构建宣称为等价复跑。
 
 给 Stonefish 使用的同一环境准备 NVIDIA OpenGL 上下文。`nvidia-smi` 看得到卡不代表渲染已经上卡。在 GPU 主机仓库根目录、对应的 `DISPLAY` 环境中运行以下预查。将 `build` 改为目标机经校验的 QR 摘要路径。
 
@@ -39,8 +39,8 @@ python3 stage4/run_b0_hold_smoke.py --sequence 91 --domain 213 \
   --trace-visual-support --svin2-full-qr-build "$build"
 
 run=evidence/phase4/B0_svin2_hold_smoke_91  # 未完成时使用实际生成的 _failed 目录
-python3 stage4/audit_hold_stereo_profile.py "$run" --require-native-raster --out "$run/stereo_audit.json"
-python3 stage4/audit_hold_visual_support.py "$run" --window whole --out "$run/visual_audit.json"
+python3 experiments/audits/audit_hold_stereo_profile.py "$run" --require-native-raster --out "$run/stereo_audit.json"
+python3 experiments/audits/audit_hold_visual_support.py "$run" --window whole --out "$run/visual_audit.json"
 ```
 
 新 GPU 的第一次着色器和场景初始化可能超过默认 65 秒外部进程看门狗。AutoDL #91 在场景加载时被该看门狗收尾，未进入 `/clock`。复跑用 `--wall-timeout-s 180` 给启动过程留时间，不更改 250 ms 准入、控制周期、10 秒保持或仿真墙钟速度。

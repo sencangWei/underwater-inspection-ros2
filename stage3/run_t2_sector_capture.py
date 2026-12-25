@@ -186,6 +186,7 @@ def verified_core(manifest):
 def audit_fixture_stereo(out, first, end):
     # Index only CDR headers. Full 720p image payloads stay on disk.
     sys.path.insert(0, str(ROOT/'stage4'))
+    sys.path.insert(0, str(ROOT / 'experiments/audits'))
     from audit_hold_stereo_profile import read_metadata
 
     bag, = (out/'raw').glob('*.db3')

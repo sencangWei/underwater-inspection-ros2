@@ -1,4 +1,10 @@
 """Audit thrust/odometry coverage and optionally replay a never-armed planar DOB."""
+import sys as _sys
+from pathlib import Path as _Path
+_ROOT = _Path(__file__).resolve().parents[2]
+for _p in (_ROOT / 'stage4', _ROOT / 'experiments' / 'audits'):
+    if str(_p) not in _sys.path:
+        _sys.path.insert(0, str(_p))
 
 import argparse
 from bisect import bisect_left, bisect_right
@@ -263,7 +269,7 @@ def audit(run, window, seconds, tau, limit, estimate):
     bounds = window_bounds(read_jsonl(run/'pilot.jsonl'),window,seconds)
     if bounds is None:
         return dict(**result,available=False,reason='requested pilot window was not observed')
-    sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'stage1/bridge'))
+    sys.path.insert(0,str(Path(__file__).resolve().parents[2]/'stage1/bridge'))
     from wake_node import thruster_geometry
 
     snapshot = run/'config_snapshot'

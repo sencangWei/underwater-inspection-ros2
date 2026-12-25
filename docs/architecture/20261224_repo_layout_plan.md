@@ -121,6 +121,6 @@ evidence/                    # 不提交大文件
 - 未按原则 7 同步的旧路径：11 个被跟踪文件、19 处（`stage3/README.md` 6 条 audit 命令，`docs/experiments/` 5 个文档，
   `docs/paper-inspired-tests-20261221.md`、`stage4/720p_gpu_handoff.md`、`evidence/.../README.md`）；修复前照抄命令会报文件不存在。
 - `bc0f6ed`（纯改名）单独检出时测试是坏的，sys.path 改写晚一提交在 `f363d6a`；此后重构须一个提交内完成“搬迁+引用修复+测试”再提交。
-- `stage4/audit_*.py` 10 个未搬 `experiments/audits/`；`tools/` 只有 `build/`；未建 `feat/b0-repo-layout` 分支（提交在
+- ~~`stage4/audit_*.py` 10 个未搬 `experiments/audits/`~~ → 2026-12-25 已搬并补齐 `stage4/tests/conftest.py` 路径；11 个文件 19 处旧路径已更新；`tools/` 仍只有 `build/`；未建 `feat/b0-repo-layout` 分支（提交在
   `feat/b0-echo-omniscan3d-sonar`）；无 repo-layout 主题备份（`.local/backups/` 仅有 12-22 的 `new-layout-*` 实验备份）。
 - 分层代码框架进度与“换传感器只换配置”验收定义见 `migration-plan.md`。

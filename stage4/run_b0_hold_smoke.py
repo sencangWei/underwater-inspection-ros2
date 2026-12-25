@@ -328,7 +328,10 @@ def snapshot_extra(config, source, build_manifest, pace, pace_build, render_conf
     if 'thrust_clock' in probes:
         sources += ('build_hold_thrust_clock.py',)
     for name in sources:
-        copy2(HERE / name, config / name)
+        origin = HERE / name
+        if not origin.is_file():
+            origin = HERE.parent / 'experiments' / 'audits' / name
+        copy2(origin, config / name)
     for name in ('run_comparison.py', 'pilot.py'):
         copy2(PHASE2 / name, config / ('stage2_' + name))
 

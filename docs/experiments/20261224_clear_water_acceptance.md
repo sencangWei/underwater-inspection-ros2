@@ -33,7 +33,7 @@
 | `roundtrip_60`（有用户闭环） | **0.069 m** | 0.101 m | 0.119 m | 0.006 m | 0.039 m | 0.072 m | 0.049 m | 1.35 | 0.78° |
 | `roundtrip_61`（无用户闭环） | 0.153 m | 0.157 m | 0.261 m | 0.009 m | 0.112 m | 0.111 m | 0.111 m | 3.75 | 0.19° |
 
-- 工具：新增 `stage3/audit_b0_trajectory_truth.py`（ATE/RPE，2D 刚体 Umeyama 对齐，1 s RPE；容器内未装 `evo`，等价实现）；xy RMSE/NEES/yaw 来自既有 `stage3/audit_svin2_covariance.py`。结果 JSON 在 `evidence/phase3/..._trajectory_truth.json` / `..._covariance.json`。
+- 工具：新增 `experiments/audits/audit_b0_trajectory_truth.py`（ATE/RPE，2D 刚体 Umeyama 对齐，1 s RPE；容器内未装 `evo`，等价实现）；xy RMSE/NEES/yaw 来自既有 `experiments/audits/audit_svin2_covariance.py`。结果 JSON 在 `evidence/phase3/..._trajectory_truth.json` / `..._covariance.json`。
 - 轨迹：`/stage2/feedback/odometry`（pilot 实际使用的 admitted feedback）对 `/bluerov2/odometry` 真值。
 
 ## 有/无 RTAB 用户闭环 A/B（`roundtrip_60` vs `roundtrip_61`，其余同配置）

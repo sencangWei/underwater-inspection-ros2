@@ -305,7 +305,7 @@ bash .local/run_echo_short_opts.sh B0_live_opti_echo_omniscan3d_blind_goal_clear
   3. `force_to_pwm` 使用单一 T_max，未区分右手性和正/反推力系数（`ktp=0.167, ktn=0.13042`）；
   4. SVIn2 对约 4 mm/s 慢漂不可观测（10 Hz 光流约 0.05 px/帧），反馈停在 0 附近、0.2 m 保持死区内不纠偏。
 - 修复：
-  - 推进器分配改为**通用数据驱动分配**（不再写死水平/垂向分组）：`tam_from_robot_scn()` 从 `robot.scn` 自动解析每个 actuator 的 origin/rpy/right/正反推力系数，生成 6×N TAM；`solve_box_qp()` 做有界加权最小二乘（含逐推方向相关推力上限）；`force_to_pwm_asymmetric()` 做逐推右手性/正反系数精确逆映射；运行时通过 `B0_ROBOT_SCENE`（或 launch `robot_scene` 参数）指向快照场景。当前仿真 4+4 蓝 ROV 和未来 8 推全斜置/任意布局都用同一套代码，控制器 wrench 接口不变。补丁：`patches/stonefish_thruster_generic_allocation.patch`；测试 `stage3/tests/test_generic_thruster_allocator.py`。
+  - 推进器分配改为**通用数据驱动分配**（不再写死水平/垂向分组）：`tam_from_robot_scn()` 从 `robot.scn` 自动解析每个 actuator 的 origin/rpy/right/正反推力系数，生成 6×N TAM；`solve_box_qp()` 做有界加权最小二乘（含逐推方向相关推力上限）；`force_to_pwm_asymmetric()` 做逐推右手性/正反系数精确逆映射；运行时通过 `B0_ROBOT_SCENE`（或 launch `robot_scene` 参数）指向快照场景。当前仿真 4+4 蓝 ROV 和未来 8 推全斜置/任意布局都用同一套代码，控制器 wrench 接口不变。补丁：`patches/stonefish_thruster_generic_allocation.patch`；测试 `tests/stage3/test_generic_thruster_allocator.py`。
   - pilot 增加主动 roll/pitch 姿态保持（用反馈已输出的**机体系**角速度，修复了之前重复旋转导致大偏航振荡的 bug）；保持迟滞最终为 enter 10 cm / exit 30 cm（10/16 噪声下横向脉冲偏多，30 cm 下 `sonar_52` 精度和保持均改善）；姿态积分带限幅/条件积分。
 - 验证：
   - `sonar_47`（强姿态+迟滞）：xy RMSE 0.065 m、去趋势 0.039 m、校准 NEES 2.73、yaw 0.09°；保持 108.5 s 真值漂 0.058 m；偶发 1 次 fallback。

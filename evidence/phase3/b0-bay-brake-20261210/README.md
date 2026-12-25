@@ -14,4 +14,4 @@
 
 参数只作用于原 44 秒测绘之后的可选接近段。名义减速 0.025 m/s² 参考 #96 尾段实测约 0.027 m/s²，响应预算 0.25 s 暂参考本诊断的位姿时效上限，**不是实测端到端响应上界**。用当前控制器纵向阻尼系数生成推力上限，抑制仅沿接近方向的积分累积。方法参考开源控制器的按剩余距离降低可接受速度，与其原实现和安全模型不同。 [PX4 距离与制动速度](https://github.com/PX4/PX4-Autopilot/blob/main/src/lib/mathlib/math/TrajMath.hpp) · [Nav2 接近目标减速](https://github.com/ros-navigation/navigation2/blob/main/nav2_regulated_pure_pursuit_controller/README.md)
 
-原始 ROS 录包与终端完整日志见云盘 `/root/autodl-tmp/stage4/evidence-stage3/` 对应试次。#96 失败包仍保留，#94/#95 两个运行的 `config_snapshot` 下保留场景、控制脚本和查询命令。真值只用于离线审计。复跑沿用 [实际起点说明](../../../stage3/live_bay_actual_start.md)，加 `--pipe-bay-approach-brake`，用 `stage3/audit_bay_approach_brake.py <运行目录> --series-csv <输出>` 分离真值、估计和接近过程的审核资料。
+原始 ROS 录包与终端完整日志见云盘 `/root/autodl-tmp/stage4/evidence-stage3/` 对应试次。#96 失败包仍保留，#94/#95 两个运行的 `config_snapshot` 下保留场景、控制脚本和查询命令。真值只用于离线审计。复跑沿用 [实际起点说明](../../../stage3/live_bay_actual_start.md)，加 `--pipe-bay-approach-brake`，用 `experiments/audits/audit_bay_approach_brake.py <运行目录> --series-csv <输出>` 分离真值、估计和接近过程的审核资料。
