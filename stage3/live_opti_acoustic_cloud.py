@@ -367,7 +367,7 @@ class LiveCloud(Node):
             if len(xyz) >= 3:
                 try:
                     from scipy.spatial import cKDTree
-                    keep = cKDTree(xyz).query_ball_point(xyz, 0.20, return_length=True) >= 2
+                    keep = cKDTree(xyz).query_ball_point(xyz, 0.25, return_length=True) >= 3
                     if keep.any():
                         xyz, rgb = xyz[keep], rgb[keep]
                 except Exception:
@@ -378,10 +378,22 @@ class LiveCloud(Node):
     def publish_maps(self):
         # Drop single-frame voxels (sonar speckle / particle hits); require the
         # same voxel to be hit in at least two frames before publishing.
-        acoustic_xyz = np.asarray([pt for k, pt in self.voxels.items()
-                                   if self.voxel_hits[k] >= 2], dtype='<f4').reshape(-1, 3)
-        omni_xyz = np.asarray([pt for k, pt in self.omni_voxels.items()
-                               if self.omni_hits[k] >= 2], dtype='<f4').reshape(-1, 3)
+        def collected(voxels, hits):
+            # Require >=3 frame hits and at least one 6-neighbour cell with >=2
+            # hits: drops transient particle/speckle voxels while keeping surfaces.
+            out = []
+            for k, pt in voxels.items():
+                if hits[k] < 3:
+                    continue
+                for dx, dy, dz in ((1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)):
+                    nb = (k[0] + dx, k[1] + dy, k[2] + dz)
+                    if nb in voxels and hits[nb] >= 2:
+                        out.append(pt)
+                        break
+            return np.asarray(out, dtype='<f4').reshape(-1, 3)
+
+        acoustic_xyz = collected(self.voxels, self.voxel_hits)
+        omni_xyz = collected(self.omni_voxels, self.omni_hits)
         n = len(acoustic_xyz)
         omni_n = len(omni_xyz)
         omni_tick = max(self.omni_source_ns, default=0)

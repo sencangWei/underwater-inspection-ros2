@@ -77,6 +77,10 @@ class OctomapView(Node):
         self.octo_marker_pub = self.create_publisher(Marker, '/b0/octomap_markers', 1)
         self.vol_marker_pub = self.create_publisher(Marker, '/b0/planning_volume_markers', 1)
         self._volume_xyz, self._volume_step = self._load_volume(volume_path)
+        if self._volume_xyz is not None and len(self._volume_xyz):
+            self._volume_xyz = self._drop_isolated(self._volume_xyz, 0.15, 2)
+            self._volume_xyz = self._keep_components(self._volume_xyz, 0.15, min_abs=30.0,
+                                                     max_abs=30.0, frac=0.0)
         from octomap_msgs.msg import Octomap
         self.create_subscription(Octomap, '/stage3/map/octomap_full', self.on_octomap,
                                  qos_profile_sensor_data)
@@ -112,6 +116,28 @@ class OctomapView(Node):
         except Exception:
             return xyz
 
+    @staticmethod
+    def _keep_components(xyz, radius=0.16, min_abs=40.0, max_abs=250.0, frac=0.05):
+        """Drop floating noise blobs: keep connected components whose size is
+        at least max(min_abs, min(max_abs, frac * largest_component))."""
+        if len(xyz) < 3:
+            return xyz
+        try:
+            from scipy.spatial import cKDTree
+            from scipy.sparse import coo_matrix
+            from scipy.sparse.csgraph import connected_components
+            pairs = cKDTree(xyz).query_pairs(radius, output_type='ndarray')
+            n = len(xyz)
+            if len(pairs) == 0:
+                return xyz[:0]
+            g = coo_matrix((np.ones(len(pairs)), (pairs[:, 0], pairs[:, 1])), shape=(n, n))
+            _, labels = connected_components(g, directed=False)
+            sizes = np.bincount(labels)
+            threshold = max(min_abs, min(max_abs, frac * int(sizes.max())))
+            return xyz[sizes[labels] >= threshold]
+        except Exception:
+            return xyz
+
     def publish_volume(self):
         if self._volume_xyz is None or not len(self._volume_xyz):
             return
@@ -143,7 +169,8 @@ class OctomapView(Node):
                 raise RuntimeError(proc.stderr.strip()[:200])
             rows = [tuple(map(float, line.split())) for line in proc.stdout.splitlines() if line.strip()]
             xyz = np.asarray([(r[0], r[1], r[2]) for r in rows], dtype='<f4').reshape(-1, 3)
-            xyz = self._drop_isolated(xyz)
+            xyz = self._drop_isolated(xyz, 0.25, 5)
+            xyz = self._keep_components(xyz, 0.16)
             self.octo_pub.publish(make_cloud('stage3_map', xyz, OCTOMAP_RGB))
             leaf = sorted(r[3] for r in rows if len(r) > 3 and r[3] > 0)
             scale = leaf[len(leaf) // 2] * 0.94 if leaf else float(msg.resolution) * 0.94
