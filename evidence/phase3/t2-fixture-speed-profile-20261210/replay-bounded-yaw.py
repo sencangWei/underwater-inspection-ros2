@@ -1,3 +1,9 @@
+import sys as _sys
+from pathlib import Path as _Path
+_ROOT = _Path(__file__).resolve().parents[3]
+for _p in (_ROOT / 'tools' / 'score', _ROOT / 'tools' / 'plot'):
+    if str(_p) not in _sys.path:
+        _sys.path.insert(0, str(_p))
 import json
 from pathlib import Path
 import sqlite3

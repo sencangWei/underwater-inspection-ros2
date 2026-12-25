@@ -1,4 +1,10 @@
 """Offline causal replay of measured, disjoint sweep fragments and prefixes."""
+import sys as _sys
+from pathlib import Path as _Path
+_ROOT = _Path(__file__).resolve().parents[1]
+for _p in (_ROOT / 'tools' / 'score', _ROOT / 'tools' / 'plot'):
+    if str(_p) not in _sys.path:
+        _sys.path.insert(0, str(_p))
 
 import argparse
 from bisect import bisect_left, bisect_right

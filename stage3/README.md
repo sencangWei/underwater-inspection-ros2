@@ -12,7 +12,7 @@
 ```bash
 source /opt/ros/humble/setup.bash
 python3 stage3/run_b0_replay.py evidence/phase2/stage2-acceptance-20261208/B0_svin2_15 evidence/phase3/B0_svin2_stereo_msis_NEW --domain 229 --mapping
-python3 stage3/score_b0_clouds.py evidence/phase3/B0_svin2_stereo_msis_NEW
+python3 tools/score/b0_clouds.py evidence/phase3/B0_svin2_stereo_msis_NEW
 ```
 
 默认复用该次阶段二快照里的本机 Fast DDS SHM。可用 `--transport default` 做传输对照。严格视差诊断参数用 `--stereo-profile strict-diagnostic` 单独试验，不改变 RTAB-Map 内部的匹配方法，也不是正式地图定版。
@@ -240,7 +240,7 @@ python3 tools/export/export_b0_colored_variants.py \
   evidence/phase3/B0_rtab_long_multiview_NEW/rtabmap.db evidence/phase3/B0_rtab_long_rgb_variants_NEW
 ```
 
-长航迹生成 61 个已存关键帧，短航迹为 29 个。4 m 下，长航迹补到了箱体的匹配表面，侧柱只有在 5 m 或不截断的导出里匹配到。SOR 从长航迹的 4 m 导出移除 5,396 个点，但也降低了主柱参考表面片的有效覆盖。距离截断和 SOR 仅作用于展示点云，未使未知空间成为已验证的可通行空间。离线结构评测可用 `stage3/score_b0_rtab_exports.py`，用首个匹配真值位姿确定世界坐标对齐，不进行 ICP，不把真值反馈给建图。
+长航迹生成 61 个已存关键帧，短航迹为 29 个。4 m 下，长航迹补到了箱体的匹配表面，侧柱只有在 5 m 或不截断的导出里匹配到。SOR 从长航迹的 4 m 导出移除 5,396 个点，但也降低了主柱参考表面片的有效覆盖。距离截断和 SOR 仅作用于展示点云，未使未知空间成为已验证的可通行空间。离线结构评测可用 `tools/score/b0_rtab_exports.py`，用首个匹配真值位姿确定世界坐标对齐，不进行 ICP，不把真值反馈给建图。
 
 ### B0 跨视角量测与三维自由空间影子验证
 

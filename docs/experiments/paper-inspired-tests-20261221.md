@@ -29,7 +29,7 @@
 
 ## 2. FLS 目标跟踪论文的连续性指标迁移
 
-新增 `stage3/score_tracking_continuity.py`，把 FLS 目标跟踪的 availability、loss-event rate、MTTL/MCD/MLD/MaxLD、重捕获指标用到 SVIn2 的 `tracking_loss/tracking_resumed` 事件（不假设目标距离门限，因此不冒充 Capture@δ）。
+新增 `tools/score/tracking_continuity.py`，把 FLS 目标跟踪的 availability、loss-event rate、MTTL/MCD/MLD/MaxLD、重捕获指标用到 SVIn2 的 `tracking_loss/tracking_resumed` 事件（不假设目标距离门限，因此不冒充 Capture@δ）。
 
 同一份宽域 A/B：
 

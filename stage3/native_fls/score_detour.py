@@ -1,4 +1,10 @@
 """Offline-only validation of live detour decisions, using unmodified bag poses."""
+import sys as _sys
+from pathlib import Path as _Path
+_ROOT = _Path(__file__).resolve().parents[2]
+for _p in (_ROOT / 'tools' / 'score', _ROOT / 'tools' / 'plot'):
+    if str(_p) not in _sys.path:
+        _sys.path.insert(0, str(_p))
 from bisect import bisect_right
 from collections import Counter
 from pathlib import Path

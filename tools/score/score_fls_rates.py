@@ -1,4 +1,12 @@
 """B0 revisit: compare raw pings and archived online strong endpoints, without refitting."""
+import sys as _sys
+from pathlib import Path as _Path
+_ROOT = _Path(__file__).resolve().parents[2]
+for _p in (_ROOT / 'stage3', _ROOT / 'stage4', _ROOT / 'src',
+           _ROOT / 'experiments' / 'audits', _ROOT / 'experiments' / 'probes',
+           _ROOT / 'tools' / 'score', _ROOT / 'tools' / 'plot'):
+    if str(_p) not in _sys.path:
+        _sys.path.insert(0, str(_p))
 from pathlib import Path
 import json
 import sqlite3

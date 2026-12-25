@@ -4,6 +4,14 @@ Uses pilot tracking_loss/tracking_resumed events to report availability,
 loss-event rate, mean observed capture/loss durations, and reacquisition. It is
 not a geometric capture@tolerance metric: no target range is assumed.
 """
+import sys as _sys
+from pathlib import Path as _Path
+_ROOT = _Path(__file__).resolve().parents[2]
+for _p in (_ROOT / 'stage3', _ROOT / 'stage4', _ROOT / 'src',
+           _ROOT / 'experiments' / 'audits', _ROOT / 'experiments' / 'probes',
+           _ROOT / 'tools' / 'score', _ROOT / 'tools' / 'plot'):
+    if str(_p) not in _sys.path:
+        _sys.path.insert(0, str(_p))
 
 import argparse
 import json

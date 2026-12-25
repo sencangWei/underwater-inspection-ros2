@@ -42,9 +42,9 @@ export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
 cap=evidence/phase3/t2-fixture-speed-profile-20261210/cloud-01
 a=/tmp/t2-native-720p-speed-a
 b=/tmp/t2-native-720p-speed-b
-python3 stage3/score_t2_sector_capture.py "$cap" "$a" \
+python3 tools/score/t2_sector_capture.py "$cap" "$a" \
   --causal-warm-start --oscillation-retry --task-only-support
-python3 stage3/score_t2_sector_capture.py "$cap" "$b" \
+python3 tools/score/t2_sector_capture.py "$cap" "$b" \
   --causal-warm-start --oscillation-retry --task-only-support --fixture-speed-envelope
 python3 stage3/replay_t2_fixture_inertial.py "$cap" "$a" "$a-inertial" \
   --evaluate-truth --white-gyro-fixture

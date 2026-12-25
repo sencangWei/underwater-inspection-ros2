@@ -1,4 +1,10 @@
 """Independent audit of native factor timestamps and ranges against the sealed bag."""
+import sys as _sys
+from pathlib import Path as _Path
+_ROOT = _Path(__file__).resolve().parents[2]
+for _p in (_ROOT / 'tools' / 'score', _ROOT / 'tools' / 'plot'):
+    if str(_p) not in _sys.path:
+        _sys.path.insert(0, str(_p))
 import ctypes
 import re
 import sqlite3
