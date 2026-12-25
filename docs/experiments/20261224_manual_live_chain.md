@@ -67,3 +67,26 @@ bash scripts/handoff/manual-web-live.sh evidence/phase3/<run>
 - `goal_preview.py` 的旧 `/route` 依赖旧 detour 字段（`measured/log_odds/frame=...`）；live 链改用 `manual_web.py` 的 `live_route()` 实时栅格直线预览（只查直线上的 free 格，不是完整避障规划）。
 - 手动模式默认不带 `--fls-safety`（需要时显式加）；限幅/指令过期与旧手动栈一致。
 - `manual_view` 在容器停止时退出码 -2 是 SIGINT，不是故障。
+
+## 无网页验收（Stonefish GUI + RViz + 相机窗口，2026-12-25 补）
+
+不经过网页，直接在桌面看窗口并用终端键盘驾驶：
+
+```bash
+# 在 WSL B0 终端里（交互式终端，脚本末尾直接进入键盘驾驶）
+cd ~/underwater-inspection-ros2
+bash scripts/handoff/manual-accept.sh                 # 默认 run ..._manual_accept_gui_01，domain 221
+# 或：bash scripts/handoff/manual-accept.sh <run_name> <domain> [额外 runner 参数...]
+```
+
+- 脚本做的事：`--ipc=shareable` 启动仿真容器（GUI 不跳 swap/flush）→ 等待 live state → 起
+  `rov-b0:rviz-humble`（与仿真容器共享 network+IPC 命名空间，`live_tf_relay.py` 把
+  `/stage3/live_tf(_static)` 转发到 `/tf(_static)`，`rviz2 -d stage3/config/live-accept.rviz`）→
+  起 `rov-b0:175` 的 `live_camera_view.py`（`B0 left camera` + `B0 Echo FLS` 两个 OpenCV 窗口）→
+  在没有 TTY 或 `B0_ACCEPT_NO_TELEOP=1` 时保持终端等待（`Ctrl+C` 关闭全部容器）。
+- 窗口：`Stonefish Simulator`（3D 仿真）、`RViz`（`stage3_map`：实时融合/光学/声学点云、live octomap grid、规划路径、TF）、
+  `B0 left camera`（左目）、`B0 Echo FLS`（前向 FLS 图）。
+- 键盘（`scripts/handoff/live_manual_teleop.py`，直接写 `/manual/command`）：`W/S` 前后、`A/D` 右/左横移、
+  `↑/↓` 上浮/下潜、`←/→` 转向、`空格` 全停、`G` 切自动巡检（Nav2 盲设目标）、`Q/Ctrl-C` 退出。
+  同一键再按一次释放；限幅与手动范围同前（前 -0.6..+1.95 m、右 ±0.7 m、深 -0.65..+0.45 m）。
+- 停止全部：`docker rm -f b0-echo-short b0-live-rviz b0-live-cam`（默认跑完后自动删 `raw`，`B0_KEEP_RAW=1` 保留）。
