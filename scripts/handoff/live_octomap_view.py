@@ -20,7 +20,9 @@ from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
 from sensor_msgs.msg import PointCloud2, PointField
-from std_msgs.msg import Header
+from std_msgs.msg import Header, ColorRGBA
+from geometry_msgs.msg import Point
+from visualization_msgs.msg import Marker
 
 
 CLOUD_DTYPE = np.dtype({'names': ['x', 'y', 'z', 'rgb'],
@@ -49,6 +51,22 @@ def make_cloud(frame, xyz, rgb=0x00FFFFFF):
                        row_step=values.nbytes, data=values.tobytes(), is_dense=True)
 
 
+def make_marker(frame, xyz, color, scale):
+    """CUBE_LIST occupancy-grid marker (one 3-D cube per occupied cell)."""
+    marker = Marker()
+    marker.header.frame_id = frame
+    marker.header.stamp = Header().stamp
+    marker.ns = 'b0_occupancy'
+    marker.id = 0
+    marker.type = Marker.CUBE_LIST
+    marker.action = Marker.ADD
+    marker.pose.orientation.w = 1.0
+    marker.scale.x = marker.scale.y = marker.scale.z = float(scale)
+    marker.color = ColorRGBA(r=float(color[0]), g=float(color[1]), b=float(color[2]), a=1.0)
+    marker.points = [Point(x=float(p[0]), y=float(p[1]), z=float(p[2])) for p in xyz]
+    return marker
+
+
 class OctomapView(Node):
     def __init__(self, volume_path: Path | None, min_z: float, max_z: float):
         super().__init__('b0_octomap_voxel_view')
@@ -56,7 +74,9 @@ class OctomapView(Node):
                          durability=DurabilityPolicy.VOLATILE)
         self.octo_pub = self.create_publisher(PointCloud2, '/b0/octomap_voxels', qos)
         self.vol_pub = self.create_publisher(PointCloud2, '/b0/planning_volume_voxels', qos)
-        self._volume_xyz = self._load_volume(volume_path)
+        self.octo_marker_pub = self.create_publisher(Marker, '/b0/octomap_markers', 1)
+        self.vol_marker_pub = self.create_publisher(Marker, '/b0/planning_volume_markers', 1)
+        self._volume_xyz, self._volume_step = self._load_volume(volume_path)
         from octomap_msgs.msg import Octomap
         self.create_subscription(Octomap, '/stage3/map/octomap_full', self.on_octomap,
                                  qos_profile_sensor_data)
@@ -68,17 +88,17 @@ class OctomapView(Node):
     @staticmethod
     def _load_volume(path: Path | None):
         if path is None or not Path(path).is_file():
-            return None
+            return None, 0.06
         with np.load(path) as d:
             vox = d['voxels']
             origin = d['origin_ned_m']
             step = float(d['resolution_m'])
         idx = np.argwhere(vox == 1)
         if not len(idx):
-            return np.empty((0, 3), dtype='<f4')
+            return np.empty((0, 3), dtype='<f4'), step
         ned = origin + (idx + .5) * step
         xyz = np.column_stack((ned[:, 0], -ned[:, 1], -ned[:, 2]))
-        return xyz.astype('<f4')
+        return xyz.astype('<f4'), step
 
     @staticmethod
     def _drop_isolated(xyz, radius=0.20, min_neighbors=2):
@@ -96,6 +116,9 @@ class OctomapView(Node):
         if self._volume_xyz is None or not len(self._volume_xyz):
             return
         self.vol_pub.publish(make_cloud('stage3_map', self._volume_xyz, VOLUME_RGB))
+        self.vol_marker_pub.publish(make_marker(
+            'stage3_map', self._volume_xyz, (80 / 255., 200 / 255., 1.0),
+            self._volume_step * 0.94))
 
     def on_octomap(self, msg):
         now = time.monotonic()
@@ -120,6 +143,10 @@ class OctomapView(Node):
             xyz = np.asarray([(r[0], r[1], r[2]) for r in rows], dtype='<f4').reshape(-1, 3)
             xyz = self._drop_isolated(xyz)
             self.octo_pub.publish(make_cloud('stage3_map', xyz, OCTOMAP_RGB))
+            leaf = sorted(r[3] for r in rows if len(r) > 3 and r[3] > 0)
+            scale = leaf[len(leaf) // 2] * 0.94 if leaf else float(msg.resolution) * 0.94
+            self.octo_marker_pub.publish(make_marker(
+                'stage3_map', xyz, (1.0, 170 / 255., 40 / 255.), max(0.03, scale)))
         except Exception as exc:
             if not self.error_logged:
                 self.error_logged = True
