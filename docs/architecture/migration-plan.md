@@ -19,7 +19,7 @@ tests -> contracts / core / adapters
 experiments -> 允许引用以上模块，但运行时不反向引用 experiments
 ```
 
-## 当前状态
+## 迁移前基线（2026-12-21 盘点）
 
 - 早期 demo：`src/underwater_inspection/`，保持不动并视作 legacy baseline。
 - 当前 B0 运行代码主要在 `stage1~stage4`，文件数量多且职责混杂：
@@ -27,6 +27,49 @@ experiments -> 允许引用以上模块，但运行时不反向引用 experiment
   - 混有运行入口、`audit_*`、`build_*probe`、`score_*`、`compare_*`、`plot_*`、`export_*`、replay 和测试；
   - `stage2`、`stage4` 也有同类混合。
 - 这些文件在迁移期间先保留，通过薄包装继续运行。
+
+## 当前状态（2026-12-25 更新）
+
+- `src/b0/` 已落地阶段 1–2（骨架 + 契约 + Echo 垂直切片，约 3500 行）：
+  - `contracts/`：`SensorProfile`、`SonarScan`、`EchoRangeConfig`、`SonarRangeResidual`；
+  - `adapters/sim_stonefish/`：Echo / OmniScan3D 节点；`adapters/ros2/`：scan 编解码、Echo 消费端、Echo 位姿图节点、统一地图 TF 节点；
+  - `localization/`：Echo 位姿图、`map_frame_fusion`、`rtab_loop_link`、`factors/echo_range`、`compat/legacy_echo`；
+  - `tests/b0/`：13 个测试文件；主链路 runner 已把上述 adapter 节点作为独立进程拉起。
+- `mapping/`、`navigation/`、`control/`、`bringup/` 目前只有占位 README，没有代码。
+- 生产主链路仍在 `stage3/`、`stage4/`：`stage3/` 168 个 py，`stage4/` 46 个 py；`run_b0_live_opti_acoustic.py` 直接 `import sonar_hardware` 并按 `--sonar-profile` 分支。
+- 目录整理只完成了一部分：测试 → `tests/stage3/`（152 个 test 文件），36 个 `audit_*.py` → `experiments/audits/`，16 个探针 → `experiments/probes/`；`stage4/audit_*.py` 还有 10 个未搬；`tools/` 只有 `build/`；文档四分类未做。
+- 传感器 profile 仍是 `stage3/sonar_hardware.py` 里的 Python dataclass（`FlsSpec` / `SonarLayout`，`echo_omniscan3d`、`legacy` 两套）；`configs/sensors/*.yaml` 尚不存在，"换传感器只换配置"尚未达成。
+
+## 换传感器只换配置：验收定义
+
+以下四条同时满足才算“换传感器只换配置”：
+
+1. 新增传感器 = 在 `configs/sensors/<sensor>_<profile>.yaml` 增加 profile + 在 `adapters/` 增加或复用适配器；`contracts/localization/mapping/navigation/control` 零修改。
+2. 已有传感器改安装位置/FOV/量程/频率 = 只改 YAML profile，不改 Python。
+3. 仿真 ↔ 实机（或换仿真器）= 只改 `bringup` 配置与 `adapters/`。
+4. 用测试证明：核心层 import 检查（不得 import `adapters`、`stage*`、仿真器）+ golden replay / 回归测试通过。
+
+当前差距：第 1–2 条不满足（profile 在 `stage3/sonar_hardware.py`，核心消费者 `live_opti_acoustic_cloud.py` 仍直接按 Echo/Omni 分叉）；第 3 条不满足（无 `bringup`）；第 4 条已有 `contracts` + Echo golden replay，但尚无自动 import 约束检查。
+
+## 补充操作规则（2026-12-25）
+
+- 搬目录/重构：一个提交只做一件事；提交前跑全量测试，不把修复留到下一个提交。
+- 同步更新所有引用：文档、脚本（`scripts/`、`.local/`）、测试、`evidence/` 里被引用的命令路径；用 `git grep` 查旧路径为零再提交。
+- 改文件前先备份到 `.local/backups/<主题>/`。
+- 规则冲突时：先写的标准优先（文档目录以 `documentation-standards.md` 为准）；要改规则先改规则文档并记录决策。
+- 新功能/新模块只进 `src/b0/`（迁移完成后）；`stage3/`、`stage4/` 根目录只减不增。
+
+## 进度（2026-12-25）
+
+| 步骤 | 状态 | 证据 / 备注 |
+|---|---|---|
+| 0 基线/文档/清单 | 完成 | `migration-plan.md`、`naming-conventions.md`、`documentation-standards.md`、`dependency-inventory.md` |
+| 1 骨架与 contracts | 完成 | `src/b0/contracts/`；`tests/b0/test_contracts.py` |
+| 2 Echo 垂直切片 | 完成（参考实现） | `docs/architecture/echo_vertical_slice.md`；golden replay 一致；尚未替换在线链路 |
+| 3 按领域迁移 | 进行中 | localization 部分完成（Echo 位姿图/地图融合/回环链接）；mapping/navigation/control/bringup 未迁 |
+| 传感器 profile 配置化 | 未开始 | 目标 `configs/sensors/*.yaml`；当前 `stage3/sonar_hardware.py` |
+| 4 冻结核心 | 未开始 | 无 import 检查、无版本化 contracts、无核心回归套件 |
+| 5 清理归档 | 部分 | 测试/审计/探针已搬；docs 分类、tools 整理、`stage4/audit_*`（10 个）未做；11 个被跟踪文件里仍有 19 处旧路径 |
 
 ## 阶段 0：基线与清单（不改变运行行为）
 

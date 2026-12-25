@@ -30,6 +30,8 @@ ROS 2 包名（后续如需拆多个包）使用小写 `snake_case`，以 `b0_` 
 
 禁止：空格、中文目录名、大驼峰目录名、无意义缩写。
 
+迁移期现状（2026-12-25）：`tests/b0/`、`tests/stage3/`、`experiments/{audits,probes,replays}/`、`tools/build/` 已存在；`configs/`、`tools/handoff/`、`tools/dev/`、`experiments/evaluation/`、`docs/{overview,runbooks,decisions,legacy}/` 尚未创建，按迁移阶段逐步建立。`docs/` 分类以 `documentation-standards.md` 为准。
+
 ## 2. Python 文件、模块和入口
 
 - 文件/模块名：小写 `snake_case`，用名词或“动词+名词”；
@@ -54,6 +56,7 @@ ROS 2 包名（后续如需拆多个包）使用小写 `snake_case`，以 `b0_` 
   - 全部放 `experiments/`，文件头写：用途、输入、输出、是否仍维护。
 - 测试文件：
   - `tests/<layer>/test_<module>.py`；
+  - 迁移期旧 stage3 测试暂存 `tests/stage3/`（只减不增，不新增测试）；`tests/b0/` 放新架构契约/适配器测试；
   - fixture 放 `tests/fixtures/`；
   - 集成测试放 `tests/integration/`；
   - 测试不能放在 `contracts/localization/mapping/navigation/control` 算法目录内（ROS 2 包自身的标准 `test/` 除外）。
@@ -112,6 +115,7 @@ ROS 2 包名（后续如需拆多个包）使用小写 `snake_case`，以 `b0_` 
   - `echo_horizontal.yaml`
   - `omniscan3d_dual.yaml`
   - `legacy_msis.yaml`
+  - 迁移期现状（2026-12-25）：`configs/` 尚未创建，现有两套布局（`echo_omniscan3d`、`legacy`）仍硬编码在 `stage3/sonar_hardware.py`；迁为 YAML 之前，禁止再往核心算法里新增传感器几何常量。
 - bringup：`bringup/sim_b0.yaml`、`bringup/real_b0.yaml`；
 - 文档：`docs/<category>/<name>.md`，小写 `snake_case`；日期型实验文档：`YYYYMMDD_<topic>.md`；
 - 证据目录：`evidence/<phase>/<run_name>/`，`run_name` 用 `<route>_<purpose>_<sequence>`，例如 `wide_survey_baseline_01`；大录包默认不提交；
@@ -122,6 +126,8 @@ ROS 2 包名（后续如需拆多个包）使用小写 `snake_case`，以 `b0_` 
 - 新核心 Python 包根目录：`src/b0/`；
 - 现有 `src/underwater_inspection/` 保留为 legacy baseline，不混入新代码；
 - 旧 `stage1~4` 迁移前不强制改名，新代码禁止再向其中添加；
-- `evidence/local-b0/` 暂保留（旧 handoff 脚本仍引用）。
+- `evidence/local-b0/` 暂保留（旧 handoff 脚本仍引用）；
+- 文档目录分类以 `documentation-standards.md` 为准（`overview/`、`runbooks/`、`experiments/`、`decisions/`、`templates/`、`legacy/`），`docs/architecture/` 是迁移期过渡目录；
+- 旧 stage3 测试过渡目录：`tests/stage3/`（只减不增）。
 
 如后续要调整包名或目录名，先改本文件并记录决策，再动代码。

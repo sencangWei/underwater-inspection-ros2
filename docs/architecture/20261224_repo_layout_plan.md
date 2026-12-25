@@ -41,8 +41,8 @@ runbook/design/experiments/archive；换传感器只改对应模块，其余冻�
    已有的 `experiments/replays/` 保留。
 4. **可复用工具进 `tools/`**：`export_*`、`fuse_*`、`score_*`（离线评分）、`plot_*` 等会反复用的 → `tools/`
    （或沿用 `stage4/` 的离线工具目录），并保证被测试/文档引用路径同步更新。
-5. **文档归 `docs/` 四类**：`docs/runbook/`（操作步骤）、`docs/design/`（架构/设计，含本文件）、
-   `docs/experiments/`（现有实验记录）、`docs/archive/`（历史方案）；根目录 README/HANDOFF 保留。
+5. **文档归 `docs/`**：按 `docs/architecture/documentation-standards.md`（`overview/`、`runbooks/`、`experiments/`、`decisions/`、`templates/`、`legacy/`）；
+   本文件早先写的 `runbook/design/experiments/archive` 分类作废（2026-12-25 更正）；迁移期 `docs/architecture/` 暂作过渡目录，根目录 README/HANDOFF 保留。
 6. **证据/输出不进 git**：`evidence/` 保持 untracked；大文件走 `/mnt/e/B0-raw` 或 `B0_RAW_MODE=discard`。
 7. 每次移动是一个独立提交，移动后跑全量测试（`pytest -q tests stage3/tests` 或新 `tests/`）确认 900+ passed；
    同步改 `.local/run_echo_short_opts.sh`、`scripts/handoff/*.sh`、文档与 `docs/experiments/*` 里的路径。
@@ -111,5 +111,16 @@ evidence/                    # 不提交大文件
   `plot_t2_velocity_mode`/`score_t2_sector_capture` 加路径引导；`pytest -q tests/stage3 tests/b0` = 949 passed（2 既有环境失败）。
 - [ ] 阶段 3 工具整理：`export_*`/`fuse_*`/`score_*`/`plot_*` 多数被生产 runner 直接 import（如 `export_b0_octomap_3d`、
   `fuse_fls_free_space`）或互相引用，留待专门分支。
-- [ ] 阶段 4 docs 分类：已加 `docs/README.md` 索引；`docs/architecture` → `docs/design`、`docs/runbook/`、`docs/archive/` 待后续。
+- [ ] 阶段 4 docs 分类：已加 `docs/README.md` 索引；按 `documentation-standards.md` 建 `overview/runbooks/decisions/legacy/`
+  并归位散装 md，待后续。
 - [ ] 阶段 5 收尾 README 目录说明。
+
+### 规则补充与遗留（2026-12-25）
+
+- 文档分类以 `documentation-standards.md` 为准，本文件旧写法（`runbook/design/experiments/archive`）作废。
+- 未按原则 7 同步的旧路径：11 个被跟踪文件、19 处（`stage3/README.md` 6 条 audit 命令，`docs/experiments/` 5 个文档，
+  `docs/paper-inspired-tests-20261221.md`、`stage4/720p_gpu_handoff.md`、`evidence/.../README.md`）；修复前照抄命令会报文件不存在。
+- `bc0f6ed`（纯改名）单独检出时测试是坏的，sys.path 改写晚一提交在 `f363d6a`；此后重构须一个提交内完成“搬迁+引用修复+测试”再提交。
+- `stage4/audit_*.py` 10 个未搬 `experiments/audits/`；`tools/` 只有 `build/`；未建 `feat/b0-repo-layout` 分支（提交在
+  `feat/b0-echo-omniscan3d-sonar`）；无 repo-layout 主题备份（`.local/backups/` 仅有 12-22 的 `new-layout-*` 实验备份）。
+- 分层代码框架进度与“换传感器只换配置”验收定义见 `migration-plan.md`。

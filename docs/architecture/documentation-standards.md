@@ -2,6 +2,12 @@
 
 本文件规定本仓库的 README、架构文档、模块文档、ADRs、运行手册和实验报告怎么写、放哪里。命名规则见 `naming-conventions.md`，分层迁移见 `migration-plan.md`。
 
+## 0. 适用范围与迁移状态（2026-12-25 补充）
+
+本文件是 `docs/` 目录分类和 Markdown 写法的唯一规则；`20261224_repo_layout_plan.md` 早先写的 `runbook/design/experiments/archive` 分类作废，按本文件的 `overview/runbooks/experiments/decisions/templates/legacy` 执行。
+
+当前过渡状态：已存在 `docs/experiments/`、`docs/templates/`、`docs/architecture/`（含设计文档与迁移计划）；`docs/overview/`、`docs/runbooks/`、`docs/decisions/`、`docs/legacy/` 待建；根目录散装 md（`b0-mapping-run-*.md`、`复盘.md`、`验证结果.md` 等）后续按类型归位，`README.md`、`HANDOFF.md` 留仓库根。
+
 ## 参考的开源规范
 
 - **Diátaxis**：https://diataxis.fr/ —— 文档按读者目的分成 Tutorial / How-to / Reference / Explanation 四类。
