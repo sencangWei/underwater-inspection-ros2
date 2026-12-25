@@ -12,5 +12,6 @@
 ## 迁移备注
 
 - 旧路径 `stage4/{station_hold,horizontal_dob,approach_speed_guard,rolling_motion}.py` 保留薄兼容层；
-- pilot（`stage3/live_opti_acoustic_survey_reference.py`）、推进器通用分配（`stage3/run_b0_live_opti_acoustic.py` 等）仍在 `stage3` 待迁；`real_b0` 硬件 adapter 未实现。
+- pilot 节点（ROS 依赖 `rclpy`/`stonefish_control`）按依赖规则放在 `src/b0/adapters/ros2/pilot.py`（与 phase2 冻结快照字节一致的 canonical 源）；`stage3/contour_survey_reference.py`、`contour_multiview_reference.py` 从其所在目录 `import pilot`，`live_opti_acoustic_survey_reference.py` 的源码补丁仍作用在 canonical 源（或字节一致的 stage2 快照副本）上；
+- 推进器分配是独立 ROS 包 `stonefish_thruster_manager`，不在迁移范围；`real_b0` 硬件 adapter 未实现。
 - 验证：`tests/b0/test_control_core.py`、`stage4/tests/test_station_hold.py`、`test_horizontal_dob.py`、`test_approach_speed_guard.py`、`test_t5_applied_dob.py`、`test_run_b0_hold_smoke.py`。

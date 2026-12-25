@@ -50,7 +50,7 @@ def within_corridor(anchor, pose):
 def main(*, setup_position=None):
     if os.environ.get('STAGE3_MULTIVIEW_SURVEY') != '1':
         raise SystemExit('use the isolated stage-three multiview runner')
-    sys.path.insert(0, str(qualified_pilot.PHASE2))
+    sys.path.insert(0, str(qualified_pilot.ROOT / 'src/b0/adapters/ros2'))
     import pilot
 
     trace_receipt = os.environ.get('STAGE3_TRACE_PILOT_RECEIPT') == '1'

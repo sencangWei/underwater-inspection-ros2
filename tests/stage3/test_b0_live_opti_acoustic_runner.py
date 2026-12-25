@@ -21,7 +21,7 @@ def test_native_fls_replaces_legacy_scanner(tmp_path):
 
 
 def test_longer_bench_does_not_loosen_an_individual_tracking_loss():
-    path=ROOT/'evidence/phase2/stage2-acceptance-20261208/pilot.py'
+    path=ROOT/'src/b0/adapters/ros2/pilot.py'
     original=path.read_text()
     patched=survey_pilot_source(original)
     assert patched.replace(f'self.tick-self.started>{RECOVERY_DEADLINE_S}*NS','self.tick-self.started>45*NS')==original
@@ -245,12 +245,12 @@ def test_blind_goal_planning_volume_aligns_with_base_grid(tmp_path):
 
 
 def test_feedback_patch_compiles_and_adds_pair_grace_diagnostics():
-    from contour_survey_reference import PHASE2
     from live_opti_acoustic_survey_reference import survey_pilot_source
 
-    original = (PHASE2 / "pilot.py").read_text()
+    canonical = ROOT / 'src/b0/adapters/ros2/pilot.py'
+    original = canonical.read_text()
     patched = survey_pilot_source(original, feedback_patch=True)
-    compile(patched, str(PHASE2 / "pilot.py"), "exec")
+    compile(patched, str(canonical), "exec")
     assert "admit_cause" in patched
     assert "pair_pending" in patched
     assert "pair_grace_count" in patched

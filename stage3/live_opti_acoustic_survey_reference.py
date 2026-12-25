@@ -7,7 +7,7 @@ import sys
 from types import ModuleType
 
 import contour_multiview_reference as survey
-from contour_survey_reference import PHASE2
+from contour_survey_reference import ROOT
 
 RECOVERY_DEADLINE_S = 75
 
@@ -214,9 +214,10 @@ def survey_pilot_source(source, recovery_deadline=RECOVERY_DEADLINE_S, *, settle
 if __name__=='__main__':
     # Keep contact, odometry freshness, the two-second limit per loss, and
     # the task-local reference. Only the isolated task-wide deadline moves.
-    source = Path(os.environ['STAGE3_LIVE_FROZEN_PILOT']).resolve()
-    if source.name!='pilot.py' or source.read_bytes()!=(PHASE2/'pilot.py').read_bytes():
-        raise ValueError('expected the frozen comparison pilot snapshot')
+    canonical_pilot = ROOT / 'src/b0/adapters/ros2/pilot.py'
+    source = Path(os.environ.get('STAGE3_LIVE_FROZEN_PILOT', canonical_pilot)).resolve()
+    if not source.is_file() or source.read_bytes() != canonical_pilot.read_bytes():
+        raise ValueError('expected the canonical b0.adapters.ros2 pilot source or its identical snapshot copy')
     pilot=ModuleType('pilot')
     pilot.__file__=str(source)
     route=None

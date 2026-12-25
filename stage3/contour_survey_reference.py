@@ -48,7 +48,7 @@ def main(*, setup_position=None):
     if (args.feedback_source != selected or os.environ.get('STAGE3_CONTOUR_SURVEY') != '1'
             or os.environ.get('ROS_LOCALHOST_ONLY') != '1'):
         raise SystemExit('isolated selected-estimate survey runner required')
-    sys.path.insert(0, str(PHASE2))
+    sys.path.insert(0, str(ROOT / 'src/b0/adapters/ros2'))
     import pilot
     from visualization_msgs.msg import Marker
 
