@@ -58,11 +58,32 @@
 - Omni 每侧：decode P50/P95 ≈ 4.0–4.3 / 5.2–5.7 ms，publish P95 ≈ 0.3 ms；
 - 任务时长与 A 臂一致（60 s 路线），无超时/进程失败（`process_exit` 全 0）。
 
+### 宽域 A/B（1 对，原速 1×）
+
+- 条件：`.local/run_echo_wide_opts.sh`（`--wide-survey --octomap-raytracing --record-truth`，domain 210–212），其余同短程；唯一变量 `--sonar-scan-topics`。
+- `..._wide_image_01` 在任务约 167 s 时因仿真路线撞 `storage_crate`（`run_failed: scene_contact`，与扫描话题无关）失败，作废并重跑为 `..._wide_image_02`；`..._wide_scan_01` 与重跑的 image 臂均完成。
+
+| 项目 | A: raw Image (`_wide_image_02`) | B: 全 SonarScan (`_wide_scan_01`) |
+|---|---:|---:|
+| completed / capture_complete | ✅ / ✅ | ✅ / ✅ |
+| tracking_loss / recovery | 0 / 0 | 0 / 0 |
+| Echo recv / integ / endpoints | 2,252 / 2,234 / 260,311 | 2,257 / 2,234 / 261,598 |
+| Omni port recv / integ / endpoints | 2,254 / 1,494 / 75,438 | 2,259 / 1,579 / 82,998 |
+| Omni stbd recv / integ / endpoints | 2,254 / 1,560 / 76,401 | 2,260 / 1,551 / 79,265 |
+| fused_published / optical_frames | 319 / 388 | 319 / 383 |
+| ATE 对齐 / 锚定 / max（m） | 0.144 / 0.186 / 0.205 | 0.080 / 0.123 / 0.128 |
+| RPE-1s / z RMSE（m） | 0.005 / 0.006 | 0.004 / 0.014 |
+| 真值路径长度（m） | 31.7 | 31.6 |
+
+- B 臂每个发布端帧数与云节点 `received` 相等（Echo 2,257、port 2,259、stbd 2,260），解码错误 0、时间戳回归 0、`profile_rejected` 0。
+- Adapter 开销（宽域 B 臂）：Echo decode P95 0.55 ms、publish P95 0.43 ms；Omni 每侧 decode P95 5.6–6.2 ms、publish P95 0.33–0.38 ms；任务时长与 A 臂一致。
+- 单对结果：scan 臂 ATE 对齐 8.0 cm vs image 14.4 cm、锚定 12.3 vs 18.6 cm，z RMSE 1.4 cm vs 0.6 cm；方向与短程 3 对大体一致但 z 略差，样本仅 1 对，不能宣称提升。
+
 ## 结论
 
-- 全传感器 SonarScan 话题链路在当前短程、原速 1× 条件下**功能等价**：6/6 completed、0 tracking_loss/recovery、发布帧数=收帧数、0 拒绝、端点/融合点数同量级；真值 ATE/RPE 未变差（短程 3 对均值略低，但样本小、路线短，不宣称提升）。
+- 全传感器 SonarScan 话题链路在短程 3 对 + 宽域 1 对（原速 1×）条件下**功能等价**：全部完成、0 tracking_loss/recovery、发布帧数=收帧数、0 拒绝、端点/融合点数同量级；真值 ATE/RPE 未见退化（短程均值略低、宽域单对也略低，但样本小、方向不完全一致，不宣称提升）。
 - 默认路径**不切换**：`live_opti_acoustic_cloud.py` 默认仍是 raw Image；新路径由 `--sonar-scan-topics` 显式开启，保留回滚。
-- 未做：宽域路线多轮 A/B、runner 里 `--sonar-profile == 'echo_omniscan3d'` 分支拆解、bringup 配置化。
+- 未做：宽域多轮重复（当前 1 对）、runner 里 `--sonar-profile == 'echo_omniscan3d'` 分支拆解、bringup 配置化。
 
 ## 复现命令
 
@@ -87,8 +108,8 @@ docker run --rm --network none \
 
 ## 证据路径
 
-- 运行目录：`evidence/phase3/B0_live_opti_echo_omniscan3d_scan_ab_short_{image,scan}_{01,02,03}/`
-- 原始录包（留存待清理）：`/mnt/e/B0-raw/B0_live_opti_echo_omniscan3d_scan_ab_short_*`
+- 运行目录：`evidence/phase3/B0_live_opti_echo_omniscan3d_scan_ab_short_{image,scan}_{01,02,03}/`、`evidence/phase3/B0_live_opti_echo_omniscan3d_scan_ab_wide_{image_02,scan_01}/`（`..._wide_image_01_failed` 为碰撞作废轮）
+- 原始录包（留存待清理）：短程在 `/mnt/e/B0-raw/B0_live_opti_echo_omniscan3d_scan_ab_short_*`；宽域在各运行目录 `raw/` 下（WSL 本地）
 - 发布端摘要：`.../echo_scan_publisher_summary.json`、`.../omni_scan_publisher_summary.json`（B 臂）
 - 云节点计数：各 run `run.log` 末行 JSON
 - 代码：`configs/sensors/*.yaml`、`src/b0/adapters/sim_stonefish/{sonar_layout_config,echo_adapter,omni_adapter,echo_node,omni_node}.py`、`stage3/live_opti_acoustic_cloud.py`、`stage3/run_b0_live_opti_acoustic.py`

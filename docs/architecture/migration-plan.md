@@ -76,7 +76,7 @@ experiments -> 允许引用以上模块，但运行时不反向引用 experiment
 | 2 Echo 垂直切片 | 完成（参考实现） | `docs/architecture/echo_vertical_slice.md`；golden replay 一致；尚未替换在线链路 |
 | 3 按领域迁移 | 进行中 | localization 部分完成（Echo 位姿图/地图融合/回环链接）；mapping/navigation/control/bringup 未迁 |
 | 传感器 profile 配置化 | 布局参数 + 读取/录制校验 + adapter 绑定完成 | `configs/sensors/{echo_omniscan3d,legacy}.yaml` + `sonar_layout_config`；`read_layout`/`fls_profile`/`sonar_mount`/adapter profile 均按 YAML；坐标系统一 FLU；新增传感器类型仍需 adapter，runner 仍有 Echo 分支 |
-| 扫描数据路径 image→SonarScan | 短程 A/B 通过，宽域待测 | 云节点 `--scan-topics`、`scan_matches_spec` 校验、`scan_body_points`；黄金等价测试（Echo/Omni）；runner `--sonar-scan-topics` 接线 + publish_ms 指标；3 对短程 A/B（6/6 completed、0 loss、0 拒绝、真值无退化，见 `docs/experiments/20261225_scan_topics_ab.md`）；默认仍 image |
+| 扫描数据路径 image→SonarScan | 短程 3 对 + 宽域 1 对通过，宽域多轮待测 | 云节点 `--scan-topics`、`scan_matches_spec` 校验、`scan_body_points`；黄金等价测试（Echo/Omni）；runner `--sonar-scan-topics` 接线 + publish_ms 指标；短程 3 对 6/6 + 宽域 1 对 2/2 completed、0 loss、0 拒绝、真值无退化（见 `docs/experiments/20261225_scan_topics_ab.md`）；默认仍 image |
 | 4 冻结核心 | 进行中 | 已加核心层 import 检查 + image/scan 黄金等价测试；contracts 未版本化、无核心回归套件 |
 | 5 清理归档 | 部分 | 测试/审计/探针已搬；docs 分类、tools 整理、`stage4/audit_*`（10 个）未做；11 个被跟踪文件里仍有 19 处旧路径 |
 
