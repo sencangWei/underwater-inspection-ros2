@@ -46,7 +46,8 @@ experiments -> 允许引用以上模块，但运行时不反向引用 experiment
 - 云节点新增 `--scan-topics`：所有 layout 传感器改订阅 YAML 里的 `scan_topic`（Omni 走 `omni_scan()` 校验后入 pending）；`--echo-scan-topic` 保留兼容；默认仍是 raw Image 路径，runner 未切默认。
 - 黄金等价测试 `tests/b0/test_sonar_scan_equivalence.py`：同一帧 Image 走 image 路径与 adapter→SonarScan→ROS 往返路径，body 点云在 1e-4 m 内一致（Echo + Omni port/stbd），并验证 profile 不匹配被拒绝。
 - runner 的 sonar-profile 名字分支已拆（2026-12-25）：YAML 增加 `capabilities`（`legacy`: `native_fls_orbit`；`echo_omniscan3d`: `svini2_sonar_factors`）；`profile_for_capability()` 按能力选 profile，`resolve_global_map_backend` / omni 扫描合并校验 / 原生 sonar 因子 / IMU 传播 / 场景安装速率 / mount 说明全部按能力或 layout 判断，runner 内不再比较 profile 名字字符串。
-- 仍待做：`--native-fls-orbit` / `--native-echo-sonar` 仍指向 `.local/.../okvis_node` 机器路径（属 `bringup` 范畴）；bringup 配置化、mapping/navigation/control 迁移未做。
+- bringup 配置化（2026-12-25，部分完成）：新增 `configs/bringup/sim_b0.yaml`（`status: active`，含默认声纳 profile 与三个原生估计器二进制路径）和 `configs/bringup/real_b0.yaml`（`status: planned`，硬件 adapter 未实现）；`src/b0/bringup/runtime_config.py` 提供 `load_bringup()` / `BringupConfig.estimator()` / `require_runnable()`；runner 新增 `--bringup`（默认 `sim_b0`），`--sonar-profile` 默认值取自 bringup，三个 `.local/.../okvis_node` 硬编码路径改为读 bringup；非 `stonefish` 或 `planned` 的 bringup 会被 runner 拒绝（`real_b0` 目前只是占位）。
+- 仍待做：真实硬件的 adapters（real bringup 的实际组合）、mapping/navigation/control 迁移。
 - 核心层依赖守卫已加：`tests/b0/test_architecture_dependencies.py` 静态检查 `contracts/localization/mapping/navigation/control` 不 import `b0.adapters`、`b0.bringup`、`stage1~4`、`sonar_hardware`、`rclpy` 等。
 
 ## 换传感器只换配置：验收定义
@@ -58,7 +59,7 @@ experiments -> 允许引用以上模块，但运行时不反向引用 experiment
 3. 仿真 ↔ 实机（或换仿真器）= 只改 `bringup` 配置与 `adapters/`。
 4. 用测试证明：核心层 import 检查（不得 import `adapters`、`stage*`、仿真器）+ golden replay / 回归测试通过。
 
-当前差距：第 2 条已满足（改安装位姿/FOV/量程/频率只改 `configs/sensors/*.yaml`，adapter 的 `SensorProfile` 自动跟随）；第 1 条大部分满足（同类型 Stonefish FLS 新增 profile 只是 YAML：识别/录制校验/场景读取/adapter profile/runner 能力判断均不再改代码；云节点 `--scan-topics` 可按 layout 订阅所有传感器的 `SonarScan`；但新增不同种类传感器仍要写 adapter，原生估计器二进制路径仍写死在 runner）；第 3 条不满足（无 `bringup`）；第 4 条已有 `contracts` + Echo golden replay + 核心层 import 检查 + image/scan 黄金等价测试。
+当前差距：第 2 条已满足（改安装位姿/FOV/量程/频率只改 `configs/sensors/*.yaml`，adapter 的 `SensorProfile` 自动跟随）；第 1 条大部分满足（同类型 Stonefish FLS 新增 profile 只是 YAML：识别/录制校验/场景读取/adapter profile/runner 能力判断均不再改代码；云节点 `--scan-topics` 可按 layout 订阅所有传感器的 `SonarScan`；但新增不同种类传感器仍要写 adapter，原生估计器二进制路径仍写死在 runner）；第 3 条部分满足（bringup 配置骨架与模拟器侧已就位：换 bringup YAML 可改 `mode`/`source`/默认传感器 profile/估计器二进制路径；但 real 硬件 adapter 未实现，`real_b0` 为 planned 占位，仿真↔实机还做不到只改配置）；第 4 条已有 `contracts` + Echo golden replay + 核心层 import 检查 + image/scan 黄金等价测试。
 
 ## 补充操作规则（2026-12-25）
 
@@ -78,6 +79,7 @@ experiments -> 允许引用以上模块，但运行时不反向引用 experiment
 | 3 按领域迁移 | 进行中 | localization 部分完成（Echo 位姿图/地图融合/回环链接）；mapping/navigation/control/bringup 未迁 |
 | 传感器 profile 配置化 | 布局参数 + 读取/录制校验 + adapter 绑定 + runner 能力位完成 | `configs/sensors/{echo_omniscan3d,legacy}.yaml` + `sonar_layout_config`；`read_layout`/`fls_profile`/`sonar_mount`/adapter profile/runner 能力判断均按 YAML；坐标系统一 FLU；新增传感器类型仍需 adapter，原生二进制路径仍在 runner |
 | 扫描数据路径 image→SonarScan | 短程 3 对 + 宽域 1 对通过，宽域多轮待测 | 云节点 `--scan-topics`、`scan_matches_spec` 校验、`scan_body_points`；黄金等价测试（Echo/Omni）；runner `--sonar-scan-topics` 接线 + publish_ms 指标；短程 3 对 6/6 + 宽域 1 对 2/2 completed、0 loss、0 拒绝、真值无退化（见 `docs/experiments/20261225_scan_topics_ab.md`）；默认仍 image |
+| bringup 配置化 | 部分完成 | `configs/bringup/{sim_b0,real_b0}.yaml` + `b0.bringup.runtime_config`；runner `--bringup`（默认 `sim_b0`），默认声纳 profile 与 3 个原生估计器二进制路径由 YAML 提供；`real_b0` 为 `planned` 占位，硬件 adapter 未实现 |
 | 4 冻结核心 | 进行中 | 已加核心层 import 检查 + image/scan 黄金等价测试；contracts 未版本化、无核心回归套件 |
 | 5 清理归档 | 部分 | 测试/审计/探针已搬；docs 分类、tools 整理、`stage4/audit_*`（10 个）未做；11 个被跟踪文件里仍有 19 处旧路径 |
 

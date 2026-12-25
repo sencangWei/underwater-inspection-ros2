@@ -116,7 +116,7 @@ ROS 2 包名（后续如需拆多个包）使用小写 `snake_case`，以 `b0_` 
   - `omniscan3d_dual.yaml`
   - `legacy_msis.yaml`
   - 已落地（2026-12-25）：两套布局在 `configs/sensors/echo_omniscan3d.yaml`、`configs/sensors/legacy.yaml`，由 `b0.adapters.sim_stonefish.sonar_layout_config` 加载；改安装位姿/FOV/量程/频率只改 YAML。新增传感器类型仍需 adapter + 核心消费者去分叉。
-- bringup：`bringup/sim_b0.yaml`、`bringup/real_b0.yaml`；
+- bringup：`configs/bringup/sim_b0.yaml`、`configs/bringup/real_b0.yaml`（由 `b0.bringup.runtime_config.load_bringup` 读取；含 `mode`、`source`、`status`、`default_sonar_profile`、`estimators`）；
 - 文档：`docs/<category>/<name>.md`，小写 `snake_case`；日期型实验文档：`YYYYMMDD_<topic>.md`；
 - 证据目录：`evidence/<phase>/<run_name>/`，`run_name` 用 `<route>_<purpose>_<sequence>`，例如 `wide_survey_baseline_01`；大录包默认不提交；
 - Git 分支：`feat/...`、`fix/...`、`chore/...`、`docs/...`；提交信息：`type(scope): summary`，不添加 AI 归属行。

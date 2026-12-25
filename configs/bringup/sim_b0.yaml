@@ -1,0 +1,14 @@
+# B0 bringup profile: Stonefish simulation.
+# Switching simulation / real selects another bringup profile; runner and core
+# algorithms do not need code changes for sensor profile or estimator paths.
+name: sim_b0
+mode: simulation
+source: stonefish
+status: active
+description: Stonefish B0 simulation runner bringup (clear-water default).
+default_sonar_profile: echo_omniscan3d
+estimators:
+  # Native SVIn2 binaries (paths relative to the repository root or absolute).
+  svini2_sonar_factors: .local/okvis-echo-omni/okvis_node
+  svini2_optimized: .local/okvis-optimized/install/lib/okvis_ros/okvis_node
+  native_fls_orbit: .local/b0-fls-front/okvis_node

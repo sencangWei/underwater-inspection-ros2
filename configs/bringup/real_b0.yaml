@@ -1,0 +1,10 @@
+# B0 bringup profile: real vehicle (planned).
+# Hardware sensor adapters are not implemented yet; the runner rejects any
+# bringup whose status is not active or whose source is not stonefish.
+name: real_b0
+mode: real
+source: hardware
+status: planned
+description: Real B0 vehicle bringup placeholder; hardware sensor adapters are not implemented yet.
+default_sonar_profile: echo_omniscan3d
+estimators: {}

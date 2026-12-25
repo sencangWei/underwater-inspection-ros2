@@ -17,6 +17,7 @@ import yaml
 from fls_profile import FLS_TOPIC, remove_inherited_sensors, prepare, native_command, recording, finish, validate_topics
 import industrial_imu
 import sonar_hardware
+from b0.bringup.runtime_config import load_bringup
 from contour_survey_reference import CONTACTS, ROOT
 from live_opti_acoustic_survey_reference import RECOVERY_DEADLINE_S
 from run_b0_contour_survey import PROFILE, SOURCE
@@ -295,8 +296,11 @@ def main():
     ap.add_argument('--fls-safety-trigger', type=float, default=None, help='override FLS safety trigger distance m')
     ap.add_argument('--fls-safety-clear', type=float, default=None, help='override FLS safety clear distance m')
     ap.add_argument('--imu-profile', choices=('industrial', 'legacy'), default='industrial', help='simulated IMU profile: industrial ADIS16495-class (default) or legacy generic white-noise IMU')
-    ap.add_argument('--sonar-profile', choices=sonar_hardware.PROFILES, default='echo_omniscan3d',
-                    help='simulated sonar layout: echo_omniscan3d (Echo forward + Omniscan 3D dual side-scan, default) or legacy vertical FLS')
+    ap.add_argument('--bringup', default='sim_b0',
+                    help='bringup profile: name in configs/bringup/ or a YAML path (default sim_b0)')
+    ap.add_argument('--sonar-profile', choices=sonar_hardware.PROFILES, default=None,
+                    help='simulated sonar layout profile from configs/sensors '
+                         '(default: bringup default_sonar_profile)')
     ap.add_argument('--global-map-backend', choices=GLOBAL_MAP_BACKENDS, default='visual_rtab',
                     help='global map backend preset (default visual_rtab keeps the existing RTAB visual main graph; '
                          'sonar_graph enables the acoustic-primary preset: Echo/Omni loops, feedback, RTAB user links and Echo-only fusion weight)')
@@ -472,6 +476,13 @@ def main():
     routes.add_argument('--box-entry-corner-transfer-y-slow', action='store_true',
                         help='raw-only first-ready transfer route, three 3s Y traversals and a 7s query wait cap')
     options = ap.parse_args()
+    try:
+        bringup = load_bringup(options.bringup)
+        bringup.require_runnable()
+    except (ValueError, FileNotFoundError, NotImplementedError) as exc:
+        ap.error(str(exc))
+    if options.sonar_profile is None:
+        options.sonar_profile = bringup.default_sonar_profile
     entry_overlap_x_lock = options.box_entry_overlap_x_lock
     entry_overlap_x = options.box_entry_overlap_x or entry_overlap_x_lock
     entry_overlap = options.box_entry_overlap or entry_overlap_x
@@ -590,9 +601,10 @@ def main():
         except ValueError as exc:
             ap.error(str(exc))
         options.sonar_factors = 'off'
-        native_orbit = ROOT/'.local/b0-fls-front/okvis_node'
-        if not native_orbit.is_file():
-            ap.error(f'native FLS orbit binary not found: {native_orbit}')
+        try:
+            native_orbit = bringup.estimator('native_fls_orbit', required=True)
+        except ValueError as exc:
+            ap.error(str(exc))
         runner.NATIVE = native_orbit
         print(f'native FLS orbit: {native_orbit}', flush=True)
     elif options.native_echo_sonar:
@@ -601,9 +613,10 @@ def main():
         except ValueError as exc:
             ap.error(str(exc))
         options.sonar_factors = 'on'
-        native_echo = ROOT/'.local/okvis-echo-omni/okvis_node'
-        if not native_echo.is_file():
-            ap.error(f'native Echo sonar binary not found: {native_echo}')
+        try:
+            native_echo = bringup.estimator('svini2_sonar_factors', required=True)
+        except ValueError as exc:
+            ap.error(str(exc))
         runner.NATIVE = native_echo
         print(f'native Echo sonar factor: {native_echo}', flush=True)
     elif options.native_bin:
@@ -613,13 +626,13 @@ def main():
         runner.NATIVE = candidate
         print(f'native SVIn2 override: {candidate}', flush=True)
     elif options.full_qr_build is None and os.environ.get('B0_BASELINE_ESTIMATOR') != '1':
-        sonar_native = ROOT/'.local/okvis-echo-omni/okvis_node'
-        optimized_native = ROOT/'.local/okvis-optimized/install/lib/okvis_ros/okvis_node'
+        sonar_native = bringup.estimator('svini2_sonar_factors')
+        optimized_native = bringup.estimator('svini2_optimized')
         if (sonar_hardware.profile_capabilities(options.sonar_profile).get('svini2_sonar_factors')
-                and options.sonar_factors != 'off' and sonar_native.is_file()):
+                and options.sonar_factors != 'off' and sonar_native is not None):
             runner.NATIVE = sonar_native
             print(f'native SVIn2 sonar-factors: {sonar_native}', flush=True)
-        elif optimized_native.is_file():
+        elif optimized_native is not None:
             runner.NATIVE = optimized_native
             print(f'native SVIn2 optimized: {optimized_native}', flush=True)
     sonar_capabilities = sonar_hardware.profile_capabilities(options.sonar_profile)
@@ -942,6 +955,7 @@ def main():
             if options.nav_volume is not None and Path(options.nav_volume).is_file():
                 shutil.copy2(options.nav_volume, directory/'blind_goal_planning_volume.npz')
         mode = dict(route=route_name, global_map_backend=options.global_map_backend,
+                    bringup=bringup.name, bringup_mode=bringup.mode,
                     water_jerlov=options.water_jerlov,
                     blind_goal=list(map(float, options.blind_goal)) if blind_goal_enabled else None,
                     blind_round_trip=bool(options.blind_round_trip),
