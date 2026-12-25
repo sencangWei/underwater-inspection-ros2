@@ -50,6 +50,7 @@ experiments -> 允许引用以上模块，但运行时不反向引用 experiment
 - 仍待做：真实硬件的 adapters（real bringup 的实际组合）、mapping/navigation/control 迁移。
 - 核心层依赖守卫已加：`tests/b0/test_architecture_dependencies.py` 静态检查 `contracts/localization/mapping/navigation/control` 不 import `b0.adapters`、`b0.bringup`、`stage1~4`、`sonar_hardware`、`rclpy` 等。
 - mapping/navigation 首块迁移（2026-12-25）：`stage4/volume_planner.py`（`Volume`/`CertifiedSpace`/`FixedDepthSpace`/`EndpointSpace`）与 `stage4/pipe_underpass.py` 的网格 A*/线段几何 → `src/b0/mapping/{volume,grid_astar}.py`；`stage4/planner3d.py`（`Planner3D`）与 `stage3/slab_filter.py`（动态 slab 投影/过滤/时间确认）→ `src/b0/navigation/{planner3d,slab_filter}.py`（planner3d 依赖 `b0.mapping.volume`）；旧路径保留薄 re-export 兼容层；核心测试 `tests/b0/test_planning_core.py`，`stage4/tests` 相关 61 项与主测试 975 passed（2 个既有失败不变）。
+- control 首块迁移（2026-12-25）：`stage4/{station_hold,horizontal_dob,approach_speed_guard,rolling_motion}.py` → `src/b0/control/`（纯 Python/NumPy，无 ROS/仿真依赖）；旧路径保留薄 re-export；核心测试 `tests/b0/test_control_core.py`（直接测 `approach_speed_limit`、运动限制/wrench、braking 辅助、`HorizontalDOB` 边界），stage4 control 测试 120 项 + 新核心 5 项通过；pilot 与推进器分配仍在 stage3。
 
 ## 换传感器只换配置：验收定义
 
@@ -77,7 +78,7 @@ experiments -> 允许引用以上模块，但运行时不反向引用 experiment
 | 0 基线/文档/清单 | 完成 | `migration-plan.md`、`naming-conventions.md`、`documentation-standards.md`、`dependency-inventory.md` |
 | 1 骨架与 contracts | 完成 | `src/b0/contracts/`；`tests/b0/test_contracts.py` |
 | 2 Echo 垂直切片 | 完成（参考实现） | `docs/architecture/echo_vertical_slice.md`；golden replay 一致；尚未替换在线链路 |
-| 3 按领域迁移 | 进行中 | localization 部分完成（Echo 位姿图/地图融合/回环链接）；mapping 首块（volume/grid_astar）、navigation（Planner3D + slab_filter）已迁，旧 stage3/stage4 路径保留薄 re-export；声纳/视觉点云融合、RTAB/OctoMap、Nav2 replanner ROS 节点、control、bringup 未迁 |
+| 3 按领域迁移 | 进行中 | localization 部分完成（Echo 位姿图/地图融合/回环链接）；mapping 首块（volume/grid_astar）、navigation（Planner3D + slab_filter）、control 首块（station_hold/horizontal_dob/approach_speed_guard/rolling_motion）已迁，旧 stage3/stage4 路径保留薄 re-export；声纳/视觉点云融合、RTAB/OctoMap、Nav2 replanner ROS 节点、pilot/推进器分配、bringup 未迁 |
 | 传感器 profile 配置化 | 布局参数 + 读取/录制校验 + adapter 绑定 + runner 能力位完成 | `configs/sensors/{echo_omniscan3d,legacy}.yaml` + `sonar_layout_config`；`read_layout`/`fls_profile`/`sonar_mount`/adapter profile/runner 能力判断均按 YAML；坐标系统一 FLU；新增传感器类型仍需 adapter，原生二进制路径仍在 runner |
 | 扫描数据路径 image→SonarScan | 短程 3 对 + 宽域 1 对通过，宽域多轮待测 | 云节点 `--scan-topics`、`scan_matches_spec` 校验、`scan_body_points`；黄金等价测试（Echo/Omni）；runner `--sonar-scan-topics` 接线 + publish_ms 指标；短程 3 对 6/6 + 宽域 1 对 2/2 completed、0 loss、0 拒绝、真值无退化（见 `docs/experiments/20261225_scan_topics_ab.md`）；默认仍 image |
 | bringup 配置化 | 部分完成 | `configs/bringup/{sim_b0,real_b0}.yaml` + `b0.bringup.runtime_config`；runner `--bringup`（默认 `sim_b0`），默认声纳 profile 与 3 个原生估计器二进制路径由 YAML 提供；`real_b0` 为 `planned` 占位，硬件 adapter 未实现 |
