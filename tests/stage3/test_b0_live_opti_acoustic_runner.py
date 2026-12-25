@@ -265,7 +265,7 @@ def test_feedback_patch_compiles_and_adds_pair_grace_diagnostics():
 
 
 def test_live_replanner_falls_back_when_live_overlay_blocks_pose_or_goal():
-    src = (ROOT / "stage3/live_nav2_replanner.py").read_text()
+    src = (ROOT / "src/b0/adapters/ros2/nav2_replanner_node.py").read_text()
     assert "pose_unsafe_live" in src
     assert "goal_unsafe_live" not in src
     assert "self.fallback_to_base(fallback_reason, g)" in src
