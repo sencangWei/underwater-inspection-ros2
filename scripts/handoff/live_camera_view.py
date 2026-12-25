@@ -1,8 +1,7 @@
-"""Show the live left stereo camera and Echo FLS image in OpenCV windows.
+"""Show the live stereo pair (left | right) in one OpenCV window.
 
-Run inside a container that shares the live simulation's network namespace and
-ROS domain, with DISPLAY pointing at the WSLg X server.  ESC or closing both
-windows exits.
+Run inside a container that shares the live simulation's IPC/network namespace
+and ROS domain, with DISPLAY pointing at the WSLg X server.
 """
 import numpy as np
 import rclpy
@@ -29,40 +28,53 @@ def _to_bgr(msg):
     return img.copy()
 
 
-class CameraView(Node):
+class StereoView(Node):
     def __init__(self):
         super().__init__('b0_live_camera_view')
-        self.names = ('B0 left camera', 'B0 Echo FLS')
-        for name in self.names:
-            cv2.namedWindow(name, cv2.WINDOW_NORMAL)
-        cv2.resizeWindow(self.names[0], 960, 540)
-        cv2.resizeWindow(self.names[1], 512, 512)
+        self.name = 'B0 stereo (left | right)'
+        cv2.namedWindow(self.name, cv2.WINDOW_NORMAL)
+        cv2.resizeWindow(self.name, 1280, 380)
+        self.left = None
+        self.right = None
         self.create_subscription(Image, '/bluerov2/stereo/left/image_color',
-                                 self.on_camera, qos_profile_sensor_data)
-        self.create_subscription(Image, '/bluerov2/optical_acoustic_fls/image',
-                                 self.on_fls, qos_profile_sensor_data)
+                                 self.on_left, qos_profile_sensor_data)
+        self.create_subscription(Image, '/bluerov2/stereo/right/image_color',
+                                 self.on_right, qos_profile_sensor_data)
 
-    def _show(self, name, msg):
+    def _update(self):
+        if self.left is None or self.right is None:
+            return
         try:
-            img = _to_bgr(msg)
-            if img is None:
-                return
-            cv2.imshow(name, img)
+            left = cv2.resize(self.left, (640, 360))
+            right = cv2.resize(self.right, (640, 360))
+            pair = np.hstack((left, right))
+            cv2.line(pair, (640, 0), (640, 360), (255, 255, 255), 1)
+            cv2.putText(pair, 'LEFT', (12, 28), cv2.FONT_HERSHEY_SIMPLEX, 0.8,
+                        (0, 255, 0), 2)
+            cv2.putText(pair, 'RIGHT', (652, 28), cv2.FONT_HERSHEY_SIMPLEX, 0.8,
+                        (0, 255, 0), 2)
+            cv2.imshow(self.name, pair)
             if cv2.waitKey(1) & 0xff == 27:  # ESC
                 rclpy.shutdown()
         except cv2.error:
             pass
 
-    def on_camera(self, msg):
-        self._show(self.names[0], msg)
+    def on_left(self, msg):
+        img = _to_bgr(msg)
+        if img is not None:
+            self.left = img
+            self._update()
 
-    def on_fls(self, msg):
-        self._show(self.names[1], msg)
+    def on_right(self, msg):
+        img = _to_bgr(msg)
+        if img is not None:
+            self.right = img
+            self._update()
 
 
 def main():
     rclpy.init()
-    node = CameraView()
+    node = StereoView()
     try:
         rclpy.spin(node)
     except (KeyboardInterrupt, ExternalShutdownException):

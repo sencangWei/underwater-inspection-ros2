@@ -82,9 +82,43 @@ Visualization Manager:
         Reliability Policy: Best Effort
         Value: /stage3/opti_acoustic/acoustic_map
       Value: true
+    - Class: rviz_default_plugins/PointCloud2
+      Name: 3D octomap occupied voxels
+      Enabled: true
+      Alpha: 1
+      Color Transformer: FlatColor
+      Color: 255; 170; 40
+      Decay Time: 0
+      Position Transformer: XYZ
+      Size (m): 0.08
+      Style: Flat Squares
+      Topic:
+        Depth: 3
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /b0/octomap_voxels
+      Value: true
+    - Class: rviz_default_plugins/PointCloud2
+      Name: Planning volume occupied voxels (static)
+      Enabled: true
+      Alpha: 1
+      Color Transformer: FlatColor
+      Color: 80; 200; 255
+      Decay Time: 0
+      Position Transformer: XYZ
+      Size (m): 0.06
+      Style: Flat Squares
+      Topic:
+        Depth: 3
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /b0/planning_volume_voxels
+      Value: true
     - Class: rviz_default_plugins/Map
       Name: Live octomap grid
-      Enabled: true
+      Enabled: false
       Alpha: 0.55
       Color Scheme: map
       Draw Behind: false

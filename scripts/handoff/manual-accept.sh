@@ -1,13 +1,19 @@
 #!/bin/bash
 # One-click live manual-control acceptance with visible windows (no web page):
 #   - Stonefish 3D GUI window (swap/present enabled; no headless skip flags)
-#   - RViz window on stage3_map (live clouds, octomap grid, path, reference, camera image)
-#   - OpenCV windows: left stereo camera + Echo FLS image
+#   - RViz window on stage3_map (live clouds, 3D octomap voxels, planning volume, path, TF)
+#   - OpenCV window: stereo pair (left | right) side by side
 #   - keyboard teleop in this terminal (writes /manual/command directly)
+#
+# Windows need WSLg GPU redirection (titles must NOT contain "WARN:COPY MODE").
+# If all windows were closed and the next launch shows COPY MODE, run
+#   wsl --shutdown
+# wait ~10 s, then start WSL again and relaunch this script.
 #
 # usage: manual-accept.sh [RUN_NAME] [DOMAIN] [extra runner args...]
 #        B0_ACCEPT_NO_TELEOP=1 ...   # start windows only, skip keyboard teleop
 #        B0_KEEP_RAW=1 ...           # keep evidence/phase3/<run>/raw (default: discard after exit)
+#        B0_MANUAL_SECONDS=900 ...   # run length in sim seconds (default 600)
 set -euo pipefail
 cd ~/underwater-inspection-ros2
 export DISPLAY="${DISPLAY:-:0}"
@@ -67,7 +73,7 @@ P=\"\$PWD/.local/stage3-humble/root\"
 export PYTHONPATH=\"\$P/opt/ros/humble/lib/python3.10/site-packages:\$P/opt/ros/humble/local/lib/python3.10/dist-packages:\${PYTHONPATH:-}\"
 export LD_LIBRARY_PATH=\"\$P/opt/ros/humble/lib:\$P/opt/ros/humble/lib/x86_64-linux-gnu:\$P/usr/lib/x86_64-linux-gnu:\$PWD/.local/stage2-svin2-acceptance/build:\$LD_LIBRARY_PATH\"
 export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONUNBUFFERED=1
-python3 stage3/run_b0_live_opti_acoustic.py $out --domain $domain --sonar-profile echo_omniscan3d --octomap-raytracing --record-truth --manual --manual-seconds 600 --blind-goal 7.0 0.2 --nav-volume $vol --global-map-backend sonar_graph --water-jerlov 0.10 --rtabmap-memory-thr 0 --rtabmap-time-thr 0 ${extra[*]:-}" >/dev/null
+python3 stage3/run_b0_live_opti_acoustic.py $out --domain $domain --sonar-profile echo_omniscan3d --octomap-raytracing --record-truth --manual --manual-seconds ${B0_MANUAL_SECONDS:-600} --blind-goal 7.0 0.2 --nav-volume $vol --global-map-backend sonar_graph --water-jerlov 0.10 --rtabmap-memory-thr 0 --rtabmap-time-thr 0 ${extra[*]:-}" >/dev/null
 if [ "${B0_KEEP_RAW:-0}" != 1 ]; then
   ( docker wait b0-echo-short >/dev/null 2>&1 || true; rm -rf "$PWD/$out/raw" ) >/dev/null 2>&1 &
 fi
@@ -92,17 +98,20 @@ docker run -d --rm --name b0-live-rviz --network container:b0-echo-short --ipc c
   rov-b0:rviz-humble bash -c 'source /opt/ros/humble/setup.bash; python3 /work/scripts/handoff/live_tf_relay.py >/tmp/relay.log 2>&1 & exec rviz2 -d /work/stage3/config/live-accept.rviz' >/dev/null
 docker cp -L /usr/lib/x86_64-linux-gnu/libXtst.so.6 b0-live-rviz:/tmp/libXtst.so.6 >/dev/null 2>&1 || true
 
-# 3) Camera + FLS OpenCV windows in the same network namespace
+# 3) Stereo (left | right) OpenCV window in the same network namespace
 docker run -d --rm --name b0-live-cam --network container:b0-echo-short --ipc container:b0-echo-short \
   --shm-size=256m --user "$(id -u):$(id -g)" \
   -v "$PWD:/work:ro" "${gpu_args[@]}" "${dds_env[@]}" \
   rov-b0:175 bash -c 'source /opt/ros/humble/setup.bash; exec python3 /work/scripts/handoff/live_camera_view.py' >/dev/null
 
+# 4) 3-D occupied voxels publisher (live octomap + static planning volume) inside sim container
+docker exec -d b0-echo-short bash -lc 'cd /home/awei/underwater-inspection-ros2; source /opt/ros/humble/setup.bash; source install/setup.bash; P="$PWD/.local/stage3-humble/root"; export PYTHONPATH="$P/opt/ros/humble/lib/python3.10/site-packages:$P/opt/ros/humble/local/lib/python3.10/dist-packages:${PYTHONPATH:-}"; export LD_LIBRARY_PATH="$P/opt/ros/humble/lib:$P/opt/ros/humble/lib/x86_64-linux-gnu:$P/usr/lib/x86_64-linux-gnu:$LD_LIBRARY_PATH"; export ROS_DOMAIN_ID='"$domain"' ROS_LOCALHOST_ONLY=1 RMW_IMPLEMENTATION=rmw_fastrtps_cpp FASTRTPS_DEFAULT_PROFILES_FILE=$PWD/stage1/config/fastdds.xml; python3 scripts/handoff/live_octomap_view.py > /tmp/octomap_view.log 2>&1'
+
 echo
 echo "=== windows started ==="
 echo "  Stonefish : 3D simulation window (WSLg)"
-echo "  RViz      : stage3_map live clouds / octomap grid / path"
-echo "  OpenCV    : B0 left camera  +  B0 Echo FLS"
+echo "  RViz      : stage3_map clouds + 3D octomap voxels + planning volume + path + TF"
+echo "  OpenCV    : B0 stereo (left | right)"
 echo "manual range (from start): forward -0.6..+1.95 m, right -0.7..+0.7 m, up/down -0.65..+0.45 m"
 echo "stop all  : docker rm -f b0-echo-short b0-live-rviz b0-live-cam"
 echo

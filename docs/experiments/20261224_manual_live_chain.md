@@ -82,11 +82,17 @@ bash scripts/handoff/manual-accept.sh                 # 默认 run ..._manual_ac
 - 脚本做的事：`--ipc=shareable` 启动仿真容器（GUI 不跳 swap/flush）→ 等待 live state → 起
   `rov-b0:rviz-humble`（与仿真容器共享 network+IPC 命名空间，`live_tf_relay.py` 把
   `/stage3/live_tf(_static)` 转发到 `/tf(_static)`，`rviz2 -d stage3/config/live-accept.rviz`）→
-  起 `rov-b0:175` 的 `live_camera_view.py`（`B0 left camera` + `B0 Echo FLS` 两个 OpenCV 窗口）→
+  起 `rov-b0:175` 的 `live_camera_view.py`（双目 `B0 stereo (left | right)` 单窗口左右并排）→
+  在仿真容器内起 `live_octomap_view.py`（订阅 `/stage3/map/octomap_full` 解码占据体素发 `/b0/octomap_voxels`，
+  并把实测规划体占据体素发 `/b0/planning_volume_voxels`）→
   在没有 TTY 或 `B0_ACCEPT_NO_TELEOP=1` 时保持终端等待（`Ctrl+C` 关闭全部容器）。
-- 窗口：`Stonefish Simulator`（3D 仿真）、`RViz`（`stage3_map`：实时融合/光学/声学点云、live octomap grid、规划路径、TF）、
-  `B0 left camera`（左目）、`B0 Echo FLS`（前向 FLS 图）。
+- 窗口：`Stonefish Simulator`（第三视角 3D 仿真）、`RViz`（`stage3_map`：实时融合/光学/声学点云、
+  三维占据栅格体素 `/b0/octomap_voxels` + 实测规划体 `/b0/planning_volume_voxels`、规划路径、TF）、
+  `B0 stereo (left | right)`（左目 | 右目并排）。不显示 Echo FLS 图窗。
 - 键盘（`scripts/handoff/live_manual_teleop.py`，直接写 `/manual/command`）：`W/S` 前后、`A/D` 右/左横移、
   `↑/↓` 上浮/下潜、`←/→` 转向、`空格` 全停、`G` 切自动巡检（Nav2 盲设目标）、`Q/Ctrl-C` 退出。
   同一键再按一次释放；限幅与手动范围同前（前 -0.6..+1.95 m、右 ±0.7 m、深 -0.65..+0.45 m）。
+- 运行时长：`B0_MANUAL_SECONDS=900 bash scripts/handoff/manual-accept.sh`（默认 600 s）。
+- WSLg 窗口标题若出现 `[WARN:COPY MODE]`，说明 WSLg 的 GPU 共享内存重定向失效（窗口内容不可见）：
+  先在 Windows 终端执行 `wsl --shutdown`，等约 10 s，再启动 WSL 并重跑脚本；正常标题不带该前缀。
 - 停止全部：`docker rm -f b0-echo-short b0-live-rviz b0-live-cam`（默认跑完后自动删 `raw`，`B0_KEEP_RAW=1` 保留）。
