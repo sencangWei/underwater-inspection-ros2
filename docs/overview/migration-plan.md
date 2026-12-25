@@ -82,12 +82,20 @@ experiments -> 允许引用以上模块，但运行时不反向引用 experiment
 | 0 基线/文档/清单 | 完成 | `migration-plan.md`、`naming-conventions.md`、`documentation-standards.md`、`dependency-inventory.md` |
 | 1 骨架与 contracts | 完成 | `src/b0/contracts/`；`tests/b0/test_contracts.py` |
 | 2 Echo 垂直切片 | 完成（参考实现） | `docs/overview/echo_vertical_slice.md`；golden replay 一致；尚未替换在线链路 |
-| 3 按领域迁移 | 进行中（核心层完成） | localization（Echo 位姿图/地图融合/回环链接）、mapping（volume/grid_astar/sonar_cloud/fls_free/fusion）、navigation（Planner3D/slab_filter + replanner 节点）、control（station_hold/horizontal_dob/approach_speed_guard/rolling_motion + canonical pilot 节点迁入 adapters/ros2）已迁，旧路径保留薄 shim；`export_*` 已迁 `tools/export/`；剩 `real_b0` 硬件 adapter，以及阶段 4/5 收尾（contracts 版本化、核心回归、docs 四分类、其余 tools 整理） |
+| 3 按领域迁移 | 完成（核心层） | localization、mapping（volume/grid_astar/sonar_cloud/fls_free/fusion）、navigation（Planner3D/slab_filter + replanner 节点）、control（station_hold/horizontal_dob/approach_speed_guard/rolling_motion + canonical pilot 节点）、adapters、bringup(sim) 均已迁入 `src/b0/`；`stage3` 旧入口按设计保留薄 shim；`export_*` 已迁 `tools/export/`；仅 `real_b0` 硬件 adapter 未实现 |
 | 传感器 profile 配置化 | 布局参数 + 读取/录制校验 + adapter 绑定 + runner 能力位完成 | `configs/sensors/{echo_omniscan3d,legacy}.yaml` + `sonar_layout_config`；`read_layout`/`fls_profile`/`sonar_mount`/adapter profile/runner 能力判断均按 YAML；坐标系统一 FLU；新增传感器类型仍需 adapter，原生二进制路径仍在 runner |
 | 扫描数据路径 image→SonarScan | 短程 3 对 + 宽域 1 对通过，宽域多轮待测 | 云节点 `--scan-topics`、`scan_matches_spec` 校验、`scan_body_points`；黄金等价测试（Echo/Omni）；runner `--sonar-scan-topics` 接线 + publish_ms 指标；短程 3 对 6/6 + 宽域 1 对 2/2 completed、0 loss、0 拒绝、真值无退化（见 `docs/experiments/20261225_scan_topics_ab.md`）；默认仍 image |
 | bringup 配置化 | 部分完成 | `configs/bringup/{sim_b0,real_b0}.yaml` + `b0.bringup.runtime_config`；runner `--bringup`（默认 `sim_b0`），默认声纳 profile 与 3 个原生估计器二进制路径由 YAML 提供；`real_b0` 为 `planned` 占位，硬件 adapter 未实现 |
 | 4 冻结核心 | 完成（基线） | 核心层 import 检查 + image/scan 黄金等价 + `contracts.CONTRACTS_VERSION="1.0"` + `tests/b0/test_core_regression.py` 跨层冒烟；破坏性接口改动须 bump 版本并跑 `tests/b0` |
-| 5 清理归档 | 基本完成 | 测试/审计/探针已搬（含 stage4 10 个 `audit_*`）；旧路径已更新；`tools/export/` 已建；docs 四分类完成（overview/runbooks/experiments/decisions/templates/legacy + ADR 0001/0002）；剩 `score_*`/`plot_*` 等 tools 细化（可选） |
+| 5 清理归档 | 完成 | 测试/审计/探针已搬（含 stage4 10 个 `audit_*`）；旧路径已更新；`tools/export/` 已建；docs 四分类完成（overview/runbooks/experiments/decisions/templates/legacy + ADR 0001/0002）；`score_*`/`plot_*` 归 `tools/` 为可选细化 |
+
+## 剩余事项（固定清单，2026-12-25 冻结）
+
+迁移计划 0–5 阶段本身均已完成；`stage3` 旧入口按设计保留薄包装，不再改动。之后只剩 3 项，不再增加：
+
+1. **`real_b0` 真实硬件 bringup**（`configs/bringup/real_b0.yaml` 保持 `status: planned`）：缺真实声纳/相机/IMU/推进器驱动与硬件，当前环境无法实现。
+2. **可选清理**：`stage3/score_*.py`、`stage3/plot_*.py`（17 个离线评分/画图脚本）迁到 `tools/score|plot`；不影响核心分层与运行。
+3. **可选验证**：宽域 image↔SonarScan A/B 再加重复对（目前短程 3 对 + 宽域 1 对）；不改变默认路径。
 
 ## 阶段 0：基线与清单（不改变运行行为）
 
