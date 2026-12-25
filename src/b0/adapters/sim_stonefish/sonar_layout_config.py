@@ -20,6 +20,9 @@ import yaml
 REPO_ROOT = Path(__file__).resolve().parents[4]
 CONFIG_DIR = REPO_ROOT / "configs" / "sensors"
 
+# Body gauge shared by stage3 odometry and SonarScan (x forward, y left, z up).
+BODY_FRAME_ID = "b0_base_link_flu"
+
 _FLS_NAME = "optical_acoustic_fls"
 
 _POSITIVE_FLOATS = (
@@ -90,11 +93,15 @@ def _parse_sensor(raw, where: str, *, rate_hz: float | None = None) -> dict:
         raise ValueError(f"{where}: sensor entry must be a mapping")
     spec = {
         "name": _text(_require(raw, "name", where), "name", where),
+        "sensor_id": _text(_require(raw, "sensor_id", where), "sensor_id", where),
         "topic": _text(_require(raw, "topic", where), "topic", where),
+        "scan_topic": _text(_require(raw, "scan_topic", where), "scan_topic", where),
         "role": _text(_require(raw, "role", where), "role", where),
         "beams": _int(_require(raw, "beams", where), "beams", where),
         "bins": _int(_require(raw, "bins", where), "bins", where),
     }
+    if not spec["scan_topic"].startswith("/"):
+        raise ValueError(f"{where}: scan_topic must be an absolute ROS topic")
     for key in _POSITIVE_FLOATS:
         spec[key] = _float(_require(raw, key, where), key, where, positive=True)
     if spec["range_max_m"] <= spec["range_min_m"]:
@@ -160,17 +167,81 @@ def load_profile(profile: str, *, rate_hz: float | None = None,
     if not isinstance(raw_sensors, list) or not raw_sensors:
         raise ValueError(f"{path}: sensors must be a non-empty list")
     sensors = []
-    seen = set()
+    seen_names = set()
+    seen_ids = set()
+    seen_topics = set()
     for index, raw in enumerate(raw_sensors):
         override = rate_hz if index == 0 else None
         spec = _parse_sensor(raw, f"{path}:sensors[{index}]", rate_hz=override)
-        if spec["name"] in seen:
+        if spec["name"] in seen_names:
             raise ValueError(f"{path}: duplicate sensor name {spec['name']!r}")
-        seen.add(spec["name"])
+        if spec["sensor_id"] in seen_ids:
+            raise ValueError(f"{path}: duplicate sensor_id {spec['sensor_id']!r}")
+        if spec["scan_topic"] in seen_topics:
+            raise ValueError(f"{path}: duplicate scan_topic {spec['scan_topic']!r}")
+        seen_names.add(spec["name"])
+        seen_ids.add(spec["sensor_id"])
+        seen_topics.add(spec["scan_topic"])
         sensors.append(spec)
     if sensors[0]["name"] != _FLS_NAME:
         raise ValueError(f"{path}: first sensor must be {_FLS_NAME!r}")
     return {"profile": profile, "allow_any_rate": allow_any_rate, "sensors": sensors}
 
 
-__all__ = ["CONFIG_DIR", "load_profile", "profile_names", "REPO_ROOT"]
+def scan_topic_for(sensor_id: str, *, profile: str | None = None) -> str:
+    """Return the canonical SonarScan topic for ``sensor_id`` from the YAML profiles."""
+    for name in ([profile] if profile else profile_names()):
+        for spec in load_profile(name)["sensors"]:
+            if spec["sensor_id"] == sensor_id:
+                return spec["scan_topic"]
+    raise ValueError(f"no sonar profile defines sensor_id {sensor_id!r}")
+
+
+def sensor_profile(sensor_id: str, *, profile: str | None = None):
+    """Build the canonical ``SensorProfile`` for ``sensor_id`` from YAML.
+
+    Directions and mount use the body FLU gauge shared by stage3 odometry and
+    ``SonarScan`` (x forward, y left, z up): the YAML FRD mount is mapped
+    through ``diag(1, -1, -1)`` and its rotation is converted to the
+    equivalent euler angles in that gauge.
+    """
+    import numpy as np
+    from scipy.spatial.transform import Rotation
+
+    from b0.contracts import SensorProfile
+
+    flip = np.diag([1.0, -1.0, -1.0])
+    for name in ([profile] if profile else profile_names()):
+        for spec in load_profile(name)["sensors"]:
+            if spec["sensor_id"] != sensor_id:
+                continue
+            mount_flu = flip @ np.asarray(spec["xyz"], dtype=float)
+            rotation_flu = Rotation.from_matrix(
+                flip @ Rotation.from_euler("xyz", spec["rpy"]).as_matrix())
+            rpy = tuple(0.0 if abs(float(v)) < 1e-12 else float(v)
+                        for v in rotation_flu.as_euler("xyz"))
+            vertical_hw_deg = spec["hardware_vertical_fov_deg"]
+            return SensorProfile(
+                sensor_id=sensor_id,
+                sensor_type="sonar",
+                topic=spec["topic"],
+                frame_id=BODY_FRAME_ID,
+                source_frame_id="bluerov2/" + spec["name"],
+                beams=spec["beams"],
+                bins=spec["bins"],
+                rate_hz=spec["rate_hz"],
+                horizontal_fov_rad=radians(spec["horizontal_fov"]),
+                vertical_fov_rad=radians(spec["vertical_fov"]),
+                range_min_m=spec["range_min"],
+                range_max_m=spec["range_max"],
+                mount_xyz_m=tuple(float(v) for v in mount_flu),
+                mount_rpy_rad=rpy,
+                hardware_vertical_fov_rad=(None if vertical_hw_deg is None
+                                           else radians(vertical_hw_deg)),
+                hardware_rate_hz=spec["hardware_rate_hz"],
+            )
+    raise ValueError(f"no sonar profile defines sensor_id {sensor_id!r}")
+
+
+__all__ = ["BODY_FRAME_ID", "CONFIG_DIR", "load_profile", "profile_names",
+           "REPO_ROOT", "scan_topic_for", "sensor_profile"]

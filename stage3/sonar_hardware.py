@@ -55,6 +55,8 @@ class FlsSpec:
     hardware_range_max_m: float | None = None
     hardware_vertical_fov_deg: float | None = None
     hardware_rate_hz: float | None = None
+    sensor_id: str = ''
+    scan_topic: str = ''
 
     @property
     def frame(self):
@@ -82,7 +84,8 @@ class FlsSpec:
                     rpy_base_frd_deg=[round(v * 180. / pi, 6) for v in self.rpy],
                     gain=self.gain,
                     noise=dict(multiplicative=self.noise_multiplicative,
-                               additive=self.noise_additive))
+                               additive=self.noise_additive),
+                    sensor_id=self.sensor_id, scan_topic=self.scan_topic)
 
 
 @dataclass(frozen=True)

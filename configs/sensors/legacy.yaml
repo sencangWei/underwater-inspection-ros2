@@ -6,7 +6,9 @@ description: Legacy 128-beam / 90 deg vertical fan diagnostic.
 allow_any_rate: true
 sensors:
   - name: optical_acoustic_fls
+    sensor_id: legacy
     topic: /bluerov2/optical_acoustic_fls/image
+    scan_topic: /b0/sensors/sonar/legacy/scan
     role: forward
     beams: 128
     bins: 256

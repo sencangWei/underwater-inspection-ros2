@@ -40,7 +40,12 @@ experiments -> 允许引用以上模块，但运行时不反向引用 experiment
 - 目录整理只完成了一部分：测试 → `tests/stage3/`（152 个 test 文件），36 个 `audit_*.py` → `experiments/audits/`，16 个探针 → `experiments/probes/`；`stage4/audit_*.py` 还有 10 个未搬；`tools/` 只有 `build/`；文档四分类未做。
 - 传感器布局 profile 已配置化（2026-12-25）：`configs/sensors/{echo_omniscan3d,legacy}.yaml` 是唯一数据源，由 `b0.adapters.sim_stonefish.sonar_layout_config` 校验加载，`stage3/sonar_hardware.py` 只负责读写 Stonefish 场景 XML；改安装位姿/FOV/量程/频率只改 YAML（`tests/b0/test_sonar_layout_config.py` 验证）。
   `read_layout`、`fls_profile.recording/validate_topics/validate/prepare` 和 `live_opti_acoustic_cloud.sonar_mount` 都改为遍历 `configs/sensors/*.yaml`，不再写死 Echo/legacy；新增一个 YAML profile 无需改代码即可识别（`test_new_yaml_profile_is_recognised_without_code_change`）。
-  仍待拆：`live_opti_acoustic_cloud.py` 只对前向 FLS 支持 `SonarScan` 话题（其余仍订阅 Stonefish Image 并用 `fls_peaks` 解码）；runner 的 `--sonar-profile == 'echo_omniscan3d'` 分支与 SVIn2 原生声纳因子二进制选择仍按 Echo 名字判断。
+- 适配器 profile 已绑定 YAML（2026-12-25）：YAML 每个 sensor 新增 `sensor_id`/`scan_topic`；`echo_profile()` / `omni_profile()` 由 `sonar_layout_config.sensor_profile()` 构造，`echo_node` 默认 scan topic 从 YAML 读取；改 YAML 的 mount/FOV 会同步到 adapter（`test_adapters_build_profiles_from_yaml`）。
+- 坐标系约定统一为 body FLU（x 前 / y 左 / z 上，与 stage3 odometry 同基准）：`SensorProfile`/`SonarScan` 注释、`BODY_FRAME_ID=b0_base_link_flu` 与 adapter 同步；旧的 `b0_base_link_frd` 命名删除。
+- 云节点消费扫描的边界校验：`scan_matches_spec()` 逐项比对 sensor_id / frame_id / beams / bins / FOV / 量程 / mount（位置+旋转矩阵），不匹配计入 `*_profile_rejected` 并丢弃；前向 FLS 与 Omni 共用 `scan_body_points()`。
+- 云节点新增 `--scan-topics`：所有 layout 传感器改订阅 YAML 里的 `scan_topic`（Omni 走 `omni_scan()` 校验后入 pending）；`--echo-scan-topic` 保留兼容；默认仍是 raw Image 路径，runner 未切默认。
+- 黄金等价测试 `tests/b0/test_sonar_scan_equivalence.py`：同一帧 Image 走 image 路径与 adapter→SonarScan→ROS 往返路径，body 点云在 1e-4 m 内一致（Echo + Omni port/stbd），并验证 profile 不匹配被拒绝。
+- 仍待做：runner 接线 `--scan-topics`（启动 omni_node 并传参）、实测延迟/帧数/CPU 与多轮 A/B；runner 的 `--sonar-profile == 'echo_omniscan3d'` 分支与 SVIn2 原生声纳因子二进制选择仍按 Echo 名字判断。
 - 核心层依赖守卫已加：`tests/b0/test_architecture_dependencies.py` 静态检查 `contracts/localization/mapping/navigation/control` 不 import `b0.adapters`、`b0.bringup`、`stage1~4`、`sonar_hardware`、`rclpy` 等。
 
 ## 换传感器只换配置：验收定义
@@ -52,7 +57,7 @@ experiments -> 允许引用以上模块，但运行时不反向引用 experiment
 3. 仿真 ↔ 实机（或换仿真器）= 只改 `bringup` 配置与 `adapters/`。
 4. 用测试证明：核心层 import 检查（不得 import `adapters`、`stage*`、仿真器）+ golden replay / 回归测试通过。
 
-当前差距：第 2 条已满足（改安装位姿/FOV/量程/频率只改 `configs/sensors/*.yaml`）；第 1 条大部分满足（同类型 Stonefish FLS 新增 profile 只是 YAML，识别/录制校验/场景读取均不再改代码；但新增不同种类传感器仍要写 adapter，且 `live_opti_acoustic_cloud.py` 除前向 FLS 外仍自行解码 Image、runner 仍按 Echo 名字分支）；第 3 条不满足（无 `bringup`）；第 4 条已有 `contracts` + Echo golden replay + 核心层 import 检查（`tests/b0/test_architecture_dependencies.py`）。
+当前差距：第 2 条已满足（改安装位姿/FOV/量程/频率只改 `configs/sensors/*.yaml`，adapter 的 `SensorProfile` 自动跟随）；第 1 条大部分满足（同类型 Stonefish FLS 新增 profile 只是 YAML：识别/录制校验/场景读取/adapter profile 均不再改代码；云节点 `--scan-topics` 可按 layout 订阅所有传感器的 `SonarScan`；但新增不同种类传感器仍要写 adapter，runner 尚未接线 scan-topics 模式且仍按 Echo 名字分支）；第 3 条不满足（无 `bringup`）；第 4 条已有 `contracts` + Echo golden replay + 核心层 import 检查 + image/scan 黄金等价测试。
 
 ## 补充操作规则（2026-12-25）
 
@@ -70,8 +75,9 @@ experiments -> 允许引用以上模块，但运行时不反向引用 experiment
 | 1 骨架与 contracts | 完成 | `src/b0/contracts/`；`tests/b0/test_contracts.py` |
 | 2 Echo 垂直切片 | 完成（参考实现） | `docs/architecture/echo_vertical_slice.md`；golden replay 一致；尚未替换在线链路 |
 | 3 按领域迁移 | 进行中 | localization 部分完成（Echo 位姿图/地图融合/回环链接）；mapping/navigation/control/bringup 未迁 |
-| 传感器 profile 配置化 | 布局参数 + 读取/录制校验完成 | `configs/sensors/{echo_omniscan3d,legacy}.yaml` + `sonar_layout_config`；`read_layout`/`fls_profile`/`sonar_mount` 已按 YAML 遍历；新增传感器类型仍需 adapter，cloud 其余传感器仍解码 Image，runner 仍有 Echo 分支 |
-| 4 冻结核心 | 进行中 | 已加核心层 import 检查（`test_architecture_dependencies.py`）；contracts 未版本化、无核心回归套件 |
+| 传感器 profile 配置化 | 布局参数 + 读取/录制校验 + adapter 绑定完成 | `configs/sensors/{echo_omniscan3d,legacy}.yaml` + `sonar_layout_config`；`read_layout`/`fls_profile`/`sonar_mount`/adapter profile 均按 YAML；坐标系统一 FLU；新增传感器类型仍需 adapter，runner 仍有 Echo 分支 |
+| 扫描数据路径 image→SonarScan | 核心侧完成，runner 未接线 | 云节点 `--scan-topics`、`scan_matches_spec` 校验、`scan_body_points`；黄金等价测试（Echo/Omni）；默认仍 image，延迟/A-B 未测 |
+| 4 冻结核心 | 进行中 | 已加核心层 import 检查 + image/scan 黄金等价测试；contracts 未版本化、无核心回归套件 |
 | 5 清理归档 | 部分 | 测试/审计/探针已搬；docs 分类、tools 整理、`stage4/audit_*`（10 个）未做；11 个被跟踪文件里仍有 19 处旧路径 |
 
 ## 阶段 0：基线与清单（不改变运行行为）

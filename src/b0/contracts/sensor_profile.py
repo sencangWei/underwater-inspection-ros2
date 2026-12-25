@@ -22,10 +22,11 @@ def _finite_tuple3(value: Tuple3, name: str) -> None:
 class SensorProfile:
     """Immutable description of one simulated or real sensor.
 
-    ``mount_xyz_m`` is the phase-centre position in the vehicle body FRD frame;
-    beam directions in :class:`b0.contracts.SonarScan` are also expressed in
-    the body FRD frame.  ``mount_rpy_rad`` records the raw mount orientation
-    used by the adapter to produce those directions.
+    ``mount_xyz_m`` is the phase-centre position in the vehicle body FLU
+    frame (x forward, y left, z up), the same gauge as stage3 odometry.  Beam
+    directions in :class:`b0.contracts.SonarScan` are expressed in that same
+    body FLU frame.  ``mount_rpy_rad`` is the adapter mount rotation in that
+    frame (scipy euler ``xyz``), applied to the sensor-local beam directions.
     """
 
     sensor_id: str

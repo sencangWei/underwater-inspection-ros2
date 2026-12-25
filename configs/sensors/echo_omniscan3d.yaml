@@ -12,7 +12,9 @@ description: >-
   12 deg down.
 sensors:
   - name: optical_acoustic_fls
+    sensor_id: echo
     topic: /bluerov2/optical_acoustic_fls/image
+    scan_topic: /b0/sensors/sonar/echo/scan
     role: forward_echo
     beams: 256
     bins: 256
@@ -31,7 +33,9 @@ sensors:
     hardware_vertical_fov_deg: 20.0
     hardware_rate_hz: 25.0
   - name: omniscan3d_port
+    sensor_id: omniscan3d_port
     topic: /bluerov2/omniscan3d/port/image
+    scan_topic: /b0/sensors/sonar/omniscan3d_port/scan
     role: omniscan3d_port_side_scan
     beams: 128
     bins: 256
@@ -49,7 +53,9 @@ sensors:
     hardware_range_max_m: 150.0
     hardware_rate_hz: 20.0
   - name: omniscan3d_stbd
+    sensor_id: omniscan3d_stbd
     topic: /bluerov2/omniscan3d/stbd/image
+    scan_topic: /b0/sensors/sonar/omniscan3d_stbd/scan
     role: omniscan3d_stbd_side_scan
     beams: 128
     bins: 256

@@ -105,7 +105,7 @@ ROS 2 包名（后续如需拆多个包）使用小写 `snake_case`，以 `b0_` 
   - `/b0/mapping/map_update`
   - `/b0/navigation/path`
 - 新节点名：`b0_<role>_<instance>`，例如 `b0_feedback_contract`、`b0_live_cloud`。
-- 新坐标系：`b0_map`、`b0_odom`、`b0_base_link`、`b0_echo_link`、`b0_omniscan_port_link`、`b0_omniscan_stbd_link`；旧 frame 在兼容层保留映射。
+- 新坐标系：`b0_map`、`b0_odom`、`b0_base_link_flu`（x 前/y 左/z 上，与 stage3 odometry 同一 FLU 基准；`SonarScan` 的波束方向和 `SensorProfile.mount_xyz_m`/`mount_rpy_rad` 都用这个 frame）、`b0_echo_link`、`b0_omniscan_port_link`、`b0_omniscan_stbd_link`；旧 frame 在兼容层保留映射。
 - topic 使用小写 `snake_case`，禁止空格、中文和临时版本后缀（如 `_v2_new_final`）。
 
 ## 6. 配置、文档和证据命名

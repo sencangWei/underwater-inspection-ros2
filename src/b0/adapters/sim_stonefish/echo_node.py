@@ -29,9 +29,10 @@ from b0.contracts import SonarScan
 from b0.localization.compat import to_legacy_echo_measurements
 
 from b0.adapters.sim_stonefish.echo_adapter import decode_echo_message, echo_profile
+from b0.adapters.sim_stonefish.sonar_layout_config import scan_topic_for
 
 
-DEFAULT_SCAN_TOPIC = "/b0/sensors/sonar/echo/scan"
+DEFAULT_SCAN_TOPIC = scan_topic_for("echo")
 
 
 def _percentile(values: list[float], p: float) -> float | None:

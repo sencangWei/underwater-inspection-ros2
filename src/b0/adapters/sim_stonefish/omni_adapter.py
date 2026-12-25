@@ -8,48 +8,30 @@ Echo adapter, but supplies the Omni-specific profiles and standard topics.
 
 from __future__ import annotations
 
-from math import cos, pi, radians, sin
 from typing import Any
 
 import numpy as np
-from scipy.spatial.transform import Rotation
 
 from b0.contracts import SensorProfile, SonarScan
 
 from .echo_adapter import decode_echo_message
+from .sonar_layout_config import BODY_FRAME_ID, load_profile, scan_topic_for, sensor_profile
 
-OMNISCAN3D_TOPICS = (
-    "/bluerov2/omniscan3d/port/image",
-    "/bluerov2/omniscan3d/stbd/image",
-)
-OMNISCAN3D_SCAN_TOPICS = (
-    "/b0/sensors/sonar/omniscan3d_port/scan",
-    "/b0/sensors/sonar/omniscan3d_stbd/scan",
-)
 OMNISCAN_SIDES = ("port", "stbd")
-OMNI_BODY_FRAME_ID = "b0_base_link_frd"
-OMNI_MOUNT_XYZ_BODY = (0.0, 0.0, -0.22)
+OMNI_BODY_FRAME_ID = BODY_FRAME_ID
+OMNISCAN_LAYOUT_PROFILE = "echo_omniscan3d"
 
 
-def _side_rpy(side: str) -> tuple[float, float, float]:
-    if side == "port":
-        lateral = -1.0
-    elif side == "stbd":
-        lateral = 1.0
-    else:
-        raise ValueError("side must be port or stbd")
-    yaw = radians(45.0)
-    tilt = radians(12.0)
-    horizontal = np.array([sin(yaw), lateral * cos(yaw), 0.0])
-    boresight = cos(tilt) * horizontal + sin(tilt) * np.array([0.0, 0.0, 1.0])
-    boresight /= np.linalg.norm(boresight)
-    up = np.array([0.0, 0.0, -1.0])
-    x_axis = up - np.dot(up, boresight) * boresight
-    x_axis /= np.linalg.norm(x_axis)
-    y_axis = np.cross(boresight, x_axis)
-    rotation = np.column_stack([x_axis, y_axis, boresight])
-    euler = Rotation.from_matrix(rotation).as_euler("xyz")
-    return tuple(0.0 if abs(float(v)) < 1e-12 else float(v) for v in euler)
+def _omni_spec(side: str) -> dict:
+    for spec in load_profile(OMNISCAN_LAYOUT_PROFILE)["sensors"]:
+        if spec["sensor_id"] == f"omniscan3d_{side}":
+            return spec
+    raise ValueError(f"no omniscan3d sensor for side {side!r}")
+
+
+OMNISCAN3D_TOPICS = tuple(_omni_spec(side)["topic"] for side in OMNISCAN_SIDES)
+OMNISCAN3D_SCAN_TOPICS = tuple(
+    scan_topic_for(f"omniscan3d_{side}") for side in OMNISCAN_SIDES)
 
 
 def omni_profile(side: str) -> SensorProfile:
@@ -57,25 +39,7 @@ def omni_profile(side: str) -> SensorProfile:
     side = str(side).lower()
     if side not in OMNISCAN_SIDES:
         raise ValueError("side must be port or stbd")
-    index = OMNISCAN_SIDES.index(side)
-    return SensorProfile(
-        sensor_id=f"omniscan3d_{side}",
-        sensor_type="sonar",
-        topic=OMNISCAN3D_TOPICS[index],
-        frame_id=OMNI_BODY_FRAME_ID,
-        source_frame_id=f"bluerov2/omniscan3d_{side}",
-        beams=128,
-        bins=256,
-        rate_hz=10.0,
-        horizontal_fov_rad=radians(90.0),
-        vertical_fov_rad=radians(0.8),
-        range_min_m=0.5,
-        range_max_m=30.0,
-        mount_xyz_m=OMNI_MOUNT_XYZ_BODY,
-        mount_rpy_rad=_side_rpy(side),
-        hardware_vertical_fov_rad=None,
-        hardware_rate_hz=20.0,
-    )
+    return sensor_profile(f"omniscan3d_{side}")
 
 
 def omni_profiles() -> dict[str, SensorProfile]:

@@ -11,12 +11,12 @@ from .sensor_profile import SensorProfile
 
 @dataclass(frozen=True, slots=True)
 class SonarScan:
-    """One decoded sonar scan in the vehicle body FRD frame.
+    """One decoded sonar scan in the vehicle body FLU frame.
 
     Arrays have shape ``(profile.beams,)``.  ``ranges_m`` is ``nan`` for a
     beam with no valid return; ``azimuth_rad`` and ``elevation_rad`` describe
-    the beam direction in body FRD, and ranges are measured from the sonar
-    phase centre (``profile.mount_xyz_m``).
+    the beam direction in body FLU (x forward, y left, z up), and ranges are
+    measured from the sonar phase centre (``profile.mount_xyz_m``).
     """
 
     sensor_id: str

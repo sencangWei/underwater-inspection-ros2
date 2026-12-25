@@ -9,7 +9,7 @@ def test_sensor_profile_validates_and_has_stable_fields():
         sensor_id="echo",
         sensor_type="sonar",
         topic="/echo/image",
-        frame_id="b0_base_link_frd",
+        frame_id="b0_base_link_flu",
         beams=256,
         bins=256,
         rate_hz=10.0,
@@ -32,7 +32,7 @@ def test_sonar_scan_copies_and_validates_arrays():
     scan = SonarScan(
         sensor_id="echo",
         stamp_ns=123,
-        frame_id="b0_base_link_frd",
+        frame_id="b0_base_link_flu",
         ranges_m=ranges,
         azimuth_rad=np.zeros(3),
         elevation_rad=np.zeros(3),

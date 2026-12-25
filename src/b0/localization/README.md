@@ -20,7 +20,7 @@
 
 ## 输入/输出契约
 
-- 输入：`b0.contracts.SonarScan`（body FRD 波束方向、距离、强度、可选 `SensorProfile.mount_xyz_m`），以及外部提供的 SE(2) 原始位姿；
+- 输入：`b0.contracts.SonarScan`（body FLU 波束方向、距离、强度、可选 `SensorProfile.mount_xyz_m`），以及外部提供的 SE(2) 原始位姿；
 - 输出：关键帧点云、ICP 回环测量、`LoopClosure` 边、优化后的 SE(2) 位姿数组（`x_m, y_m, yaw_rad`）、在线 tracker 的 `EchoMapCorrection`（`stage3_map → stage3_odom` 的 FLU SE(2) 修正），以及融合后的 canonical `stage3_map → stage3_odom` 修正。
 
 ## 验证

@@ -59,7 +59,7 @@ def test_echo_subscription_publishes_sonar_scan_and_calls_on_scan():
         assert len(received_hook) >= 1
         assert len(received_msgs) >= 1
         ros_scan = received_msgs[-1]
-        assert ros_scan.header.frame_id == "b0_base_link_frd"
+        assert ros_scan.header.frame_id == "b0_base_link_flu"
         assert ros_scan.header.stamp.sec == 7
         assert ros_scan.header.stamp.nanosec == 123
         assert ros_scan.profile.sensor_id == "echo"

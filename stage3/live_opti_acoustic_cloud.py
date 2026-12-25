@@ -76,6 +76,43 @@ def sonar_mount(scene):
     return FLIP.apply(xyz), FLIP * Rotation.from_euler('xyz', angles)
 
 
+def scan_matches_spec(scan, spec):
+    """True when a received SonarScan describes the scene sensor ``spec``."""
+    profile = scan.profile
+    if profile is None or profile.sensor_id != spec.sensor_id:
+        return False
+    if scan.frame_id != profile.frame_id:
+        return False
+    if (profile.beams, profile.bins) != (spec.beams, spec.bins):
+        return False
+    for got, want in (
+            (profile.horizontal_fov_rad, np.deg2rad(spec.horizontal_fov)),
+            (profile.vertical_fov_rad, np.deg2rad(spec.vertical_fov)),
+            (profile.range_min_m, spec.range_min),
+            (profile.range_max_m, spec.range_max)):
+        if got is None or not np.isclose(float(got), float(want), atol=1e-6):
+            return False
+    mount_xyz, mount_rpy = sonar_hardware.mount(spec)
+    if not np.allclose(np.asarray(profile.mount_xyz_m, dtype=float), mount_xyz, atol=1e-5):
+        return False
+    return np.allclose(Rotation.from_euler('xyz', profile.mount_rpy_rad).as_matrix(),
+                       mount_rpy.as_matrix(), atol=1e-5)
+
+
+def scan_body_points(scan):
+    """Body-FLU points (relative to the sensor phase centre) from a SonarScan."""
+    valid = scan.valid_mask
+    az = scan.azimuth_rad[valid]
+    el = scan.elevation_rad[valid]
+    rng = scan.ranges_m[valid]
+    directions = np.column_stack((
+        np.cos(el) * np.cos(az),
+        np.cos(el) * np.sin(az),
+        np.sin(el),
+    ))
+    return directions * rng[:, None]
+
+
 def fan_directions(beams=BEAMS, fan=FAN):
     # Native Stonefish partitions the fan into <=20° pinhole subviews,
     # using the widest view's projection for all of them.
@@ -175,10 +212,11 @@ def optical_points(cloud):
 
 
 class LiveCloud(Node):
-    def __init__(self, scene, voxel_m=VOXEL_M, echo_scan_topic=None):
+    def __init__(self, scene, voxel_m=VOXEL_M, echo_scan_topic=None, scan_topics=False):
         super().__init__('stage3_live_opti_acoustic')
         self.echo_scan_topic = echo_scan_topic
-        self.echo_source = 'scan' if echo_scan_topic else 'image'
+        self.scan_topics = bool(scan_topics)
+        self.echo_source = 'scan' if (echo_scan_topic or self.scan_topics) else 'image'
         if not isfinite(voxel_m) or voxel_m<=0:
             raise ValueError('voxel size must be positive and finite')
         self.voxel_m=voxel_m
@@ -197,15 +235,27 @@ class LiveCloud(Node):
         self.input_fls_ns = self.fls_source_ns = self.optical_ns = 0
         self.optical = self.fls_pose_bracket = None
         self.last_acoustic = self.last_fused = self.last_omni = None
-        if echo_scan_topic:
+        if echo_scan_topic or self.scan_topics:
             from b0_msgs.msg import SonarScan as RosSonarScan
 
+            fls_scan_topic = echo_scan_topic or self.fls.scan_topic
+            if not fls_scan_topic:
+                raise ValueError('layout forward FLS has no scan_topic')
             self.create_subscription(
-                RosSonarScan, echo_scan_topic, self.echo_scan, 10)
+                RosSonarScan, fls_scan_topic, self.echo_scan, 10)
         else:
             self.create_subscription(Image, self.fls.topic, self.image, qos_profile_sensor_data)
         for index, spec in enumerate(self.omni_specs):
-            self.create_subscription(Image, spec.topic, partial(self.omni_image, index), qos_profile_sensor_data)
+            if self.scan_topics:
+                from b0_msgs.msg import SonarScan as RosSonarScan
+
+                if not spec.scan_topic:
+                    raise ValueError(f'{spec.name}: layout sensor has no scan_topic')
+                self.create_subscription(
+                    RosSonarScan, spec.scan_topic, partial(self.omni_scan, index), 10)
+            else:
+                self.create_subscription(Image, spec.topic, partial(self.omni_image, index),
+                                         qos_profile_sensor_data)
         self.create_subscription(Odometry, ADMITTED_ODOM, self.odom, qos_profile_sensor_data)
         self.create_subscription(PointCloud2, OPTICAL, self.on_optical, qos_profile_sensor_data)
         self.tf = Buffer(node=self)
@@ -264,27 +314,18 @@ class LiveCloud(Node):
         except Exception:
             self.counts['fls_rejected'] += 1
             return
+        if not scan_matches_spec(scan, self.fls):
+            self.counts['fls_profile_rejected'] += 1
+            return
         tick = int(scan.stamp_ns)
         if tick <= self.input_fls_ns:
             self.counts['fls_rejected'] += 1
             return
         self.input_fls_ns = tick
-        valid = scan.valid_mask
-        if not valid.any():
+        if not scan.valid_mask.any():
             self.counts['fls_no_return'] += 1
             return
-        az = scan.azimuth_rad[valid]
-        el = scan.elevation_rad[valid]
-        rng = scan.ranges_m[valid]
-        directions = np.column_stack((
-            np.cos(el) * np.cos(az),
-            np.cos(el) * np.sin(az),
-            np.sin(el),
-        ))
-        points = directions * rng[:, None]
-        arm = (np.asarray(scan.profile.mount_xyz_m, dtype=float)
-               if scan.profile is not None else self.sonar_p)
-        self.pending[tick] = arm + points
+        self.pending[tick] = self.sonar_p + scan_body_points(scan)
         if len(self.pending) > 64:
             self.pending.popitem(last=False)
             self.counts['fls_without_pose'] += 1
@@ -307,6 +348,34 @@ class LiveCloud(Node):
             return
         p, r = self.omni_mounts[index]
         self.omni_pending[index][tick] = p + r.apply(points)
+        if len(self.omni_pending[index]) > 64:
+            self.omni_pending[index].popitem(last=False)
+            self.counts[f'omni_{spec.name}_without_pose'] += 1
+        self.integrate_omni(index)
+
+    def omni_scan(self, index, msg):
+        spec = self.omni_specs[index]
+        self.counts[f'omni_{spec.name}_received'] += 1
+        try:
+            from b0.adapters.ros2.scan_codec import from_ros_message
+
+            scan = from_ros_message(msg)
+        except Exception:
+            self.counts[f'omni_{spec.name}_rejected'] += 1
+            return
+        if not scan_matches_spec(scan, spec):
+            self.counts[f'omni_{spec.name}_profile_rejected'] += 1
+            return
+        tick = int(scan.stamp_ns)
+        if tick <= self.omni_input_ns[index]:
+            self.counts[f'omni_{spec.name}_rejected'] += 1
+            return
+        self.omni_input_ns[index] = tick
+        if not scan.valid_mask.any():
+            self.counts[f'omni_{spec.name}_no_return'] += 1
+            return
+        p, _ = self.omni_mounts[index]
+        self.omni_pending[index][tick] = p + scan_body_points(scan)
         if len(self.omni_pending[index]) > 64:
             self.omni_pending[index].popitem(last=False)
             self.counts[f'omni_{spec.name}_without_pose'] += 1
@@ -412,9 +481,12 @@ def main():
     args.add_argument('--acoustic-voxel-m',type=float,default=VOXEL_M)
     args.add_argument('--echo-scan-topic', default=None,
                       help='subscribe to canonical b0_msgs/SonarScan instead of raw Echo Image')
+    args.add_argument('--scan-topics', action='store_true',
+                      help='subscribe every layout sensor to its YAML SonarScan topic')
     opts, ros_args = args.parse_known_args()
     rclpy.init(args=ros_args)
-    node = LiveCloud(opts.scene, opts.acoustic_voxel_m, echo_scan_topic=opts.echo_scan_topic)
+    node = LiveCloud(opts.scene, opts.acoustic_voxel_m,
+                     echo_scan_topic=opts.echo_scan_topic, scan_topics=opts.scan_topics)
     try:
         rclpy.spin(node)
     except (KeyboardInterrupt, rclpy.executors.ExternalShutdownException):

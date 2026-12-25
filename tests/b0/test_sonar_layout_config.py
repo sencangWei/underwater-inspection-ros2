@@ -84,6 +84,38 @@ def test_sonar_hardware_layout_for_reads_yaml():
     assert hardware.layout_for("legacy", rate_hz=4.0).fls.rate_hz == 4.0
 
 
+def test_adapters_build_profiles_from_yaml(tmp_path, monkeypatch):
+    from b0.adapters.sim_stonefish import echo_adapter, omni_adapter
+
+    echo = echo_adapter.echo_profile()
+    assert echo.sensor_id == "echo"
+    assert echo.frame_id == cfg.BODY_FRAME_ID == "b0_base_link_flu"
+    assert echo.beams == 256
+    assert echo.mount_xyz_m == pytest.approx((0.24, 0.0, -0.04))
+    assert echo.hardware_rate_hz == 25.0
+    assert echo_adapter.ECHO_BODY_FRAME_ID == "b0_base_link_flu"
+    assert omni_adapter.OMNISCAN3D_SCAN_TOPICS == (
+        "/b0/sensors/sonar/omniscan3d_port/scan",
+        "/b0/sensors/sonar/omniscan3d_stbd/scan",
+    )
+    port = omni_adapter.omni_profile("port")
+    assert port.sensor_id == "omniscan3d_port"
+    assert port.source_frame_id == "bluerov2/omniscan3d_port"
+    assert port.mount_xyz_m == pytest.approx((0.0, 0.0, -0.22))
+
+    for name in ("legacy.yaml", "echo_omniscan3d.yaml"):
+        shutil.copy(cfg.CONFIG_DIR / name, tmp_path / name)
+    text = (tmp_path / "echo_omniscan3d.yaml").read_text(encoding="utf-8")
+    text = (text.replace("xyz_base_frd_m: [0.24, 0.0, 0.04]",
+                         "xyz_base_frd_m: [0.30, 0.0, 0.10]")
+                .replace("horizontal_fov_deg: 120.0", "horizontal_fov_deg: 110.0"))
+    (tmp_path / "echo_omniscan3d.yaml").write_text(text, encoding="utf-8")
+    monkeypatch.setattr(cfg, "CONFIG_DIR", tmp_path)
+    moved = echo_adapter.echo_profile()
+    assert moved.mount_xyz_m == pytest.approx((0.30, 0.0, -0.10))
+    assert moved.horizontal_fov_rad == pytest.approx(math.radians(110.0))
+
+
 def test_new_yaml_profile_is_recognised_without_code_change(tmp_path, monkeypatch):
     import sonar_hardware as hardware
 
@@ -93,6 +125,9 @@ def test_new_yaml_profile_is_recognised_without_code_change(tmp_path, monkeypatc
     text = (text.replace("profile: legacy", "profile: third_sonar")
                 .replace("allow_any_rate: true", "allow_any_rate: false")
                 .replace("rate_hz: 6.0", "rate_hz: 8.0")
+                .replace("sensor_id: legacy", "sensor_id: third_sonar")
+                .replace("scan_topic: /b0/sensors/sonar/legacy/scan",
+                         "scan_topic: /b0/sensors/sonar/third_sonar/scan")
                 .replace("topic: /bluerov2/optical_acoustic_fls/image",
                          "topic: /bluerov2/third_sonar/image"))
     (tmp_path / "third_sonar.yaml").write_text(text, encoding="utf-8")
@@ -102,6 +137,8 @@ def test_new_yaml_profile_is_recognised_without_code_change(tmp_path, monkeypatc
 
     layout = hardware.layout_for("third_sonar")
     assert layout.fls.rate_hz == 8.0
+    assert layout.fls.sensor_id == "third_sonar"
+    assert layout.fls.scan_topic == "/b0/sensors/sonar/third_sonar/scan"
     assert layout.recording_topics == ("/bluerov2/third_sonar/image",)
     scene = tmp_path / "robot.scn"
     scene.write_text('<scenario><robot><sensor name="msis" type="msis"/></robot></scenario>')

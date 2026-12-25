@@ -1,13 +1,14 @@
 """Stonefish Echo FLS image -> canonical SonarScan adapter.
 
-This is the first vertical-slice adapter.  It owns Echo-specific layout,
-image decoding and mount geometry; the core layers only see SensorProfile and
-SonarScan from b0.contracts.
+This is the first vertical-slice adapter.  It owns Echo-specific image
+decoding and mount geometry from the YAML layout profile; the core layers
+only see SensorProfile and SonarScan from b0.contracts (body FLU gauge:
+x forward, y left, z up, matching stage3 odometry).
 """
 
 from __future__ import annotations
 
-from math import atan2, ceil, floor, hypot, pi, radians
+from math import atan2, ceil, floor, hypot, radians
 from typing import Any
 
 import numpy as np
@@ -15,34 +16,15 @@ from scipy.spatial.transform import Rotation
 
 from b0.contracts import SensorProfile, SonarScan
 
-ECHO_BODY_FRAME_ID = "b0_base_link_frd"
+from .sonar_layout_config import BODY_FRAME_ID, sensor_profile
+
+ECHO_BODY_FRAME_ID = BODY_FRAME_ID
 ECHO_SOURCE_FRAME_ID = "bluerov2/optical_acoustic_fls"
-_ECHO_FLIP = np.diag([1.0, -1.0, -1.0])
-_ECHO_MOUNT_RPY = (pi / 2.0, 0.0, pi / 2.0)
-_ECHO_MOUNT_XYZ_BODY = (0.24, 0.0, -0.04)
 
 
 def echo_profile() -> SensorProfile:
-    """Return the current simulated Echo profile."""
-
-    return SensorProfile(
-        sensor_id="echo",
-        sensor_type="sonar",
-        topic="/bluerov2/optical_acoustic_fls/image",
-        frame_id=ECHO_BODY_FRAME_ID,
-        source_frame_id=ECHO_SOURCE_FRAME_ID,
-        beams=256,
-        bins=256,
-        rate_hz=10.0,
-        horizontal_fov_rad=radians(120.0),
-        vertical_fov_rad=radians(1.0),
-        range_min_m=0.2,
-        range_max_m=30.0,
-        mount_xyz_m=_ECHO_MOUNT_XYZ_BODY,
-        mount_rpy_rad=_ECHO_MOUNT_RPY,
-        hardware_vertical_fov_rad=radians(20.0),
-        hardware_rate_hz=25.0,
-    )
+    """Return the Echo profile described by ``configs/sensors/*.yaml``."""
+    return sensor_profile("echo")
 
 
 def _fan_directions(beams: int, horizontal_fov_rad: float) -> np.ndarray:
@@ -63,13 +45,12 @@ def _fan_directions(beams: int, horizontal_fov_rad: float) -> np.ndarray:
 
 
 def echo_body_directions(profile: SensorProfile | None = None) -> np.ndarray:
-    """Return unit beam directions in body FRD, shape ``(profile.beams, 3)``."""
+    """Return unit beam directions in body FLU, shape ``(profile.beams, 3)``."""
     profile = echo_profile() if profile is None else profile
     if profile.beams is None or profile.horizontal_fov_rad is None:
         raise ValueError("Echo profile requires beams and horizontal_fov_rad")
     local = _fan_directions(profile.beams, profile.horizontal_fov_rad)
-    flip = Rotation.from_matrix(_ECHO_FLIP)
-    mount_rotation = flip * Rotation.from_euler("xyz", profile.mount_rpy_rad)
+    mount_rotation = Rotation.from_euler("xyz", profile.mount_rpy_rad)
     return local @ mount_rotation.as_matrix().T
 
 
