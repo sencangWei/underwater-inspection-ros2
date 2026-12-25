@@ -14,6 +14,7 @@
 #        B0_ACCEPT_NO_TELEOP=1 ...   # start windows only, skip keyboard teleop
 #        B0_KEEP_RAW=1 ...           # keep evidence/phase3/<run>/raw (default: discard after exit)
 #        B0_MANUAL_SECONDS=900 ...   # run length in sim seconds (default 600)
+#        B0_ZUPT=1 ...               # re-enable native ZUPT (default 0 for manual hold stability)
 set -euo pipefail
 cd ~/underwater-inspection-ros2
 export DISPLAY="${DISPLAY:-:0}"
@@ -55,6 +56,7 @@ dds_env=(
 docker run -d --rm --init --ipc=shareable --name b0-echo-short \
   --shm-size=1g --user "$(id -u):$(id -g)" \
   -v "$PWD:$work" -w "$work" -e HOME=/tmp -e ROS_HOME=/tmp/ros \
+  -e B0_ZUPT="${B0_ZUPT:-0}" \
   -e DISPLAY="$DISPLAY" -e SDL_VIDEODRIVER=x11 \
   -v /mnt/wslg/.X11-unix:/tmp/.X11-unix:ro \
   --device /dev/dxg -v /usr/lib/wsl:/usr/lib/wsl:ro \
@@ -105,7 +107,9 @@ docker run -d --rm --name b0-live-cam --network container:b0-echo-short --ipc co
   rov-b0:175 bash -c 'source /opt/ros/humble/setup.bash; exec python3 /work/scripts/handoff/live_camera_view.py' >/dev/null
 
 # 4) 3-D occupied voxels publisher (live octomap + static planning volume) inside sim container
+if [ "${B0_OCTOMAP_VIEW:-1}" = 1 ]; then
 docker exec -d b0-echo-short bash -lc 'cd /home/awei/underwater-inspection-ros2; source /opt/ros/humble/setup.bash; source install/setup.bash; P="$PWD/.local/stage3-humble/root"; export PYTHONPATH="$P/opt/ros/humble/lib/python3.10/site-packages:$P/opt/ros/humble/local/lib/python3.10/dist-packages:${PYTHONPATH:-}"; export LD_LIBRARY_PATH="$P/opt/ros/humble/lib:$P/opt/ros/humble/lib/x86_64-linux-gnu:$P/usr/lib/x86_64-linux-gnu:$LD_LIBRARY_PATH"; export ROS_DOMAIN_ID='"$domain"' ROS_LOCALHOST_ONLY=1 RMW_IMPLEMENTATION=rmw_fastrtps_cpp FASTRTPS_DEFAULT_PROFILES_FILE=$PWD/stage1/config/fastdds.xml; python3 scripts/handoff/live_octomap_view.py > /tmp/octomap_view.log 2>&1'
+fi
 
 echo
 echo "=== windows started ==="

@@ -93,6 +93,12 @@ bash scripts/handoff/manual-accept.sh                 # 默认 run ..._manual_ac
   `↑/↓` 上浮/下潜、`←/→` 转向、`空格` 全停、`G` 切自动巡检（Nav2 盲设目标）、`Q/Ctrl-C` 退出。
   同一键再按一次释放；限幅与手动范围同前（前 -0.6..+1.95 m、右 ±0.7 m、深 -0.65..+0.45 m）。
 - 运行时长：`B0_MANUAL_SECONDS=900 bash scripts/handoff/manual-accept.sh`（默认 600 s）。
+- 脚本默认 `B0_ZUPT=0`（runner 默认仍为 1，可用同名环境变量覆盖）。原因（2026-12-25 实测）：
+  手动悬停时地图反馈给 pilot 带来 ~0.1 m 常值位姿偏置，位置环积分在 Ki=5 / safety 2.0 下会把它积到
+  -55 N 饱和推力；机器人被缓慢推走（<0.03 m/s）时，原生估计器的 ZUPT 静止检测（IMU 安静且估计位移
+  极小）会持续把速度约束为 0，于是 SVIn2 位姿几乎不动、控制器继续饱和 → 机器人实际飞出 8–70 m，
+  最后触发 `survey_corridor_exceeded`（`B0_ZUPT=0` 时 SVIn2 看到真实运动，闭环收敛，真值位置
+  在起点 ±0.8 m 内摆动）。
 - WSLg 窗口标题若出现 `[WARN:COPY MODE]`，说明 WSLg 的 GPU 共享内存重定向失效（窗口内容不可见）：
   先在 Windows 终端执行 `wsl --shutdown`，等约 10 s，再启动 WSL 并重跑脚本；正常标题不带该前缀。
 - 停止全部：`docker rm -f b0-echo-short b0-live-rviz b0-live-cam`（默认跑完后自动删 `raw`，`B0_KEEP_RAW=1` 保留）。

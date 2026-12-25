@@ -1193,7 +1193,7 @@ def main():
             env['STAGE3_LIVE_ENTRY_OVERLAP_X_LOCK']='1' if entry_overlap_x_lock else '0'
             env['STAGE3_LIVE_FROZEN_PILOT']=str(output/'config_snapshot/pilot.py')
         if label=='svin2':
-            env['B0_ZUPT']='1'
+            env['B0_ZUPT']=os.environ.get('B0_ZUPT','1')
             env['B0_NATIVE_SONAR']='1' if (sonar_map_factors or echo_scan_factors) else '0'
             if echo_scan_factors:
                 env['B0_NATIVE_SONAR_MASK']='1'
