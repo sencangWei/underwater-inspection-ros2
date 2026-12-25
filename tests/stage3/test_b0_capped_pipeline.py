@@ -5,7 +5,7 @@ from types import SimpleNamespace as NS
 import pytest
 import yaml
 
-sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0,str(Path(__file__).resolve().parents[2] / "stage3"))
 from run_b0_capped_pipeline import COSTMAP, FRAME, GRID, OCTOMAP_3D_TOPIC, PLAY_TOPICS, RECORD, costmap_state, verify_caps
 
 
@@ -14,7 +14,7 @@ from run_b0_capped_pipeline import COSTMAP, FRAME, GRID, OCTOMAP_3D_TOPIC, PLAY_
     ('orin_nx_16gb_candidate.yaml',8,16),
 ])
 def test_declared_profiles_match_only_exact_cgroup_limits(name,cores,mem):
-    p = yaml.safe_load((Path(__file__).resolve().parents[1]/'config'/name).read_text())
+    p = yaml.safe_load((Path(__file__).resolve().parents[2] / "stage3"/'config'/name).read_text())
     values = {'cpu.max':f'{cores*100000} 100000','memory.max':str(mem*1024**3),'memory.swap.max':'0'}
     verify_caps(p,values)
     for wrong in ({'cpu.max':'max 100000'},{'cpu.max':'500000 100000'},

@@ -4,7 +4,7 @@ import sys
 import numpy as np
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "stage3"))
 from t2_acoustic_inertial_shadow import parse_pair
 from t2_causal_xy import CausalXY, NS
 from t2_delayed_map_xy import (ContinuousMapXY, DelayedDisplacement, DelayedMapXY,

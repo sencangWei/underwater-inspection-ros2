@@ -4,7 +4,7 @@ import sys
 import numpy as np
 import pytest
 
-sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0,str(Path(__file__).resolve().parents[2] / "stage3"))
 from audit_b0_native_equivalence import compare_states, removal_summary, removal_trace
 from run_b0_native_timing_replay import diagnostic_environment
 

@@ -4,7 +4,7 @@ from xml.etree import ElementTree as ET
 
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "stage3"))
 from run_b0_dynamic_trial import CROSSING, OBSTACLE_TRUTH, ROOT, change_trajectory
 from audit_b0_pipe_native import local_volume, state
 from pipe_survey_reference import KNOTS, reference, within_corridor

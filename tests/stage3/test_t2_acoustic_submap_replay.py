@@ -3,7 +3,7 @@ import sys
 
 import numpy as np
 
-sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0,str(Path(__file__).resolve().parents[2] / "stage3"))
 from run_t2_acoustic_submap_replay import as_cloud, normal_ratio, persistent_submap, previous_packet
 
 

@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 from scipy.spatial.transform import Rotation
 
-sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0,str(Path(__file__).resolve().parents[2] / "stage3"))
 from b1_fiducial_aid import (
     CausalVelocity,InertialSeed,Observation,detect,load_board,propagate_imu,solve_stereo,
 )

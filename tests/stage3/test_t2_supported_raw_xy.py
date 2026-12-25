@@ -4,7 +4,7 @@ import sys
 import numpy as np
 import pytest
 
-sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0,str(Path(__file__).resolve().parents[2] / "stage3"))
 from replay_t2_supported_raw_xy import coverage, propagate
 from t2_acoustic_inertial_shadow import parse_pair
 from t2_causal_xy import NS

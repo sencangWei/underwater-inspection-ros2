@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 pytest.importorskip('rtabmap_msgs.msg')
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "stage3"))
 
 from audit_b0_feedback_timing import camera_trace, delays, graphics_trace, stale_episodes
 

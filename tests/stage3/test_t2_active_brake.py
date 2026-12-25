@@ -4,7 +4,7 @@ import sys
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "stage3"))
 from t2_active_brake import ActiveBrake, BRAKE_FORCE_LIMIT_N, BRAKE_MAX_AGE_NS, BRAKE_TAIL_NS
 
 

@@ -3,7 +3,7 @@ import sys
 
 import pytest
 
-sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0,str(Path(__file__).resolve().parents[2] / "stage3"))
 from build_b0_dense_schur_probe import FULL_QR_ARCHIVE_SHA, patch_source, qr_archive_path
 
 

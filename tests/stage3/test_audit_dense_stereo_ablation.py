@@ -4,7 +4,7 @@ import sys
 import cv2
 import numpy as np
 
-sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0,str(Path(__file__).resolve().parents[2] / "stage3"))
 from audit_dense_stereo_ablation import stages
 from reconstruct_stereo_surface import stereo_depth, stereo_matcher
 

@@ -4,7 +4,7 @@ import sys
 
 import pytest
 pytest.importorskip('rclpy')
-sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0,str(Path(__file__).resolve().parents[2] / "stage3"))
 from live_pillar_cloud import PillarCloud
 
 

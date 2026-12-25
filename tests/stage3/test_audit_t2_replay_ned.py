@@ -4,7 +4,7 @@ import sys
 import numpy as np
 from scipy.spatial.transform import Rotation
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "stage3"))
 from audit_t2_replay_ned import native_pos_and_yaw_to_ned_like, score
 
 

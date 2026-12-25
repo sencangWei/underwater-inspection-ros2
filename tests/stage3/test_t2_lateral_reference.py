@@ -4,7 +4,7 @@ from xml.etree import ElementTree as ET
 
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "stage3"))
 from run_t2_lateral_capture import set_spawn_yaw
 from t2_lateral_reference import SPAWN_YAW_DEG, TASK_SECONDS, reference, within_corridor
 

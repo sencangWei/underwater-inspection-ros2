@@ -8,7 +8,7 @@ from xml.etree import ElementTree as ET
 import numpy as np
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "stage3"))
 from run_b0_multiview_survey import (BAY_SECONDS, HERE, OFFSCREEN_MARKER, PHASE2, apply_demo_stereo,
                                      apply_stereo_contrast,
                                      bay_live_query_jobs, bay_map_config, demo_command, has_runtime_marker,

@@ -3,7 +3,7 @@ from pathlib import Path
 
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "stage3"))
 from compare_stereo_sonar_map import CLEARANCE_M, StereoWithSonar
 from sonar_obstacle_evidence import SonarObstacleEvidence
 from volume_planner import CertifiedSpace, Volume

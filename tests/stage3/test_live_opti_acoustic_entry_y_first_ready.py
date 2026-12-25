@@ -5,7 +5,7 @@ import sys
 import numpy as np
 import pytest
 
-sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0,str(Path(__file__).resolve().parents[2] / "stage3"))
 from live_opti_acoustic_entry_corner_transfer import (NS, YSettle, reference_y_first_ready,
                                                        reference_y_settled, within_corridor)
 

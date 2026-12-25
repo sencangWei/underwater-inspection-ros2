@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0,str(Path(__file__).resolve().parents[2] / "stage3"))
 from bay_approach_brake import (NOMINAL_DECEL_MPS2, RESPONSE_BUDGET_S, approach_speed,
                                attach_approach_brake, bounded_forward_wrench)
 from pipe_functional_bay import BAY_SECONDS

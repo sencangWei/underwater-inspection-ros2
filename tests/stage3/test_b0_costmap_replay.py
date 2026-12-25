@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0,str(Path(__file__).resolve().parents[2] / "stage3"))
 
 from run_b0_costmap_replay import (
     FRAME, cell, path_clear, path_contacts, planner_config, positive_probe, snapshot,

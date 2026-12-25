@@ -2,7 +2,7 @@ from xml.etree import ElementTree as ET
 from pathlib import Path
 import sys
 
-sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0,str(Path(__file__).resolve().parents[2] / "stage3"))
 from live_opti_acoustic_survey_reference import RECOVERY_DEADLINE_S, survey_pilot_source
 from run_b0_live_opti_acoustic import FLS_TOPIC, ROOT, disable_water_particles, install_sonar
 

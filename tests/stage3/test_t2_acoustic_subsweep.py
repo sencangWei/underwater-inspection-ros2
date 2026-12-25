@@ -2,7 +2,7 @@ from pathlib import Path
 import sys
 from types import SimpleNamespace
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "stage3"))
 from score_t2_sector_capture import replay_phase
 from t2_acoustic_subsweep import contiguous_capture_pair, measured_prefix_events, stale_recovery_due
 

@@ -3,7 +3,7 @@ import sys
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "stage3"))
 from t2_acoustic_residual_shadow import NS, audit, task_window
 
 

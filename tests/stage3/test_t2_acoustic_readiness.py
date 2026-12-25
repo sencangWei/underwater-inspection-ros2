@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "stage3"))
 from t2_acoustic_readiness import acoustic_readiness
 from t2_short_range_beam import BINS, MAX_M, MIN_M, short_rows
 from replay_t2_fixture_inertial import supported_attitude, verify_white_gyro_fixture

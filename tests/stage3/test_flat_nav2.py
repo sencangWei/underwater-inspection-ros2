@@ -4,7 +4,7 @@ import sys
 import numpy as np
 import pytest
 
-STAGE3 = Path(__file__).resolve().parents[1]
+STAGE3 = Path(__file__).resolve().parents[2] / "stage3"
 sys.path.insert(0,str(STAGE3))
 sys.path.insert(0,str(STAGE3.parent/'stage4'))
 from flat_nav2 import (GRID_TOPIC, FRAME, grid_message, matching_costmap, planner_config,

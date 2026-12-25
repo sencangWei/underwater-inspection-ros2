@@ -3,7 +3,7 @@ import sys
 import numpy as np
 import pytest
 
-sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0,str(Path(__file__).resolve().parents[2] / "stage3"))
 from local_passage import gate, TOPICS
 from dwb_shadow.scan_probe import ScanProbe, evidence, WINDOW_NS
 

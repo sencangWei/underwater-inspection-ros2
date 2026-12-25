@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "stage3"))
 import live_opti_acoustic_corner_revisit as corner
 import run_b0_live_opti_acoustic as runner
 from live_opti_acoustic_box_loop import BOX_CENTER, BOX_HALF_WIDTH, RADIUS_M

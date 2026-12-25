@@ -5,7 +5,7 @@ from xml.etree import ElementTree as ET
 
 import pytest
 
-sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0,str(Path(__file__).resolve().parents[2] / "stage3"))
 import fls_profile as profile
 from run_b0_live_opti_acoustic import install_sonar
 import pillar_corner_ranges as corners

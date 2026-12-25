@@ -5,7 +5,7 @@ import sys
 import numpy as np
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'native_fls'))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "stage3"/'native_fls'))
 from orbit_audit import verify_factors
 from weight_comparison import equivalent_sigma_mm, information
 

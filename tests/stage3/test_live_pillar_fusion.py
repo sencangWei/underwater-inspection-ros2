@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 
 pytest.importorskip('rclpy')
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "stage3"))
 from live_pillar_fusion import LocalMap
 from live_opti_acoustic_cloud import BEAMS, BINS, FLS, POINT_DTYPE, Image, Odometry, Stamp
 from run_b0_live_opti_acoustic import install_sonar

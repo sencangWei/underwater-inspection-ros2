@@ -3,7 +3,7 @@ import sys
 from types import SimpleNamespace
 import numpy as np
 import pytest
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "stage3"))
 from sweep_wall import WallTrack, configure, MAX_STEP, MAX_SHIFT
 from sonar_sweep_reference import WALL_CURVE, CURVE, SECONDS, corridor
 from pillar_range_track import SweepObserver

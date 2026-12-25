@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import pytest
 import yaml
 
-sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0,str(Path(__file__).resolve().parents[2] / "stage3"))
 from b1_current_gate import (
     ACK_TIMEOUT_NS, EXPECTED_NED_MPS, SOURCE_CONFIG, WEAK_DEMO_NED_MPS,
     ConfirmedCurrentEnable, CurrentService, create_weak_demo_snapshot, validate_snapshot,

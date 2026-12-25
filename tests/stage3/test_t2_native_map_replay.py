@@ -5,7 +5,7 @@ import sys
 import pytest
 
 pytest.importorskip('rtabmap_msgs.msg')
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "stage3"))
 from audit_t2_native_map_replay import score_no_loop, timeline_marks
 from run_t2_native_map_replay import original_t2_counts
 

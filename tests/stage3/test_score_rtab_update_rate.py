@@ -5,7 +5,7 @@ import pytest
 from nav_msgs.msg import OccupancyGrid
 
 pytest.importorskip('rtabmap_msgs.msg')
-sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0,str(Path(__file__).resolve().parents[2] / "stage3"))
 from score_rtab_update_rate import changes,moving_intervals,observed_cell_states
 
 

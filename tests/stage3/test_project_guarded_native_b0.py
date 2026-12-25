@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 from scipy.spatial.transform import Rotation
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "stage3"))
 from project_guarded_native_b0 import (
     BODY, CLOCK_TOPIC, MAP_TOPIC, ODOM, TF_TOPIC, bag_parts, open_bag_part, project_slab, slab_indices, write_bag,
 )

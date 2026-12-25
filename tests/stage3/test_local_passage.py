@@ -2,7 +2,7 @@ from pathlib import Path
 import sys
 import numpy as np
 import pytest
-sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0,str(Path(__file__).resolve().parents[2] / "stage3"))
 from local_passage import gate, propose, TOPICS, CORNER_NS
 
 P=[1.55,1.55,1.55]

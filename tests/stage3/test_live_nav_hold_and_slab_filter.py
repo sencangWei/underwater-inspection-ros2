@@ -6,7 +6,7 @@ import tempfile
 
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "stage3"))
 
 _path = tempfile.NamedTemporaryFile('w', suffix='.json', delete=False)
 json.dump({'path_xy': [[0., 0.], [1., 0.], [2., 0.]]}, _path)

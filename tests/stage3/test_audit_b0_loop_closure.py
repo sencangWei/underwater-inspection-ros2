@@ -7,7 +7,7 @@ import pytest
 from scipy.spatial.transform import Rotation
 
 pytest.importorskip('rtabmap_msgs.msg')
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "stage3"))
 
 from audit_b0_loop_closure import MapInfo, event_audit, same_pose, spatial_links
 

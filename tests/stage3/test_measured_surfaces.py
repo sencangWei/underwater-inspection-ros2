@@ -4,7 +4,7 @@ import sys
 import numpy as np
 from scipy.spatial.transform import Rotation
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "stage3"))
 from check_surface_with_sonar import supported_subset
 from reconstruct_stereo_surface import (
     STEREO_ORIENTATION_GATE_MIN, View, cloud_xyz, left_right_gate, patch_faces, stereo_depth, view_support,

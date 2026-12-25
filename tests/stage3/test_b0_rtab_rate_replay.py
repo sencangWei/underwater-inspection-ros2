@@ -5,7 +5,7 @@ import sys
 import pytest
 import yaml
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "stage3"))
 from run_b0_live_rtabmap import LIVE_TF, LIVE_TF_STATIC, MAP_CONFIG
 from run_b0_rtab_rate_replay import (
     OCTOMAP_3D_TOPIC, PLAY_TOPICS, RECORD_TOPICS, SURVEY_SOURCE_NAME,

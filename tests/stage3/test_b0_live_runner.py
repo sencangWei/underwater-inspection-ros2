@@ -5,7 +5,7 @@ import time
 import rclpy
 from tf2_msgs.msg import TFMessage
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "stage3"))
 from b0_live_runner_observer import LiveCapture
 from run_b0_live_rtabmap import DERIVED, LIVE_TF, LIVE_TF_STATIC, mapping_jobs, runtime_environment
 

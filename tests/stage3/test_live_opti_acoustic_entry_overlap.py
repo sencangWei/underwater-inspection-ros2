@@ -4,7 +4,7 @@ import sys
 import numpy as np
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "stage3"))
 import live_opti_acoustic_entry_overlap as route
 import live_opti_acoustic_two_face_revisit as base
 from live_opti_acoustic_box_loop import BOX_CENTER, BOX_HALF_WIDTH

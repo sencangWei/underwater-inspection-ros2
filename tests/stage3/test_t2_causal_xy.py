@@ -3,7 +3,7 @@ from pathlib import Path
 
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "stage3"))
 from t2_acoustic_inertial_shadow import parse_pair
 from t2_causal_xy import CausalXY, NS
 from score_t2_causal_xy_ros import aligned_errors

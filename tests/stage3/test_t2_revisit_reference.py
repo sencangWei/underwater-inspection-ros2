@@ -3,7 +3,7 @@ import sys
 
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "stage3"))
 from audit_t2_revisit import measured_holds, trajectory_clock
 from t2_revisit_reference import TASK_SECONDS, reference, within_corridor
 

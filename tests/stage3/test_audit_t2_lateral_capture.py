@@ -3,7 +3,7 @@ import sys
 
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "stage3"))
 from audit_t2_lateral_capture import (
     aligned_planar_drift, counts_in_window, cylinder_ray, native_acoustic_decisions,
     relative_body_xy, stopping_observation,

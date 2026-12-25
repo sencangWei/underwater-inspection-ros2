@@ -3,7 +3,7 @@ import sys
 import numpy as np
 import pytest
 
-sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0,str(Path(__file__).resolve().parents[2] / "stage3"))
 from pillar_range_track import SweepObserver,SweepClock,PierTrack,vertical_return
 
 

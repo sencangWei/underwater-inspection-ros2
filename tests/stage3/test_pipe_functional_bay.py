@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "stage3"))
 from pipe_functional_bay import BAY_CONTACT, BAY_KNOTS, BAY_LOOK, BAY_SECONDS, BAY_TEXTURE, install_bay
 from pipe_survey_reference import reference, within_corridor
 

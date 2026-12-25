@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 import yaml
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "stage3"))
 import run_b0_native_timing_replay as timing
 
 

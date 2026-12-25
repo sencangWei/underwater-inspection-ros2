@@ -9,7 +9,7 @@ from rclpy.serialization import serialize_message
 from rtabmap_msgs.msg import Info
 from std_msgs.msg import String
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "stage3"))
 from run_t2_mapping_bringup import audit, INFO, OCTOMAP_3D_TOPIC, POSE, STATUS
 from run_t2_window_replay import ALLOWED, MAPPING_SENSORS
 

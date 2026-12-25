@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "stage3"))
 import pytest
 
 from audit_t2_paired_marginals import acoustic_attachment_diagnostics, displacement_error_axes, timeline

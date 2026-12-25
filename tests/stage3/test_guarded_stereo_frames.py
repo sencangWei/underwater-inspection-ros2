@@ -3,7 +3,7 @@ import sys
 
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "stage3"))
 from guarded_stereo_rays import RayGrid
 from run_b0_guarded_stereo_rays import free_centers_odom, planning_volume, target_ray
 from volume_planner import CertifiedSpace

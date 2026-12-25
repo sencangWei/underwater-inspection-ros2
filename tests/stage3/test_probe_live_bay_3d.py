@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 from scipy.spatial.transform import Rotation
 
-sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0,str(Path(__file__).resolve().parents[2] / "stage3"))
 import probe_live_bay_3d as probe
 from probe_live_bay_3d import ENDPOINTS, latest_task, live_request, stable_alignment
 from online_plan_handoff import LOCAL_FRAMES, LivePose

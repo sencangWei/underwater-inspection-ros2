@@ -4,7 +4,7 @@ import xml.etree.ElementTree as ET
 
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "stage3"))
 
 from loop_survey_reference import (
     EARLY_RETURN_KNOTS, KNOTS, STABLE_KNOTS, TASK_SECONDS, add_crate_texture, reference, within_corridor,

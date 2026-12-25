@@ -7,7 +7,7 @@ import sys
 
 import pytest
 
-sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0,str(Path(__file__).resolve().parents[2] / "stage3"))
 from audit_flat_avoidance import (CONTACT_PREFIX, FRAME, GRID_TOPIC, LEASE_TOPIC,
                                   MAP_TOPIC, PLAN_TOPIC, audit)
 
