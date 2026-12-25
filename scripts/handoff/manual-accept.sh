@@ -97,7 +97,7 @@ done
 docker run -d --rm --name b0-live-rviz --network container:b0-echo-short --ipc container:b0-echo-short \
   --shm-size=512m --user "$(id -u):$(id -g)" \
   -v "$PWD:/work:ro" "${gpu_args[@]}" "${dds_env[@]}" \
-  rov-b0:rviz-humble bash -c 'source /opt/ros/humble/setup.bash; python3 /work/scripts/handoff/live_tf_relay.py >/tmp/relay.log 2>&1 & exec rviz2 -d /work/stage3/config/live-accept.rviz' >/dev/null
+  rov-b0:rviz-humble bash -c 'source /opt/ros/humble/setup.bash; python3 /work/scripts/handoff/live_tf_relay.py >/tmp/relay.log 2>&1 & rviz2 -d /work/stage3/config/live-accept-cloud.rviz >/tmp/rviz_cloud.log 2>&1 & rviz2 -d /work/stage3/config/live-accept-occupancy.rviz >/tmp/rviz_occ.log 2>&1 & wait' >/dev/null
 docker cp -L /usr/lib/x86_64-linux-gnu/libXtst.so.6 b0-live-rviz:/tmp/libXtst.so.6 >/dev/null 2>&1 || true
 
 # 3) Stereo (left | right) OpenCV window in the same network namespace
@@ -114,7 +114,7 @@ fi
 echo
 echo "=== windows started ==="
 echo "  Stonefish : 3D simulation window (WSLg)"
-echo "  RViz      : stage3_map clouds + 3D octomap voxels + planning volume + path + TF"
+echo "  RViz x2   : live-accept-cloud.rviz (point clouds + path + TF)  |  live-accept-occupancy.rviz (3D occupancy grid cubes + path + TF)"
 echo "  OpenCV    : B0 stereo (left | right)"
 echo "manual range (from start): forward -0.6..+1.95 m, right -0.7..+0.7 m, up/down -0.65..+0.45 m"
 echo "stop all  : docker rm -f b0-echo-short b0-live-rviz b0-live-cam"

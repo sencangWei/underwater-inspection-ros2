@@ -81,13 +81,16 @@ bash scripts/handoff/manual-accept.sh                 # 默认 run ..._manual_ac
 
 - 脚本做的事：`--ipc=shareable` 启动仿真容器（GUI 不跳 swap/flush）→ 等待 live state → 起
   `rov-b0:rviz-humble`（与仿真容器共享 network+IPC 命名空间，`live_tf_relay.py` 把
-  `/stage3/live_tf(_static)` 转发到 `/tf(_static)`，`rviz2 -d stage3/config/live-accept.rviz`）→
+  `/stage3/live_tf(_static)` 转发到 `/tf(_static)`，起**两个** RViz 窗口：
+  `live-accept-cloud.rviz` 点云窗口 + `live-accept-occupancy.rviz` 三维占据栅格窗口）→
   起 `rov-b0:175` 的 `live_camera_view.py`（双目 `B0 stereo (left | right)` 单窗口左右并排）→
   在仿真容器内起 `live_octomap_view.py`（订阅 `/stage3/map/octomap_full` 解码占据体素发 `/b0/octomap_voxels`，
   并把实测规划体占据体素发 `/b0/planning_volume_voxels`）→
   在没有 TTY 或 `B0_ACCEPT_NO_TELEOP=1` 时保持终端等待（`Ctrl+C` 关闭全部容器）。
-- 窗口：`Stonefish Simulator`（第三视角 3D 仿真）、`RViz`（`stage3_map`：实时融合/光学/声学点云、
-  三维占据栅格体素 `/b0/octomap_voxels` + 实测规划体 `/b0/planning_volume_voxels`、规划路径、TF）、
+- 窗口：`Stonefish Simulator`（第三视角 3D 仿真）、
+  `live-accept-cloud.rviz`（点云窗口：`stage3_map` 实时融合/光学/声学点云 + 路径 + TF）、
+  `live-accept-occupancy.rviz`（三维占据栅格窗口：半透明立方体 `/b0/octomap_markers` 实时 octomap +
+  `/b0/planning_volume_markers` 实测规划体 + 路径 + TF）、
   `B0 stereo (left | right)`（左目 | 右目并排）。不显示 Echo FLS 图窗。
 - 键盘（`scripts/handoff/live_manual_teleop.py`，直接写 `/manual/command`）：`W/S` 前后、`A/D` 右/左横移、
   `↑/↓` 上浮/下潜、`←/→` 转向、`空格` 全停、`G` 切自动巡检（Nav2 盲设目标）、`Q/Ctrl-C` 退出。
