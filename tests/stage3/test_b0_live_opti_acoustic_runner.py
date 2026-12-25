@@ -116,6 +116,16 @@ def test_global_map_backend_presets_leave_visual_default_unchanged():
     assert explicit.echo_rtab_link_min_interval_s == 0.5
 
 
+def test_yaml_capabilities_select_profiles_without_name_checks():
+    import sonar_hardware as hardware
+    from run_b0_live_opti_acoustic import profile_for_capability
+
+    assert profile_for_capability("native_fls_orbit") == "legacy"
+    assert profile_for_capability("svini2_sonar_factors") == "echo_omniscan3d"
+    assert hardware.profile_capabilities("legacy") == {"native_fls_orbit": True}
+    assert hardware.profile_capabilities("echo_omniscan3d") == {"svini2_sonar_factors": True}
+
+
 def test_disable_water_particles_updates_snapshot(tmp_path):
     scene = '<scenario><environment><ocean><water jerlov="0.1"/><particles enabled="true"/></ocean></environment></scenario>'
     (tmp_path / 'world.scn').write_text(scene)

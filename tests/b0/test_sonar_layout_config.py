@@ -40,7 +40,9 @@ def test_echo_profile_matches_hardware_datasheet_geometry():
 def test_legacy_profile_and_rate_override():
     data = cfg.load_profile("legacy")
     assert data["allow_any_rate"] is True
+    assert data["capabilities"] == {"native_fls_orbit": True}
     assert cfg.load_profile("echo_omniscan3d")["allow_any_rate"] is False
+    assert cfg.load_profile("echo_omniscan3d")["capabilities"] == {"svini2_sonar_factors": True}
     (fls,) = data["sensors"]
     assert (fls["beams"], fls["bins"], fls["horizontal_fov"],
             fls["vertical_fov"]) == (128, 256, 90.0, 0.8)
@@ -69,6 +71,15 @@ def test_invalid_profile_name_rejected(tmp_path):
     (tmp_path / "legacy.yaml").write_text(
         text.replace("profile: legacy", "profile: wrong"), encoding="utf-8")
     with pytest.raises(ValueError, match="does not match"):
+        cfg.load_profile("legacy", config_dir=tmp_path)
+
+
+def test_non_boolean_capability_rejected(tmp_path):
+    text = (cfg.CONFIG_DIR / "legacy.yaml").read_text(encoding="utf-8")
+    (tmp_path / "legacy.yaml").write_text(
+        text.replace("  native_fls_orbit: true", "  native_fls_orbit: [yes]"),
+        encoding="utf-8")
+    with pytest.raises(ValueError, match="capabilities"):
         cfg.load_profile("legacy", config_dir=tmp_path)
 
 

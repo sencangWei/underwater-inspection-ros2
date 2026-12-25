@@ -143,8 +143,9 @@ def profile_names(config_dir: Path | None = None) -> tuple[str, ...]:
 
 def load_profile(profile: str, *, rate_hz: float | None = None,
                  config_dir: Path | None = None) -> dict:
-    """Load one layout profile and return ``{"profile", "allow_any_rate", "sensors"}``.
+    """Load one layout profile and return its metadata and sensors.
 
+    Keys: ``profile``, ``allow_any_rate``, ``capabilities`` and ``sensors``.
     ``sensors`` is ordered with the forward FLS first; each entry is a dict of
     ``FlsSpec`` field names.  ``rate_hz`` overrides the forward FLS rate only
     (profiles with ``allow_any_rate: true`` accept diagnostic snapshot rates).
@@ -163,6 +164,11 @@ def load_profile(profile: str, *, rate_hz: float | None = None,
     allow_any_rate = doc.get("allow_any_rate", False)
     if not isinstance(allow_any_rate, bool):
         raise ValueError(f"{path}: allow_any_rate must be a boolean")
+    capabilities = doc.get("capabilities", {})
+    if not isinstance(capabilities, dict) or any(
+            not isinstance(key, str) or not isinstance(value, bool)
+            for key, value in capabilities.items()):
+        raise ValueError(f"{path}: capabilities must map names to booleans")
     raw_sensors = doc.get("sensors")
     if not isinstance(raw_sensors, list) or not raw_sensors:
         raise ValueError(f"{path}: sensors must be a non-empty list")
@@ -185,7 +191,8 @@ def load_profile(profile: str, *, rate_hz: float | None = None,
         sensors.append(spec)
     if sensors[0]["name"] != _FLS_NAME:
         raise ValueError(f"{path}: first sensor must be {_FLS_NAME!r}")
-    return {"profile": profile, "allow_any_rate": allow_any_rate, "sensors": sensors}
+    return {"profile": profile, "allow_any_rate": allow_any_rate,
+            "capabilities": capabilities, "sensors": sensors}
 
 
 def scan_topic_for(sensor_id: str, *, profile: str | None = None) -> str:

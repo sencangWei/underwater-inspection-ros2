@@ -4,6 +4,8 @@ profile: legacy
 description: Legacy 128-beam / 90 deg vertical fan diagnostic.
 # Diagnostic snapshots were recorded at several rates (4, 6, ... Hz).
 allow_any_rate: true
+capabilities:
+  native_fls_orbit: true
 sensors:
   - name: optical_acoustic_fls
     sensor_id: legacy

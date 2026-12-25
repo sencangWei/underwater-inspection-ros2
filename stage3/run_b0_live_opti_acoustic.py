@@ -82,6 +82,16 @@ def x_hold_replay_candidate(path, full_qr):
 GLOBAL_MAP_BACKENDS = ('visual_rtab', 'sonar_graph')
 
 
+def profile_for_capability(capability):
+    """Return the unique YAML layout profile declaring ``capability``."""
+    matches = [name for name in sonar_hardware.PROFILES
+               if sonar_hardware.profile_capabilities(name).get(capability)]
+    if len(matches) != 1:
+        raise ValueError(
+            f'expected exactly one sonar profile with capability {capability!r}, got {matches}')
+    return matches[0]
+
+
 def resolve_global_map_backend(options):
     """Apply the selected backend preset without changing visual_rtab defaults."""
     if options.global_map_backend == 'sonar_graph':
@@ -89,7 +99,7 @@ def resolve_global_map_backend(options):
         options.echo_pose_graph_feedback = True
         if options.echo_pose_graph_rtab_links is None:
             options.echo_pose_graph_rtab_links = True
-        if options.sonar_profile == 'echo_omniscan3d':
+        if sonar_hardware.layout_for(options.sonar_profile).omniscan:
             options.echo_pose_graph_omni_scans = True
         if options.map_fusion_echo_weight is None:
             # Clear-water blind goal/round-trip: RTAB visual loop correction is
@@ -315,7 +325,8 @@ def main():
     ap.add_argument('--echo-pose-graph-rtab-links', action=argparse.BooleanOptionalAction, default=None,
                     help='add verified Echo acoustic loop closures into the RTAB-Map pose graph via add_link (implies --echo-pose-graph; sonar_graph preset enables; --no-echo-pose-graph-rtab-links disables for A/B)')
     ap.add_argument('--echo-pose-graph-omni-scans', action='store_true',
-                    help='merge standard Omniscan3D port/stbd scans into the Echo keyframe pose graph (implies --echo-pose-graph, requires echo_omniscan3d)')
+                    help='merge standard Omniscan3D port/stbd scans into the Echo keyframe pose graph '
+                         '(implies --echo-pose-graph; requires a sonar profile with Omniscan3D sensors)')
     ap.add_argument('--echo-loop-yaw', action=argparse.BooleanOptionalAction, default=None,
                     help='use acoustic ICP loop yaw corrections (sonar_graph preset enables; visual_rtab leaves default off)')
     ap.add_argument('--echo-loop-max-translation-correction-m', type=float, default=None,
@@ -507,8 +518,9 @@ def main():
     if (options.echo_pose_graph_feedback or options.echo_pose_graph_rtab_links
             or options.echo_pose_graph_omni_scans):
         options.echo_pose_graph = True
-    if options.echo_pose_graph_omni_scans and options.sonar_profile != 'echo_omniscan3d':
-        ap.error('--echo-pose-graph-omni-scans requires --sonar-profile echo_omniscan3d')
+    if (options.echo_pose_graph_omni_scans
+            and not sonar_hardware.layout_for(options.sonar_profile).omniscan):
+        ap.error('--echo-pose-graph-omni-scans requires a sonar profile with Omniscan3D side-scan sensors')
     if not 0.0 <= options.map_fusion_echo_weight <= 1.0:
         ap.error('--map-fusion-echo-weight must be in [0, 1]')
     if options.water_jerlov is not None and not 0.0 <= options.water_jerlov <= 1.0:
@@ -573,7 +585,10 @@ def main():
     if options.native_echo_sonar and options.native_bin is not None:
         ap.error('--native-echo-sonar cannot be combined with --native-bin')
     if options.native_fls_orbit:
-        options.sonar_profile = 'legacy'
+        try:
+            options.sonar_profile = profile_for_capability('native_fls_orbit')
+        except ValueError as exc:
+            ap.error(str(exc))
         options.sonar_factors = 'off'
         native_orbit = ROOT/'.local/b0-fls-front/okvis_node'
         if not native_orbit.is_file():
@@ -581,7 +596,10 @@ def main():
         runner.NATIVE = native_orbit
         print(f'native FLS orbit: {native_orbit}', flush=True)
     elif options.native_echo_sonar:
-        options.sonar_profile = 'echo_omniscan3d'
+        try:
+            options.sonar_profile = profile_for_capability('svini2_sonar_factors')
+        except ValueError as exc:
+            ap.error(str(exc))
         options.sonar_factors = 'on'
         native_echo = ROOT/'.local/okvis-echo-omni/okvis_node'
         if not native_echo.is_file():
@@ -597,19 +615,18 @@ def main():
     elif options.full_qr_build is None and os.environ.get('B0_BASELINE_ESTIMATOR') != '1':
         sonar_native = ROOT/'.local/okvis-echo-omni/okvis_node'
         optimized_native = ROOT/'.local/okvis-optimized/install/lib/okvis_ros/okvis_node'
-        if (options.sonar_profile == 'echo_omniscan3d' and options.sonar_factors != 'off'
-                and sonar_native.is_file()):
+        if (sonar_hardware.profile_capabilities(options.sonar_profile).get('svini2_sonar_factors')
+                and options.sonar_factors != 'off' and sonar_native.is_file()):
             runner.NATIVE = sonar_native
             print(f'native SVIn2 sonar-factors: {sonar_native}', flush=True)
         elif optimized_native.is_file():
             runner.NATIVE = optimized_native
             print(f'native SVIn2 optimized: {optimized_native}', flush=True)
-    sonar_echo_restored = (options.sonar_profile == 'echo_omniscan3d'
-                           and options.sonar_factors in ('on', 'echo-scan'))
-    sonar_map_factors = (options.sonar_profile == 'echo_omniscan3d'
-                         and options.sonar_factors in ('map', 'on'))
-    echo_scan_factors = (options.sonar_profile == 'echo_omniscan3d'
-                         and options.sonar_factors == 'echo-scan')
+    sonar_capabilities = sonar_hardware.profile_capabilities(options.sonar_profile)
+    sonar_factors_supported = bool(sonar_capabilities.get('svini2_sonar_factors'))
+    sonar_echo_restored = sonar_factors_supported and options.sonar_factors in ('on', 'echo-scan')
+    sonar_map_factors = sonar_factors_supported and options.sonar_factors in ('map', 'on')
+    echo_scan_factors = sonar_factors_supported and options.sonar_factors == 'echo-scan'
     sonar_layout = sonar_hardware.layout_for(options.sonar_profile)
     sonar_topics = sonar_layout.recording_topics
     safety_min_peak = 18
@@ -819,17 +836,18 @@ def main():
         return jobs_out
 
     def snapshot(directory):
-        if options.sonar_profile == 'legacy':
-            install_sonar(directory/'robot.scn', rate_hz=options.fls_rate or (20 if options.native_fls_orbit else 6))
-        else:
-            sonar_hardware.install(directory/'robot.scn', options.sonar_profile)
+        profile_data = sonar_hardware.load_profile(options.sonar_profile)
+        rate_hz = (options.fls_rate if options.fls_rate is not None
+                   else (20 if options.native_fls_orbit else None))
+        if not profile_data['allow_any_rate']:
+            rate_hz = None
+        sonar_hardware.install(directory/'robot.scn', options.sonar_profile, rate_hz=rate_hz)
         prepare(directory,[*runner.TOPICS,*extra_topics],profile=options.sonar_profile,
                 live_orbit=options.native_fls_orbit)
         apply_water_jerlov(directory, options.water_jerlov)
         if options.no_water_particles:
             disable_water_particles(directory)
-        if (options.svin2_imu_propagated_state
-                and options.sonar_profile == 'echo_omniscan3d'
+        if (options.svin2_imu_propagated_state and sonar_factors_supported
                 and options.sonar_factors != 'off'):
             enable_imu_propagated_state(directory)
         if options.native_fls_orbit:
@@ -915,7 +933,7 @@ def main():
         (directory/'live_jobs.json').write_text(json.dumps(jobs(output,directory),indent=2)+'\n')
         route_name = ('live manual driving' if manual_route is not None else 'B0 two-face survey entry prefix with native traces' if entry_trace else 'middle/lower stops at two distinct faces' if two_face else 'middle/lower short two-view revisits' if focus else 'three-depth box corner revisits' if corner else 'wide-area multi-target survey loop' if wide_route else '30-minute continuous box orbit' if long_loop else 'Nav2 path tracking' if nav_route else 'two-depth closed box loops'
                       if loop else 'existing box-facing multiview')
-        mount_note = ('forward downward vertical fan diagnostic' if options.sonar_profile == 'legacy' else
+        mount_note = ('forward downward vertical fan diagnostic' if not sonar_layout.omniscan else
                       'Echo forward 120x20 deg 256-beam horizontal fan + Omniscan3D dual 90 deg side-scan fans, '
                       'underbody-centre (x=0,y=0,z=0.22 FRD), 45 deg forward-outward yaw, 12 deg down tilt')
         if blind_goal_enabled:

@@ -118,6 +118,11 @@ def layout_for(profile='legacy', *, rate_hz=None):
     return SonarLayout(data['profile'], specs[0], specs[1:])
 
 
+def profile_capabilities(profile):
+    """Return the boolean capability map declared by a YAML layout profile."""
+    return dict(load_profile(profile)['capabilities'])
+
+
 def _format(value):
     value = float(value)
     if value == 0.:
