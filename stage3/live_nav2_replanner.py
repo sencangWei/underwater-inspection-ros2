@@ -68,6 +68,10 @@ class LiveNav2Replanner(Node):
         self.volume = None; self.cert_safe = None; self.cert = None
         self.zlo = self.zhi = 0; self.zvals = None
         self.depth_profile_3d = {'certified': False, 'uncertified_segments': 0}
+        self.depth = None
+        self.planner3d = None
+        self.p3_next = 0.0
+        self.p3_goal = None
         if getattr(args, 'volume', None):
             sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'stage4'))
             from volume_planner import Volume, CertifiedSpace
@@ -78,6 +82,14 @@ class LiveNav2Replanner(Node):
             self.zlo = max(0, int(round((args.min_depth - self.volume.origin[2]) / res)))
             self.zhi = min(self.volume.voxels.shape[2], int(round((args.max_depth - self.volume.origin[2]) / res)))
             self.zvals = self.volume.origin[2] + (np.arange(self.zlo, self.zhi) + .5) * res
+        if getattr(args, 'planner_3d', False):
+            if self.volume is None:
+                raise ValueError('--planner-3d requires --volume')
+            from planner3d import Planner3D
+            self.planner3d = Planner3D(
+                self.volume, args.clearance_3d, preferred_depth=args.preferred_depth,
+                z_min=args.min_depth, z_max=args.max_depth, max_slope=args.max_depth_slope)
+            self.current_path = []
         self.current_path_z = self.apply_depth_profile(self.current_path)
         static_filter = int(getattr(args, 'static_filter_voxels', 2))
         if static_filter < 0:
@@ -259,7 +271,10 @@ class LiveNav2Replanner(Node):
         if self.tf_mo and self.tf_ob:
             R, t = self.tf_mo
             R2, t2 = self.tf_ob
-            self.pose = tuple((R.apply(t2) + t)[:2])
+            position = R.apply(t2) + t
+            self.pose = tuple(position[:2])
+            # stage3_map is Z-up: map z = -depth.
+            self.depth = float(-position[2])
             self.pose_wall = time.monotonic()
 
     def live_unsafe_fallback_reason(self, nav_safe):
@@ -502,6 +517,9 @@ class LiveNav2Replanner(Node):
 
     def poll_goal_override(self):
         """Allow the manual web page to set a new map-frame goal (/manual/goal)."""
+        # Only honour the override during a manual -> auto handover.
+        if not (Path('/manual') / 'auto').exists():
+            return
         path = Path('/manual/goal')
         try:
             mtime = path.stat().st_mtime_ns
@@ -523,11 +541,86 @@ class LiveNav2Replanner(Node):
         self.goal_dwell_since = None
         self.last_periodic = 0.0
         self.consecutive_replan_failures = 0
+        self.p3_next = 0.0
         self._event('nav2_goal_override', goal=[gx, gy])
+
+    def tick_planner3d(self, now):
+        """Joint 3-D A* path source (replaces Nav2 2-D path + depth-profile DP)."""
+        self.process_octomap_slab(now)
+        g = self.combined()
+        if now - self.last_map_pub >= 0.15:
+            self.publish_map(g)
+            self.last_map_pub = now
+        if now - self.last_path_pub >= 0.5:
+            self.publish_path()
+            self.last_path_pub = now
+        pose_fresh = (self.pose is not None and time.monotonic() - self.pose_wall <= 0.6)
+        if not pose_fresh or self.goal is None:
+            return
+        if math.dist(self.pose, self.goal) < 0.20:
+            if self.goal_index + 1 < len(self.goals):
+                now_goal = time.monotonic()
+                if self.goal_dwell_since is None:
+                    self.goal_dwell_since = now_goal
+                elif now_goal - self.goal_dwell_since >= 0.8:
+                    self.goal_index += 1
+                    self.goal = self.goals[self.goal_index]
+                    self.current_path = []
+                    self.current_path_z = None
+                    self.p3_goal = None
+                    self.p3_next = 0.0
+                    self.goal_dwell_since = None
+                    self._event('nav2_goal_switched', index=self.goal_index,
+                                goal=list(self.goal))
+                    self.publish_path()
+                return
+            self.goal_dwell_since = None
+            return
+        self.goal_dwell_since = None
+        have_path = bool(self.current_path and self.current_path_z
+                         and len(self.current_path) >= 2)
+        if have_path and self.p3_goal == self.goal and now < self.p3_next:
+            return
+        if now < self.p3_next:
+            return
+        self.p3_next = now + float(getattr(self.args, 'planner_3d_period', 5.0))
+        depth = self.depth if (self.depth is not None and 0.0 < self.depth < 10.0) \
+            else self.args.preferred_depth
+        # stage3_map -> local_ned: east = -map y.
+        start = (float(self.pose[0]), float(-self.pose[1]), float(depth))
+        goal = (float(self.goal[0]), float(-self.goal[1]), float(self.args.preferred_depth))
+        t0 = time.monotonic()
+        path3 = self.planner3d.plan(
+            start, goal, max_expansions=int(getattr(self.args, 'planner_3d_expansions', 800000)))
+        took = round(time.monotonic() - t0, 2)
+        if len(path3) >= 2:
+            pts = [(float(q[0]), float(-q[1])) for q in path3]  # back to stage3_map
+            zs = [float(q[2]) for q in path3]
+            ok, bad = certify_depth_profile(self.cert, [(q[0], q[1]) for q in path3], zs)
+            if ok:
+                self.current_path = pts
+                self.current_path_z = zs
+                self.p3_goal = self.goal
+                self.depth_profile_3d = {'certified': True, 'uncertified_segments': 0}
+                self._event('planner3d_plan_ok', points=len(pts),
+                            length_m=round(sum(math.dist(a, b) for a, b in zip(pts, pts[1:])), 3),
+                            depth_min=round(min(zs), 3), depth_max=round(max(zs), 3),
+                            certified=True, took_s=took,
+                            start=list(start), goal=list(self.goal))
+                self.publish_path()
+            else:
+                self._event('planner3d_rejected', points=len(pts),
+                            uncertified_segments=bad, took_s=took)
+        else:
+            self._event('planner3d_plan_failed', took_s=took,
+                        start=list(start), goal=list(self.goal))
 
     def tick(self):
         now = time.monotonic()
         self.poll_goal_override()
+        if self.planner3d is not None:
+            self.tick_planner3d(now)
+            return
         self.process_octomap_slab(now)
         g = self.combined()
         safe = safe_mask(g, self.res, self.args.clearance)
@@ -668,6 +761,12 @@ def main():
     ap.add_argument('--slab-binary', default=None)
     ap.add_argument('--volume', default=None, help='wide_04 planning_volume.npz for depth profile')
     ap.add_argument('--clearance-3d', type=float, default=.55)
+    ap.add_argument('--planner-3d', action='store_true',
+                    help='plan (x,y,z) jointly with the 3-D A* over the certified volume instead of the 2-D Nav2 path + depth-profile DP')
+    ap.add_argument('--planner-3d-period', type=float, default=5.0,
+                    help='seconds between 3-D replans (planner-3d mode)')
+    ap.add_argument('--planner-3d-expansions', type=int, default=800000,
+                    help='max A* expansions per 3-D plan')
     ap.add_argument('--static-filter-voxels', type=int, default=2,
                     help='dilate static occupied volume to filter live slab leaves near static structures')
     ap.add_argument('--slab-confirm-frames', type=int, default=2,

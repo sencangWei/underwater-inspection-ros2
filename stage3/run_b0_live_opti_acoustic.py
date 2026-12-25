@@ -410,6 +410,10 @@ def main():
                     help='online Nav2: after this many consecutive planning failures, fallback to base-map-only planning (0=off)')
     ap.add_argument('--nav-live-3d-slab', action='store_true', help='online Nav2: overlay live 3D OctoMap slab obstacles')
     ap.add_argument('--nav-volume', type=Path, default=None, help='wide_04 3D planning volume for path depth profile')
+    ap.add_argument('--nav-planner-3d', action='store_true',
+                    help='online replanner: joint 3-D A* over the planning volume instead of 2-D Nav2 path + depth-profile DP')
+    ap.add_argument('--nav-planner-3d-period', type=float, default=5.0,
+                    help='planner-3d replan interval seconds')
     ap.add_argument('--nav-robot-radius', type=float, default=None, help='online Nav2 costmap robot_radius (default 0.20; blind-goal preset 0.10)')
     ap.add_argument('--nav-inflation-radius', type=float, default=None, help='online Nav2 inflation radius (default 0.40; blind-goal preset 0.30)')
     ap.add_argument('--nav-replanner-clearance', type=float, default=None, help='replanner map clearance check m (default 0.30; blind-goal preset 0.20)')
@@ -528,13 +532,13 @@ def main():
     output = options.output.resolve()
     if not output.parent.is_dir():
         ap.error('output parent must exist')
-    if options.manual:
-        # A stale /manual/auto from a previous run must not hand over at start.
-        for name in ('auto', 'command', 'state', 'temp', 'pending', 'next.jpg', 'goal'):
-            try:
-                Path('/manual', name).unlink()
-            except OSError:
-                pass
+    # A stale /manual/auto or /manual/goal from a previous run must not hand
+    # over or override the goal of this run.
+    for name in ('auto', 'command', 'state', 'temp', 'pending', 'next.jpg', 'goal'):
+        try:
+            Path('/manual', name).unlink()
+        except OSError:
+            pass
     if blind_goal_enabled:
         blind_dir = ROOT / '.local' / f'blind-goal-{output.name}'
         try:
@@ -548,6 +552,11 @@ def main():
                     blind_dir, options.nav_base_map)
         except ValueError as exc:
             ap.error(str(exc))
+    if getattr(options, 'nav_planner_3d', False):
+        if options.nav_volume is None:
+            ap.error('--nav-planner-3d requires --nav-volume')
+        if not options.nav_online:
+            ap.error('--nav-planner-3d requires online navigation (--blind-goal or --nav-online)')
     loader = importlib.util.spec_from_file_location('live_opti_acoustic_stage2_runner', SOURCE)
     runner = importlib.util.module_from_spec(loader)
     loader.loader.exec_module(runner)
@@ -777,6 +786,8 @@ def main():
                                    *(['--no-live-overlay'] if options.nav_no_live_overlay else []),
                                    *(['--live-3d-slab'] if options.nav_live_3d_slab else []),
                                    *(['--volume', str(options.nav_volume.resolve())] if options.nav_volume is not None else []),
+                                   *(['--planner-3d', '--planner-3d-period', str(options.nav_planner_3d_period)]
+                                     if getattr(options, 'nav_planner_3d', False) else []),
                                    '--static-filter-voxels', str(options.nav_static_filter_voxels),
                                    '--slab-confirm-frames', str(options.nav_slab_confirm_frames),
                                    '--slab-window-frames', str(options.nav_slab_window_frames),

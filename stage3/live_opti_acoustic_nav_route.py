@@ -460,4 +460,14 @@ def within_corridor(anchor, pose):
         den = ux * ux + uy * uy
         t = 0.0 if den <= 1e-12 else max(0., min(1., ((x - ax) * ux + (y - ay) * uy) / den))
         best = min(best, math.hypot(x - (ax + t * ux), y - (ay + t * uy)))
-    return bool(best <= .80 and -.9 <= z <= 1.80)
+    if not -.9 <= z <= 1.80:
+        return False
+    if best <= .80:
+        return True
+    # Near the final goal a sparse 3-D plan may be overshot while braking;
+    # keep the arrival neighbourhood tolerant (obstacle checks above still apply).
+    gx, gy = GOAL_STAGE[0], -GOAL_STAGE[1]
+    gdx, gdy = gx - anchor[0], gy - anchor[1]
+    gxp = c * gdx + s * gdy
+    gyp = -s * gdx + c * gdy
+    return bool(math.hypot(x - gxp, y - gyp) <= 1.20)
