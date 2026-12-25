@@ -107,6 +107,9 @@ bash scripts/handoff/manual-accept.sh                 # 默认 run ..._manual_ac
 - 点云去杂（2026-12-25）：`live_opti_acoustic_cloud.py` 对声学/全向扫描体素要求**至少被 2 帧命中**
   才发布（单帧噪声/悬浮颗粒点不显示），光学点云做 0.20 m 半径离群点剔除（邻居 <2 的孤立点丢弃）；
   `live_octomap_view.py` 对实时 octomap 体素做同样离群剔除（0.20 m 内邻居 <2 丢弃）。
+- Stonefish 旁观窗口：phase-2 主流程默认在环境里设 `STAGE1_CAPTURE_ONLY=1`（只录包不渲染旁观视角）；
+  live runner 现在给 stonefish 子进程覆盖 `STAGE1_CAPTURE_ONLY=0`，启动 Stonefish 旁观视角渲染，
+  窗口里才有第三视角画面（run.log 不应再出现 `STAGE1_CAPTURE_ONLY: spectator rendering disabled`）。
 - WSLg 窗口标题若出现 `[WARN:COPY MODE]`，说明 WSLg 的 GPU 共享内存重定向失效（窗口内容不可见）：
   先在 Windows 终端执行 `wsl --shutdown`，等约 10 s，再启动 WSL 并重跑脚本；正常标题不带该前缀。
 - 停止全部：`docker rm -f b0-echo-short b0-live-rviz b0-live-cam`（默认跑完后自动删 `raw`，`B0_KEEP_RAW=1` 保留）。
