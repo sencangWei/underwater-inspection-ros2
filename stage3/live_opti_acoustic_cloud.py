@@ -124,6 +124,20 @@ def build_cloud(frame, tick, xyz, colors, labels):
                        point_step=POINT_DTYPE.itemsize, row_step=values.nbytes, data=values.tobytes(), is_dense=True)
 
 
+def sor_keep(xyz, k=8, ratio=1.0):
+    """PCL-style Statistical Outlier Removal: keep points whose mean distance
+    to their k nearest neighbours is within mean + ratio * std."""
+    if len(xyz) <= k:
+        return np.ones(len(xyz), dtype=bool)
+    try:
+        from scipy.spatial import cKDTree
+        d, _ = cKDTree(xyz).query(xyz, k=k + 1)
+        mean = d[:, 1:].mean(axis=1)
+        return mean <= mean.mean() + ratio * mean.std()
+    except Exception:
+        return np.ones(len(xyz), dtype=bool)
+
+
 def optical_points(cloud):
     if cloud.header.frame_id != MAP or source_ns(cloud.header.stamp) <= 0:
         raise ValueError('expected native RTAB-Map cloud in stage3_map')
@@ -368,6 +382,7 @@ class LiveCloud(Node):
                 try:
                     from scipy.spatial import cKDTree
                     keep = cKDTree(xyz).query_ball_point(xyz, 0.25, return_length=True) >= 3
+                    keep = keep & sor_keep(xyz, k=8, ratio=1.0)
                     if keep.any():
                         xyz, rgb = xyz[keep], rgb[keep]
                 except Exception:
@@ -394,6 +409,10 @@ class LiveCloud(Node):
 
         acoustic_xyz = collected(self.voxels, self.voxel_hits)
         omni_xyz = collected(self.omni_voxels, self.omni_hits)
+        if len(acoustic_xyz):
+            acoustic_xyz = acoustic_xyz[sor_keep(acoustic_xyz, k=8, ratio=1.5)]
+        if len(omni_xyz):
+            omni_xyz = omni_xyz[sor_keep(omni_xyz, k=8, ratio=1.5)]
         n = len(acoustic_xyz)
         omni_n = len(omni_xyz)
         omni_tick = max(self.omni_source_ns, default=0)

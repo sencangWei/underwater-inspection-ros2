@@ -79,8 +79,9 @@ class OctomapView(Node):
         self._volume_xyz, self._volume_step = self._load_volume(volume_path)
         if self._volume_xyz is not None and len(self._volume_xyz):
             self._volume_xyz = self._drop_isolated(self._volume_xyz, 0.15, 2)
-            self._volume_xyz = self._keep_components(self._volume_xyz, 0.15, min_abs=30.0,
-                                                     max_abs=30.0, frac=0.0)
+            self._volume_xyz = self._keep_components(self._volume_xyz, 0.15, min_abs=50.0,
+                                                     max_abs=50.0, frac=0.0)
+            self._volume_xyz = self._sor(self._volume_xyz, k=8, ratio=1.5)
         from octomap_msgs.msg import Octomap
         self.create_subscription(Octomap, '/stage3/map/octomap_full', self.on_octomap,
                                  qos_profile_sensor_data)
@@ -113,6 +114,19 @@ class OctomapView(Node):
             from scipy.spatial import cKDTree
             nb = cKDTree(xyz).query_ball_point(xyz, radius, return_length=True)
             return xyz[nb >= min_neighbors]
+        except Exception:
+            return xyz
+
+    @staticmethod
+    def _sor(xyz, k=8, ratio=1.2):
+        """PCL-style Statistical Outlier Removal (kNN mean distance)."""
+        if len(xyz) <= k:
+            return xyz
+        try:
+            from scipy.spatial import cKDTree
+            d, _ = cKDTree(xyz).query(xyz, k=k + 1)
+            mean = d[:, 1:].mean(axis=1)
+            return xyz[mean <= mean.mean() + ratio * mean.std()]
         except Exception:
             return xyz
 
@@ -171,6 +185,7 @@ class OctomapView(Node):
             xyz = np.asarray([(r[0], r[1], r[2]) for r in rows], dtype='<f4').reshape(-1, 3)
             xyz = self._drop_isolated(xyz, 0.25, 5)
             xyz = self._keep_components(xyz, 0.16)
+            xyz = self._sor(xyz, k=8, ratio=1.2)
             self.octo_pub.publish(make_cloud('stage3_map', xyz, OCTOMAP_RGB))
             leaf = sorted(r[3] for r in rows if len(r) > 3 and r[3] > 0)
             scale = leaf[len(leaf) // 2] * 0.94 if leaf else float(msg.resolution) * 0.94
