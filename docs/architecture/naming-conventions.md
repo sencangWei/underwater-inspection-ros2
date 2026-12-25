@@ -30,7 +30,7 @@ ROS 2 包名（后续如需拆多个包）使用小写 `snake_case`，以 `b0_` 
 
 禁止：空格、中文目录名、大驼峰目录名、无意义缩写。
 
-迁移期现状（2026-12-25）：`tests/b0/`、`tests/stage3/`、`experiments/{audits,probes,replays}/`、`tools/build/` 已存在；`configs/`、`tools/handoff/`、`tools/dev/`、`experiments/evaluation/`、`docs/{overview,runbooks,decisions,legacy}/` 尚未创建，按迁移阶段逐步建立。`docs/` 分类以 `documentation-standards.md` 为准。
+迁移期现状（2026-12-25）：`tests/b0/`、`tests/stage3/`、`experiments/{audits,probes,replays}/`、`tools/build/`、`configs/sensors/` 已存在；`tools/handoff/`、`tools/dev/`、`experiments/evaluation/`、`docs/{overview,runbooks,decisions,legacy}/` 尚未创建，按迁移阶段逐步建立。`docs/` 分类以 `documentation-standards.md` 为准。
 
 ## 2. Python 文件、模块和入口
 
@@ -115,7 +115,7 @@ ROS 2 包名（后续如需拆多个包）使用小写 `snake_case`，以 `b0_` 
   - `echo_horizontal.yaml`
   - `omniscan3d_dual.yaml`
   - `legacy_msis.yaml`
-  - 迁移期现状（2026-12-25）：`configs/` 尚未创建，现有两套布局（`echo_omniscan3d`、`legacy`）仍硬编码在 `stage3/sonar_hardware.py`；迁为 YAML 之前，禁止再往核心算法里新增传感器几何常量。
+  - 已落地（2026-12-25）：两套布局在 `configs/sensors/echo_omniscan3d.yaml`、`configs/sensors/legacy.yaml`，由 `b0.adapters.sim_stonefish.sonar_layout_config` 加载；改安装位姿/FOV/量程/频率只改 YAML。新增传感器类型仍需 adapter + 核心消费者去分叉。
 - bringup：`bringup/sim_b0.yaml`、`bringup/real_b0.yaml`；
 - 文档：`docs/<category>/<name>.md`，小写 `snake_case`；日期型实验文档：`YYYYMMDD_<topic>.md`；
 - 证据目录：`evidence/<phase>/<run_name>/`，`run_name` 用 `<route>_<purpose>_<sequence>`，例如 `wide_survey_baseline_01`；大录包默认不提交；

@@ -38,7 +38,7 @@ experiments -> 允许引用以上模块，但运行时不反向引用 experiment
 - `mapping/`、`navigation/`、`control/`、`bringup/` 目前只有占位 README，没有代码。
 - 生产主链路仍在 `stage3/`、`stage4/`：`stage3/` 168 个 py，`stage4/` 46 个 py；`run_b0_live_opti_acoustic.py` 直接 `import sonar_hardware` 并按 `--sonar-profile` 分支。
 - 目录整理只完成了一部分：测试 → `tests/stage3/`（152 个 test 文件），36 个 `audit_*.py` → `experiments/audits/`，16 个探针 → `experiments/probes/`；`stage4/audit_*.py` 还有 10 个未搬；`tools/` 只有 `build/`；文档四分类未做。
-- 传感器 profile 仍是 `stage3/sonar_hardware.py` 里的 Python dataclass（`FlsSpec` / `SonarLayout`，`echo_omniscan3d`、`legacy` 两套）；`configs/sensors/*.yaml` 尚不存在，"换传感器只换配置"尚未达成。
+- 传感器布局 profile 已配置化（2026-12-25）：`configs/sensors/{echo_omniscan3d,legacy}.yaml` 是唯一数据源，由 `b0.adapters.sim_stonefish.sonar_layout_config` 校验加载，`stage3/sonar_hardware.py` 只负责读写 Stonefish 场景 XML；改安装位姿/FOV/量程/频率只改 YAML（`tests/b0/test_sonar_layout_config.py` 验证）。但新增传感器类型仍需 adapter + 核心消费者去分叉：`live_opti_acoustic_cloud.py` 仍按 Echo/Omni 写死，runner 的 `--sonar-profile` 分支仍在。
 
 ## 换传感器只换配置：验收定义
 
@@ -49,7 +49,7 @@ experiments -> 允许引用以上模块，但运行时不反向引用 experiment
 3. 仿真 ↔ 实机（或换仿真器）= 只改 `bringup` 配置与 `adapters/`。
 4. 用测试证明：核心层 import 检查（不得 import `adapters`、`stage*`、仿真器）+ golden replay / 回归测试通过。
 
-当前差距：第 1–2 条不满足（profile 在 `stage3/sonar_hardware.py`，核心消费者 `live_opti_acoustic_cloud.py` 仍直接按 Echo/Omni 分叉）；第 3 条不满足（无 `bringup`）；第 4 条已有 `contracts` + Echo golden replay，但尚无自动 import 约束检查。
+当前差距：第 2 条已满足（改安装位姿/FOV/量程/频率只改 `configs/sensors/*.yaml`）；第 1 条部分满足（多一个同类型传感器的 profile 只是 YAML，但新增传感器类型仍要写 adapter 并去掉 `live_opti_acoustic_cloud.py` / runner 里的 Echo/Omni 分叉）；第 3 条不满足（无 `bringup`）；第 4 条已有 `contracts` + Echo golden replay，但尚无自动 import 约束检查。
 
 ## 补充操作规则（2026-12-25）
 
@@ -67,7 +67,7 @@ experiments -> 允许引用以上模块，但运行时不反向引用 experiment
 | 1 骨架与 contracts | 完成 | `src/b0/contracts/`；`tests/b0/test_contracts.py` |
 | 2 Echo 垂直切片 | 完成（参考实现） | `docs/architecture/echo_vertical_slice.md`；golden replay 一致；尚未替换在线链路 |
 | 3 按领域迁移 | 进行中 | localization 部分完成（Echo 位姿图/地图融合/回环链接）；mapping/navigation/control/bringup 未迁 |
-| 传感器 profile 配置化 | 未开始 | 目标 `configs/sensors/*.yaml`；当前 `stage3/sonar_hardware.py` |
+| 传感器 profile 配置化 | 布局参数完成 | `configs/sensors/{echo_omniscan3d,legacy}.yaml` + `sonar_layout_config`；新增传感器类型仍需 adapter 与核心去分叉 |
 | 4 冻结核心 | 未开始 | 无 import 检查、无版本化 contracts、无核心回归套件 |
 | 5 清理归档 | 部分 | 测试/审计/探针已搬；docs 分类、tools 整理、`stage4/audit_*`（10 个）未做；11 个被跟踪文件里仍有 19 处旧路径 |
 

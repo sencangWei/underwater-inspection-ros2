@@ -1,38 +1,34 @@
-"""B0 simulated sonar hardware layouts.
+"""B0 simulated sonar hardware layouts (Stonefish FLS).
 
-Two profiles are supported:
+Layout profiles live in ``configs/sensors/<profile>.yaml`` and are loaded via
+``b0.adapters.sim_stonefish.sonar_layout_config`` (see
+``configs/sensors/echo_omniscan3d.yaml`` and ``configs/sensors/legacy.yaml``).
+Editing a mount pose, FOV, range or rate is a YAML change only.
 
-* ``legacy``: the existing 128-beam / 90 deg vertical fan diagnostic.
-* ``echo_omniscan3d``: a forward Sonoptix ECHO 700 kHz-class fan
-  (120 deg horizontal x 20 deg vertical, 256 beams, 0.2-30 m, 25 Hz) and a
-  Cerulean Omniscan 3D 450 SS dual side-scan unit.  Stonefish has no
-  interferometric side-scan sensor, so the Omniscan 3D is represented by two
-  90 deg vertical fan FLS sensors sharing one underside-centre mount
-  (x=0, y=0, z=0.22 m in base FRD), yawed 45 deg forward-outward on each side
-  and tilted 12 deg down.  Their 0.8 deg along-track fan thickness matches the
-  datasheet.
-
-Hardware numbers are taken from the public datasheets.  Stonefish's FLS
-range-bin count is a simulation choice; recorded manifests document both the
-hardware range and the simulated range.
+``install`` writes the selected layout into a fresh ``robot.scn``;
+``read_layout`` identifies and validates the layout in a recorded snapshot.
 """
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from math import pi
+from pathlib import Path
+import sys
 from xml.etree import ElementTree as ET
 
 import numpy as np
 from scipy.spatial.transform import Rotation
 
+_ROOT = Path(__file__).resolve().parents[1]
+_SRC = _ROOT / 'src'
+if str(_SRC) not in sys.path:
+    sys.path.insert(0, str(_SRC))
+
+from b0.adapters.sim_stonefish.sonar_layout_config import load_profile, profile_names
 
 FLS_TOPIC = '/bluerov2/optical_acoustic_fls/image'
 OMNISCAN3D_TOPICS = ('/bluerov2/omniscan3d/port/image',
                      '/bluerov2/omniscan3d/stbd/image')
-PROFILES = ('legacy', 'echo_omniscan3d')
-OMNISCAN_DOWN_TILT_DEG = 12.0
-OMNISCAN_FORWARD_YAW_DEG = 45.0
-# Base FRD (x forward, y right, z down): underside centre, below the hull/ballast.
-OMNISCAN_MOUNT_XYZ = (0.0, 0.0, 0.22)
+PROFILES = profile_names()
 
 # FLU -> NED-style local stage3: x forward, right/down reversed.
 FLIP = Rotation.from_matrix(np.diag((1., -1., -1.)))
@@ -113,70 +109,10 @@ class SonarLayout:
                          'Stonefish GPU pipeline and stereo camera real-time.')
 
 
-def _legacy(rate_hz=6.0):
-    return FlsSpec(
-        name='optical_acoustic_fls', topic=FLS_TOPIC, role='forward',
-        beams=128, bins=256, horizontal_fov=90., vertical_fov=.8,
-        range_min=.3, range_max=6., rate_hz=float(rate_hz),
-        xyz=(.24, 0., .04), rpy=(0., -pi / 3., -pi),
-        neighbor_bins=3, hardware_range_max_m=6.)
-
-
-def _omniscan_side_rpy(side):
-    # Local FLS: +Z boresight, X is the 90 deg fan spread, Y is the 0.8 deg
-    # along-track thickness.  The two fans share an underside-centre mount
-    # (base FRD: x forward, y right, z down) and look diagonally forward:
-    # port forward-left, starboard forward-right, both 12 deg down.
-    if side == 'port':
-        lateral = -1.0
-    elif side == 'stbd':
-        lateral = 1.0
-    else:
-        raise ValueError('side must be port or stbd')
-    yaw = np.deg2rad(OMNISCAN_FORWARD_YAW_DEG)
-    tilt = np.deg2rad(OMNISCAN_DOWN_TILT_DEG)
-    horizontal = np.array([np.sin(yaw), lateral * np.cos(yaw), 0.0])
-    boresight = np.cos(tilt) * horizontal + np.sin(tilt) * np.array([0., 0., 1.])
-    boresight /= np.linalg.norm(boresight)
-    # Keep the 90 deg fan plane vertical-ish: local +X is the up direction
-    # projected orthogonal to the boresight; local +Y is the along-track
-    # thickness axis completing a right-handed frame (X x Y = Z = boresight).
-    up = np.array([0., 0., -1.])
-    x_axis = up - np.dot(up, boresight) * boresight
-    x_axis /= np.linalg.norm(x_axis)
-    y_axis = np.cross(boresight, x_axis)
-    rotation = np.column_stack([x_axis, y_axis, boresight])
-    euler = Rotation.from_matrix(rotation).as_euler('xyz')
-    return tuple(0. if abs(float(v)) < 1e-12 else float(v) for v in euler)
-
-
-def _echo_omniscan3d():
-    echo = FlsSpec(
-        name='optical_acoustic_fls', topic=FLS_TOPIC, role='forward_echo',
-        beams=256, bins=256, horizontal_fov=120., vertical_fov=1.,
-        range_min=.2, range_max=30., rate_hz=10.,
-        xyz=(.24, 0., .04), rpy=(pi / 2., 0., pi / 2.),
-        gain=1.1, noise_multiplicative=.01, noise_additive=.005,
-        neighbor_bins=2, hardware_range_max_m=30., hardware_vertical_fov_deg=20.,
-        hardware_rate_hz=25.)
-    omni = []
-    for side, topic in zip(('port', 'stbd'), OMNISCAN3D_TOPICS):
-        omni.append(FlsSpec(
-            name=f'omniscan3d_{side}', topic=topic, role=f'omniscan3d_{side}_side_scan',
-            beams=128, bins=256, horizontal_fov=90., vertical_fov=.8,
-            range_min=.5, range_max=30., rate_hz=10.,
-            xyz=OMNISCAN_MOUNT_XYZ, rpy=_omniscan_side_rpy(side),
-            gain=1.1, noise_multiplicative=.01, noise_additive=.005,
-            neighbor_bins=2, hardware_range_max_m=150., hardware_rate_hz=20.))
-    return SonarLayout('echo_omniscan3d', echo, tuple(omni))
-
-
 def layout_for(profile='legacy', *, rate_hz=None):
-    if profile == 'legacy':
-        return SonarLayout('legacy', _legacy(6. if rate_hz is None else rate_hz), ())
-    if profile == 'echo_omniscan3d':
-        return _echo_omniscan3d()
-    raise ValueError(f'unknown sonar profile: {profile}')
+    data = load_profile(profile, rate_hz=rate_hz)
+    specs = tuple(FlsSpec(**spec) for spec in data['sensors'])
+    return SonarLayout(data['profile'], specs[0], specs[1:])
 
 
 def _format(value):
@@ -270,11 +206,11 @@ def read_layout(scene):
     if fls is None or fls.get('type') != 'fls':
         raise ValueError('missing optical_acoustic_fls')
     # Legacy snapshots may be created at any test rate (4, 6, ... Hz).
-    legacy = _legacy(float(fls.get('rate', 6.)))
+    legacy = layout_for('legacy', rate_hz=float(fls.get('rate', 6.))).fls
     omni_present = [s for n, s in names.items() if n.startswith('omniscan3d_')]
     if _sensor_matches(fls, legacy) and not omni_present:
         return layout_for('legacy', rate_hz=float(fls.get('rate')))
-    echo = _echo_omniscan3d()
+    echo = layout_for('echo_omniscan3d')
     if not _sensor_matches(fls, echo.fls):
         raise ValueError('FLS geometry does not match legacy or Echo layout')
     for spec in echo.omniscan:

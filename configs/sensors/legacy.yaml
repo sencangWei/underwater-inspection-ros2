@@ -1,0 +1,22 @@
+# B0 simulated sonar layout profile: legacy 128-beam diagnostic fan.
+# Mount pose / FOV / range / rate edits belong here; no Python change needed.
+profile: legacy
+description: Legacy 128-beam / 90 deg vertical fan diagnostic.
+sensors:
+  - name: optical_acoustic_fls
+    topic: /bluerov2/optical_acoustic_fls/image
+    role: forward
+    beams: 128
+    bins: 256
+    horizontal_fov_deg: 90.0
+    vertical_fov_deg: 0.8
+    range_min_m: 0.3
+    range_max_m: 6.0
+    rate_hz: 6.0
+    xyz_base_frd_m: [0.24, 0.0, 0.04]
+    rpy_base_frd_deg: [0.0, -60.0, -180.0]
+    gain: 1.1
+    noise_multiplicative: 0.01
+    noise_additive: 0.005
+    neighbor_bins: 3
+    hardware_range_max_m: 6.0

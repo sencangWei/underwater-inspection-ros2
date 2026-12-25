@@ -1,0 +1,68 @@
+# B0 simulated sonar layout profile: Echo + OmniScan 3D (Stonefish FLS).
+# Mount pose / FOV / range / rate edits belong here; no Python change needed.
+# Hardware numbers come from public datasheets; Stonefish FLS range-bin count
+# and Echo elevation thickness (1 deg simulation vs 20 deg hardware) are
+# simulation choices documented in the recorded manifests.
+profile: echo_omniscan3d
+description: >-
+  Forward Sonoptix ECHO 700 kHz-class fan (120 deg horizontal x 20 deg vertical,
+  256 beams, 0.2-30 m, 25 Hz hardware / 10 Hz simulated) plus a Cerulean
+  Omniscan 3D 450 SS dual side-scan approximated by two 90 deg vertical fans
+  sharing one underside-centre mount, yawed 45 deg forward-outward and tilted
+  12 deg down.
+sensors:
+  - name: optical_acoustic_fls
+    topic: /bluerov2/optical_acoustic_fls/image
+    role: forward_echo
+    beams: 256
+    bins: 256
+    horizontal_fov_deg: 120.0
+    vertical_fov_deg: 1.0
+    range_min_m: 0.2
+    range_max_m: 30.0
+    rate_hz: 10.0
+    xyz_base_frd_m: [0.24, 0.0, 0.04]
+    rpy_base_frd_deg: [90.0, 0.0, 90.0]
+    gain: 1.1
+    noise_multiplicative: 0.01
+    noise_additive: 0.005
+    neighbor_bins: 2
+    hardware_range_max_m: 30.0
+    hardware_vertical_fov_deg: 20.0
+    hardware_rate_hz: 25.0
+  - name: omniscan3d_port
+    topic: /bluerov2/omniscan3d/port/image
+    role: omniscan3d_port_side_scan
+    beams: 128
+    bins: 256
+    horizontal_fov_deg: 90.0
+    vertical_fov_deg: 0.8
+    range_min_m: 0.5
+    range_max_m: 30.0
+    rate_hz: 10.0
+    xyz_base_frd_m: [0.0, 0.0, 0.22]
+    rpy_base_frd_deg: [0.0, 78.0, -45.0]
+    gain: 1.1
+    noise_multiplicative: 0.01
+    noise_additive: 0.005
+    neighbor_bins: 2
+    hardware_range_max_m: 150.0
+    hardware_rate_hz: 20.0
+  - name: omniscan3d_stbd
+    topic: /bluerov2/omniscan3d/stbd/image
+    role: omniscan3d_stbd_side_scan
+    beams: 128
+    bins: 256
+    horizontal_fov_deg: 90.0
+    vertical_fov_deg: 0.8
+    range_min_m: 0.5
+    range_max_m: 30.0
+    rate_hz: 10.0
+    xyz_base_frd_m: [0.0, 0.0, 0.22]
+    rpy_base_frd_deg: [0.0, 78.0, 45.0]
+    gain: 1.1
+    noise_multiplicative: 0.01
+    noise_additive: 0.005
+    neighbor_bins: 2
+    hardware_range_max_m: 150.0
+    hardware_rate_hz: 20.0

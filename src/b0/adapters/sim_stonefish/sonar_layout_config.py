@@ -1,0 +1,173 @@
+"""Load simulated sonar layout profiles from ``configs/sensors/<profile>.yaml``.
+
+A layout profile lists the Stonefish FLS sensors to install into ``robot.scn``:
+beams, bins, FOV, range, rate, mount pose and noise.  Changing a mount pose,
+FOV, range or rate is a YAML edit only; no Python code changes.
+
+The loader validates the YAML and returns dictionaries keyed by ``FlsSpec``
+field names, so the legacy ``stage3/sonar_hardware.py`` builds its dataclasses
+without owning any sensor constants.
+"""
+
+from __future__ import annotations
+
+from math import isfinite, radians
+from pathlib import Path
+
+import yaml
+
+
+REPO_ROOT = Path(__file__).resolve().parents[4]
+CONFIG_DIR = REPO_ROOT / "configs" / "sensors"
+
+_FLS_NAME = "optical_acoustic_fls"
+
+_POSITIVE_FLOATS = (
+    "horizontal_fov_deg",
+    "vertical_fov_deg",
+    "range_min_m",
+    "range_max_m",
+    "rate_hz",
+)
+_OPTIONAL_POSITIVE_FLOATS = (
+    "hardware_range_max_m",
+    "hardware_vertical_fov_deg",
+    "hardware_rate_hz",
+)
+_NOISE_DEFAULTS = {
+    "gain": 1.1,
+    "noise_multiplicative": 0.01,
+    "noise_additive": 0.005,
+    "neighbor_bins": 3,
+}
+
+
+def _require(mapping: dict, key: str, where: str):
+    if key not in mapping or mapping[key] is None:
+        raise ValueError(f"{where}: missing required field {key!r}")
+    return mapping[key]
+
+
+def _text(value, name: str, where: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{where}: {name} must be a non-empty string")
+    return value.strip()
+
+
+def _float(value, name: str, where: str, *, positive: bool = False,
+           non_negative: bool = False) -> float:
+    if isinstance(value, bool):
+        raise ValueError(f"{where}: {name} must be a number")
+    try:
+        out = float(value)
+    except (TypeError, ValueError):
+        raise ValueError(f"{where}: {name} must be a number") from None
+    if not isfinite(out):
+        raise ValueError(f"{where}: {name} must be finite")
+    if positive and out <= 0.0:
+        raise ValueError(f"{where}: {name} must be positive")
+    if non_negative and out < 0.0:
+        raise ValueError(f"{where}: {name} must be non-negative")
+    return out
+
+
+def _int(value, name: str, where: str, *, positive: bool = True) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError(f"{where}: {name} must be an integer")
+    if positive and value <= 0:
+        raise ValueError(f"{where}: {name} must be positive")
+    return value
+
+
+def _tuple3(value, name: str, where: str) -> tuple[float, float, float]:
+    if not isinstance(value, (list, tuple)) or len(value) != 3:
+        raise ValueError(f"{where}: {name} must contain three numbers")
+    return tuple(_float(v, name, where) for v in value)  # type: ignore[return-value]
+
+
+def _parse_sensor(raw, where: str, *, rate_hz: float | None = None) -> dict:
+    if not isinstance(raw, dict):
+        raise ValueError(f"{where}: sensor entry must be a mapping")
+    spec = {
+        "name": _text(_require(raw, "name", where), "name", where),
+        "topic": _text(_require(raw, "topic", where), "topic", where),
+        "role": _text(_require(raw, "role", where), "role", where),
+        "beams": _int(_require(raw, "beams", where), "beams", where),
+        "bins": _int(_require(raw, "bins", where), "bins", where),
+    }
+    for key in _POSITIVE_FLOATS:
+        spec[key] = _float(_require(raw, key, where), key, where, positive=True)
+    if spec["range_max_m"] <= spec["range_min_m"]:
+        raise ValueError(f"{where}: range_max_m must exceed range_min_m")
+    if rate_hz is not None:
+        spec["rate_hz"] = _float(rate_hz, "rate_hz", where, positive=True)
+    if spec["rate_hz"] < 0.1:
+        raise ValueError(f"{where}: rate_hz must be at least 0.1")
+    spec["xyz"] = _tuple3(_require(raw, "xyz_base_frd_m", where), "xyz_base_frd_m", where)
+    rpy_deg = _tuple3(_require(raw, "rpy_base_frd_deg", where), "rpy_base_frd_deg", where)
+    spec["rpy"] = tuple(radians(v) for v in rpy_deg)
+    for key, default in _NOISE_DEFAULTS.items():
+        value = raw.get(key, default)
+        if key == "neighbor_bins":
+            spec[key] = _int(value, key, where)
+        else:
+            spec[key] = _float(value, key, where,
+                               positive=key == "gain",
+                               non_negative=key != "gain")
+    for key in _OPTIONAL_POSITIVE_FLOATS:
+        value = raw.get(key)
+        spec[key] = (None if value is None
+                     else _float(value, key, where, positive=True))
+    spec["horizontal_fov"] = spec.pop("horizontal_fov_deg")
+    spec["vertical_fov"] = spec.pop("vertical_fov_deg")
+    spec["range_min"] = spec.pop("range_min_m")
+    spec["range_max"] = spec.pop("range_max_m")
+    return spec
+
+
+def profile_names(config_dir: Path | None = None) -> tuple[str, ...]:
+    """Return the sorted layout profile names available in ``configs/sensors``."""
+    directory = CONFIG_DIR if config_dir is None else Path(config_dir)
+    names = sorted(p.stem for p in directory.glob("*.yaml") if p.is_file())
+    if not names:
+        raise ValueError(f"no sonar layout profiles found in {directory}")
+    return tuple(names)
+
+
+def load_profile(profile: str, *, rate_hz: float | None = None,
+                 config_dir: Path | None = None) -> dict:
+    """Load one layout profile and return ``{"profile": ..., "sensors": [...]}``.
+
+    ``sensors`` is ordered with the forward FLS first; each entry is a dict of
+    ``FlsSpec`` field names.  ``rate_hz`` overrides the forward FLS rate only
+    (legacy replay snapshots were recorded at different diagnostic rates).
+    """
+    directory = CONFIG_DIR if config_dir is None else Path(config_dir)
+    path = directory / f"{profile}.yaml"
+    if not path.is_file():
+        available = ", ".join(profile_names(directory)) if directory.is_dir() else "none"
+        raise ValueError(f"unknown sonar profile: {profile} (available: {available})")
+    doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+    if not isinstance(doc, dict):
+        raise ValueError(f"{path}: top level must be a mapping")
+    declared = doc.get("profile")
+    if declared != profile:
+        raise ValueError(f"{path}: profile field {declared!r} does not match file name")
+    raw_sensors = doc.get("sensors")
+    if not isinstance(raw_sensors, list) or not raw_sensors:
+        raise ValueError(f"{path}: sensors must be a non-empty list")
+    sensors = []
+    seen = set()
+    for index, raw in enumerate(raw_sensors):
+        override = rate_hz if index == 0 else None
+        spec = _parse_sensor(raw, f"{path}:sensors[{index}]", rate_hz=override)
+        if spec["name"] in seen:
+            raise ValueError(f"{path}: duplicate sensor name {spec['name']!r}")
+        seen.add(spec["name"])
+        sensors.append(spec)
+    if sensors[0]["name"] != _FLS_NAME:
+        raise ValueError(f"{path}: first sensor must be {_FLS_NAME!r}")
+    return {"profile": profile, "sensors": sensors}
+
+
+__all__ = ["CONFIG_DIR", "load_profile", "profile_names", "REPO_ROOT"]
