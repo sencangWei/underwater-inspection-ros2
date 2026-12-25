@@ -68,6 +68,18 @@ class OctomapView(Node):
         xyz = np.column_stack((ned[:, 0], -ned[:, 1], -ned[:, 2]))
         return xyz.astype('<f4')
 
+    @staticmethod
+    def _drop_isolated(xyz, radius=0.20, min_neighbors=2):
+        """Drop stray single voxels that have fewer than min_neighbors within radius."""
+        if len(xyz) < 3:
+            return xyz
+        try:
+            from scipy.spatial import cKDTree
+            nb = cKDTree(xyz).query_ball_point(xyz, radius, return_length=True)
+            return xyz[nb >= min_neighbors]
+        except Exception:
+            return xyz
+
     def publish_volume(self):
         if self._volume_xyz is None or not len(self._volume_xyz):
             return
@@ -94,6 +106,7 @@ class OctomapView(Node):
                 raise RuntimeError(proc.stderr.strip()[:200])
             rows = [tuple(map(float, line.split())) for line in proc.stdout.splitlines() if line.strip()]
             xyz = np.asarray([(r[0], r[1], r[2]) for r in rows], dtype='<f4').reshape(-1, 3)
+            xyz = self._drop_isolated(xyz)
             self.octo_pub.publish(make_cloud('stage3_map', xyz))
         except Exception as exc:
             if not self.error_logged:

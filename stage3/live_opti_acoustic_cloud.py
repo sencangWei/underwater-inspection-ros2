@@ -160,6 +160,7 @@ class LiveCloud(Node):
         self.omni_input_ns=[0 for _ in self.omni_specs]
         self.omni_source_ns=[0 for _ in self.omni_specs]
         self.voxels, self.omni_voxels, self.counts = {}, {}, Counter()
+        self.voxel_hits, self.omni_hits = Counter(), Counter()
         self.input_fls_ns = self.fls_source_ns = self.optical_ns = 0
         self.optical = self.fls_pose_bracket = None
         self.last_acoustic = self.last_fused = self.last_omni = None
@@ -320,7 +321,11 @@ class LiveCloud(Node):
                 self.counts['fls_without_pose'] += 1
                 continue
             p, r, self.fls_pose_bracket = result
-            downsample_into(self.voxels, p + r.apply(points), self.voxel_m)
+            world = p + r.apply(points)
+            for key, pt in zip(np.floor(world / self.voxel_m).astype(np.int64), world):
+                k = tuple(key)
+                self.voxels.setdefault(k, pt)
+                self.voxel_hits[k] += 1
             self.fls_source_ns = tick
             self.counts['fls_integrated'] += 1
             self.counts['fls_endpoints'] += len(points)
@@ -337,7 +342,11 @@ class LiveCloud(Node):
                 self.counts[f'omni_{spec.name}_without_pose'] += 1
                 continue
             p, r, _ = result
-            downsample_into(self.omni_voxels, p + r.apply(points), self.voxel_m)
+            world = p + r.apply(points)
+            for key, pt in zip(np.floor(world / self.voxel_m).astype(np.int64), world):
+                k = tuple(key)
+                self.omni_voxels.setdefault(k, pt)
+                self.omni_hits[k] += 1
             self.omni_source_ns[index] = tick
             self.counts[f'omni_{spec.name}_integrated'] += 1
             self.counts[f'omni_{spec.name}_endpoints'] += len(points)
@@ -352,24 +361,41 @@ class LiveCloud(Node):
             self.counts['optical_rejected'] += 1
             return
         if len(data[0]):
-            self.optical, self.optical_ns = data, tick
+            xyz, rgb = data
+            # Drop isolated optical points (stereo match outliers / particle
+            # hits) before they reach the fused cloud shown in RViz.
+            if len(xyz) >= 3:
+                try:
+                    from scipy.spatial import cKDTree
+                    keep = cKDTree(xyz).query_ball_point(xyz, 0.20, return_length=True) >= 2
+                    if keep.any():
+                        xyz, rgb = xyz[keep], rgb[keep]
+                except Exception:
+                    pass
+            self.optical, self.optical_ns = (xyz, rgb), tick
             self.counts['optical_frames'] += 1
 
     def publish_maps(self):
-        n = len(self.voxels)
-        omni_n = len(self.omni_voxels)
+        # Drop single-frame voxels (sonar speckle / particle hits); require the
+        # same voxel to be hit in at least two frames before publishing.
+        acoustic_xyz = np.asarray([pt for k, pt in self.voxels.items()
+                                   if self.voxel_hits[k] >= 2], dtype='<f4').reshape(-1, 3)
+        omni_xyz = np.asarray([pt for k, pt in self.omni_voxels.items()
+                               if self.omni_hits[k] >= 2], dtype='<f4').reshape(-1, 3)
+        n = len(acoustic_xyz)
+        omni_n = len(omni_xyz)
         omni_tick = max(self.omni_source_ns, default=0)
         optical_count = len(self.optical[0]) if self.optical is not None else 0
         fused_count = map_transform_ns = 0
         # Delay coordinate array construction until we have new inputs.
         acoustic_key = (self.fls_source_ns, n)
         if n and acoustic_key != self.last_acoustic:
-            self.acoustic_pub.publish(build_cloud(ODOM, self.fls_source_ns, np.asarray(list(self.voxels.values())),
+            self.acoustic_pub.publish(build_cloud(ODOM, self.fls_source_ns, acoustic_xyz,
                                                   ACOUSTIC_COLOR, 2))
             self.last_acoustic = acoustic_key
         omni_key = (omni_tick, omni_n)
         if omni_n and omni_key != self.last_omni:
-            self.omni_pub.publish(build_cloud(ODOM, omni_tick, np.asarray(list(self.omni_voxels.values())),
+            self.omni_pub.publish(build_cloud(ODOM, omni_tick, omni_xyz,
                                               OMNISCAN_COLOR, 3))
             self.last_omni = omni_key
         if (n or omni_n) and optical_count:
@@ -383,9 +409,9 @@ class LiveCloud(Node):
                 signature = (acoustic_key, omni_key, self.optical_ns, map_transform_ns)
                 if signature != self.last_fused:
                     optical_xyz, optical_rgb = self.optical
-                    sonar_xyz = t + r.apply(np.asarray(list(self.voxels.values()))) if n else np.empty((0, 3))
-                    omni_xyz = t + r.apply(np.asarray(list(self.omni_voxels.values()))) if omni_n else np.empty((0, 3))
-                    xyz = np.vstack((optical_xyz, sonar_xyz, omni_xyz))
+                    sonar_xyz = t + r.apply(acoustic_xyz) if n else np.empty((0, 3))
+                    omni_map_xyz = t + r.apply(omni_xyz) if omni_n else np.empty((0, 3))
+                    xyz = np.vstack((optical_xyz, sonar_xyz, omni_map_xyz))
                     rgb = np.r_[optical_rgb, np.full(n, ACOUSTIC_COLOR, dtype=np.uint32),
                                 np.full(omni_n, OMNISCAN_COLOR, dtype=np.uint32)]
                     labels = np.repeat((1, 2, 3), (optical_count, n, omni_n))

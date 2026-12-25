@@ -30,6 +30,13 @@ _last_write = 0.0
 _auto = False
 _nav = None
 _axes = [0, 0, 0, 0]
+_hold_xy = None
+# Manual center-return position lock (same pilot position gains, no integral).
+HOLD_KP = 45.0
+HOLD_KD = 40.0
+HOLD_DEADBAND_M = 0.12
+HOLD_MIN_FORCE_N = 8.0
+HOLD_MAX_FORCE_N = 35.0
 
 
 def advance(target, pose, axes, dt, released):
@@ -50,7 +57,7 @@ def within_corridor(anchor, pose):
 
 
 def configure(node):
-    global _node, _nav, _target, _last_tick, _active, _last_write, _auto
+    global _node, _nav, _target, _last_tick, _active, _last_write, _auto, _hold_xy
     if _node is not None:
         return
     _node = node
@@ -59,6 +66,7 @@ def configure(node):
     _active = False
     _last_write = 0.0
     _auto = False
+    _hold_xy = None
     if os.environ.get('STAGE3_LIVE_NAV_REPLAN') == '1':
         try:
             import live_opti_acoustic_nav_route as nav_route
@@ -67,11 +75,26 @@ def configure(node):
                 _nav = nav_route
         except Exception as exc:  # pragma: no cover - diagnostic only
             print('manual: nav route unavailable:', exc, flush=True)
-    # First-version manual mapping (stage3/manual_sim.py): the stick commands a
-    # body-frame force directly, zero on release; depth hold stays on pressure.
-    # Do not feed manual XY through the position PID: with map-feedback/VIO
-    # bias a persistent ~0.1 m pose error winds the integrator up to saturation
-    # and slowly drives the robot away while SVIn2 under-tracks the slow motion.
+    # Manual XY uses raw SVIn2 pose (not the map-feedback corrected pose in the
+    # manual phase): the map->odom correction (~0.1-0.36 m while hovering) is a
+    # constant pose bias that would otherwise be chased by the controller.
+    raw_admitted = getattr(node, 'raw_admitted', None)
+    if raw_admitted is not None:
+        previous_admitted = node.admitted
+
+        def manual_admitted():
+            if not _auto:
+                return raw_admitted()
+            return previous_admitted()
+
+        node.admitted = manual_admitted
+    # Manual XY: stick = body-frame force (first-version mapping, stage3/
+    # manual_sim.direct); centered = active center-return lock at the release
+    # point using the pilot position P/D gains without integral and with a
+    # deadband: inside the deadband force is zero (no windup / no slow push
+    # that ZUPT would hide), outside it force is >= min-force so the motion is
+    # fast enough to leave the native ZUPT stationary gate and be tracked.
+    # Auto handover passes straight through to the frozen pilot controller.
     if hasattr(node, 'position') and hasattr(node.position, 'compute_control'):
         original = node.position.compute_control
 
@@ -80,23 +103,42 @@ def configure(node):
             if _auto:
                 return tau, info
             node.position.integral[:] = 0.
-            try:
-                speed = float((BUS / 'speed').read_text())
-            except (OSError, ValueError):
-                speed = 8.0
-            speed = min(20., max(.2, speed))
-            f, r, d, turn = _axes
             tau = np.array(tau, dtype=float, copy=True)
-            tau[0] = 1.35 * speed * f
-            tau[1] = 1.15 * speed * r
-            tau[5] = 0.16 * speed * turn
+            f, r, d, turn = _axes
+            if f or r or turn:
+                try:
+                    speed = float((BUS / 'speed').read_text())
+                except (OSError, ValueError):
+                    speed = 8.0
+                speed = min(20., max(.2, speed))
+                tau[0] = 1.35 * speed * f
+                tau[1] = 1.15 * speed * r
+                tau[5] = 0.16 * speed * turn
+                return tau, info
+            tau[5] = 0.
+            if _hold_xy is None:
+                tau[0] = tau[1] = 0.
+                return tau, info
+            ex, ey = float(_hold_xy[0] - pose[0]), float(_hold_xy[1] - pose[1])
+            dist = math.hypot(ex, ey)
+            if dist <= HOLD_DEADBAND_M:
+                tau[0] = tau[1] = 0.
+                return tau, info
+            yaw = float(pose[5])
+            c, s = math.cos(yaw), math.sin(yaw)
+            ux, uy = (c * ex + s * ey) / dist, (-s * ex + c * ey) / dist
+            v_along = ux * float(vel[0]) + uy * float(vel[1])
+            mag = float(np.clip(HOLD_KP * dist - HOLD_KD * v_along,
+                                HOLD_MIN_FORCE_N, HOLD_MAX_FORCE_N))
+            tau[0] = ux * mag
+            tau[1] = uy * mag
             return tau, info
 
         node.position.compute_control = manual_control
 
 
 def reference(anchor, elapsed):
-    global _target, _last_tick, _active, _last_write, _auto, _axes
+    global _target, _last_tick, _active, _last_write, _auto, _axes, _hold_xy
     node = _node
     if node is None:
         return anchor.copy()
@@ -151,6 +193,10 @@ def reference(anchor, elapsed):
     axes = raw[1:] if valid else [0, 0, 0, 0]
     _axes = [float(a) for a in axes]
     moving = any(axes)
+    if moving:
+        _hold_xy = None
+    elif _hold_xy is None:
+        _hold_xy = [float(pose[0]), float(pose[1])]
     if moving or _active:
         _target = advance(_target, pose, axes, dt, not moving)
         _target[:3] = anchor[:3] + np.clip(_target[:3] - anchor[:3], LO, HI)

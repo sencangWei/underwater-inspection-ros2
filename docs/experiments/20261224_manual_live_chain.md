@@ -93,16 +93,20 @@ bash scripts/handoff/manual-accept.sh                 # 默认 run ..._manual_ac
   `↑/↓` 上浮/下潜、`←/→` 转向、`空格` 全停、`G` 切自动巡检（Nav2 盲设目标）、`Q/Ctrl-C` 退出。
   同一键再按一次释放；限幅与手动范围同前（前 -0.6..+1.95 m、右 ±0.7 m、深 -0.65..+0.45 m）。
 - 运行时长：`B0_MANUAL_SECONDS=900 bash scripts/handoff/manual-accept.sh`（默认 600 s）。
-- 手动 XY 控制改为与第一版演示（`stage3/manual_sim.py` 的 `direct()`）一致的**直接推力映射**：
-  按摇杆量直接下发机体力 `Fx=1.35*speed*f`、`Fy=1.15*speed*r`、`Mz=0.16*speed*yaw`（`speed` 默认 8，
-  可由 `/manual/speed` 覆盖），松键为 0 由水阻减速；深度仍由 pressure 深度环保持；`/manual/auto`
-  切自动后回到原 pilot 位置/路径控制。实现位于 `live_opti_acoustic_manual.configure` 的 `compute_control`
-  包装（不改冻结 pilot）。原因（2026-12-25 实测）：手动目标若走 pilot 位置 PID，地图反馈/VIO 的
-  ~0.1 m 常值偏置会被积分项积到 -55 N 饱和，机器人以 <0.1 m/s 被慢慢推走，而原生估计器的 ZUPT /
-  视觉对这种低速运动跟不上，于是位姿不动、推力继续饱和 → 实际飞出 8–70 m 触发
-  `survey_corridor_exceeded`；`B0_ZUPT=0` 也不行（静止时 SVIn2 估计漂移数米）。直接推力映射下
-  松键无水平推力、不依赖位置积分；ZUPT 保持默认 `B0_ZUPT=1` 用于静止时稳定 VIO。实测：悬停位姿
-  0.005 m；按前进 2.5 s 位姿到 0.14 m，松键 10 s 后滑行到 0.56 m 并稳住。
+- 手动 XY 控制（`live_opti_acoustic_manual.configure` 包装，不改冻结 pilot）：
+  - 摇杆非零：按第一版演示 `stage3/manual_sim.py` 的 `direct()` 直接下发机体力
+    `Fx=1.35*speed*f`、`Fy=1.15*speed*r`、`Mz=0.16*speed*yaw`（`speed` 默认 8，可由 `/manual/speed` 覆盖）；
+  - 摇杆回中：**回中锁存**——摇杆松开瞬间把当前 XY 记为保持点，用与 pilot 相同的位置增益
+    （Kp=45 N/m、Kd=40 N/(m/s)，不加积分）把机器人拉回并锁在该点；保持点误差 ≤0.12 m 死区时水平推力为 0
+    （防止被常值偏置积分成饱和慢推、被 ZUPT 隐藏），误差 >0.12 m 时推力限幅在 8–35 N（足以越过 ZUPT
+    的 0.03 m/s 静止门限让 SVIn2 重新跟踪）；手动阶段位姿取 SVIn2 原始 admitted（绕过 map->odom 修正的
+    ~0.1–0.36 m 常值偏置）；`/manual/auto` 切自动后完全回到原 pilot 位置/路径 PID+积分（到点锁存不变）。
+  - 深度始终由 pressure 深度环保持；`B0_ZUPT` 保持默认 1（关掉会让静止时 SVIn2 估计漂移数米）。
+  - 实测（live_06）：悬停 0.017 m；前进 2.5 s 到位 0.145 m（峰 0.30 m）；松键后主动拉回至 0.145 m
+    （保持点 0.152 m，误差 7 mm），速度 0.001 m/s，真值同步回到 +0.2 m 并保持；全程 0 loss、正常结束。
+- 点云去杂（2026-12-25）：`live_opti_acoustic_cloud.py` 对声学/全向扫描体素要求**至少被 2 帧命中**
+  才发布（单帧噪声/悬浮颗粒点不显示），光学点云做 0.20 m 半径离群点剔除（邻居 <2 的孤立点丢弃）；
+  `live_octomap_view.py` 对实时 octomap 体素做同样离群剔除（0.20 m 内邻居 <2 丢弃）。
 - WSLg 窗口标题若出现 `[WARN:COPY MODE]`，说明 WSLg 的 GPU 共享内存重定向失效（窗口内容不可见）：
   先在 Windows 终端执行 `wsl --shutdown`，等约 10 s，再启动 WSL 并重跑脚本；正常标题不带该前缀。
 - 停止全部：`docker rm -f b0-echo-short b0-live-rviz b0-live-cam`（默认跑完后自动删 `raw`，`B0_KEEP_RAW=1` 保留）。
