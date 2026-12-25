@@ -1221,6 +1221,7 @@ def main():
             # bag-only trials; live runs with operators need the Stonefish
             # spectator window actually rendered.
             graphics_env={**optical_env, 'STAGE1_CAPTURE_ONLY':'0'}
+            env={**(env or {}), 'STAGE1_CAPTURE_ONLY':'0'}
             for name,command in jobs(output,output/'config_snapshot').items():
                 spawn(log,processes,name,pin_cpus(name,command),graphics_env)
             if paced:
