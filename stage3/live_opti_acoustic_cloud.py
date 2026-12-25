@@ -124,6 +124,28 @@ def build_cloud(frame, tick, xyz, colors, labels):
                        point_step=POINT_DTYPE.itemsize, row_step=values.nbytes, data=values.tobytes(), is_dense=True)
 
 
+def component_keep(xyz, radius=0.25, min_abs=30.0, max_abs=200.0, frac=0.01):
+    """Drop floating noise blobs: keep connected components at least
+    max(min_abs, min(max_abs, frac * largest_component)) points."""
+    n = len(xyz)
+    if n < 3:
+        return np.ones(n, dtype=bool)
+    try:
+        from scipy.spatial import cKDTree
+        from scipy.sparse import coo_matrix
+        from scipy.sparse.csgraph import connected_components
+        pairs = cKDTree(xyz).query_pairs(radius, output_type='ndarray')
+        if len(pairs) == 0:
+            return np.zeros(n, dtype=bool)
+        g = coo_matrix((np.ones(len(pairs)), (pairs[:, 0], pairs[:, 1])), shape=(n, n))
+        _, labels = connected_components(g, directed=False)
+        sizes = np.bincount(labels)
+        threshold = max(min_abs, min(max_abs, frac * int(sizes.max())))
+        return sizes[labels] >= threshold
+    except Exception:
+        return np.ones(n, dtype=bool)
+
+
 def sor_keep(xyz, k=8, ratio=1.0):
     """PCL-style Statistical Outlier Removal: keep points whose mean distance
     to their k nearest neighbours is within mean + ratio * std."""
@@ -336,10 +358,14 @@ class LiveCloud(Node):
                 continue
             p, r, self.fls_pose_bracket = result
             world = p + r.apply(points)
+            hits = getattr(self, 'voxel_hits', None)
+            if hits is None:
+                hits = Counter()
+                self.voxel_hits = hits
             for key, pt in zip(np.floor(world / self.voxel_m).astype(np.int64), world):
                 k = tuple(key)
                 self.voxels.setdefault(k, pt)
-                self.voxel_hits[k] += 1
+                hits[k] += 1
             self.fls_source_ns = tick
             self.counts['fls_integrated'] += 1
             self.counts['fls_endpoints'] += len(points)
@@ -357,10 +383,14 @@ class LiveCloud(Node):
                 continue
             p, r, _ = result
             world = p + r.apply(points)
+            hits = getattr(self, 'omni_hits', None)
+            if hits is None:
+                hits = Counter()
+                self.omni_hits = hits
             for key, pt in zip(np.floor(world / self.voxel_m).astype(np.int64), world):
                 k = tuple(key)
                 self.omni_voxels.setdefault(k, pt)
-                self.omni_hits[k] += 1
+                hits[k] += 1
             self.omni_source_ns[index] = tick
             self.counts[f'omni_{spec.name}_integrated'] += 1
             self.counts[f'omni_{spec.name}_endpoints'] += len(points)
@@ -383,6 +413,7 @@ class LiveCloud(Node):
                     from scipy.spatial import cKDTree
                     keep = cKDTree(xyz).query_ball_point(xyz, 0.25, return_length=True) >= 3
                     keep = keep & sor_keep(xyz, k=8, ratio=1.0)
+                    keep = keep & component_keep(xyz, radius=0.25)
                     if keep.any():
                         xyz, rgb = xyz[keep], rgb[keep]
                 except Exception:
@@ -411,8 +442,10 @@ class LiveCloud(Node):
         omni_xyz = collected(self.omni_voxels, self.omni_hits)
         if len(acoustic_xyz):
             acoustic_xyz = acoustic_xyz[sor_keep(acoustic_xyz, k=8, ratio=1.5)]
+            acoustic_xyz = acoustic_xyz[component_keep(acoustic_xyz, radius=0.25)]
         if len(omni_xyz):
             omni_xyz = omni_xyz[sor_keep(omni_xyz, k=8, ratio=1.5)]
+            omni_xyz = omni_xyz[component_keep(omni_xyz, radius=0.25)]
         n = len(acoustic_xyz)
         omni_n = len(omni_xyz)
         omni_tick = max(self.omni_source_ns, default=0)
