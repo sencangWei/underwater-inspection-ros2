@@ -1,7 +1,7 @@
 # 20261224 清水方向验收报告（自主导航/建图/规划控制）
 
-状态：completed（第 3 项补口 + 第 4 项验收口径；第 1 项手动接口待后续）
-最后更新：2026-12-24
+状态：completed（第 1–4 项全部完成；第 1 项手动链路见 `20261224_manual_live_chain.md`，全 3D 规划器与多轮重复见 `20261225_full3d_planner_and_repeats.md`）
+最后更新：2026-12-25
 
 ## 范围
 
@@ -53,6 +53,6 @@
 
 - `sonar_64` 出现 1 次 `nav2_base_fallback planning_failures`（live slab 伪障碍导致连续 3 次规划失败后回退底图，随后恢复完成）；`roundtrip_60/61` 在拐角处各有 2–3 次重规划没出深度剖面（该时刻路径点无安全 z，直接退回 2D 路径，未发布未认证剖面）。
 - 移动障碍：`sonar_63` 只是冒烟；`sonar_65/66` 用 `--moving-crossing` 让障碍真实穿越盲设走廊（详见 `20261224_moving_obstacle_blind.md`）：`sonar_65` live slab 检出→北侧绕行→到点（0 碰撞；绕行段无实测覆盖→无深度剖面）；`sonar_66` 障碍最近 0.50 m 擦过但未检出（FLS 扇面/相机下边缘的垂直覆盖缝隙）。
-- 100% 实测体积需在纯实测基础上再补观测（survey_05 已做到起点近场不再依赖先验）；全 3D 规划器（RRT*/OMPL/BIT*）尚未替换。
+- 100% 实测体积需在纯实测基础上再补观测（survey_05 已做到起点近场不再依赖先验）；全 3D 规划器已由 joint 3-D A* 替换并通过多轮重复（见 `20261225_full3d_planner_and_repeats.md`；未采用 RRT*/OMPL/BIT* 采样规划器）。
 - 第 1 项（手动控制/手动建图接入清水主链路、手动→自动切换）已实现并验证（`manual_smoke_02`、`manual_auto_01/02`），见 `20261224_manual_live_chain.md`；`goal_preview` 的 `/route` 尚未适配 live 地图。
 - EVO 未安装；用 `audit_b0_trajectory_truth.py` 的 ATE/RPE 等价指标（如需 evo_ape/evo_rpe，可先导出 TUM 轨迹再补跑）。
