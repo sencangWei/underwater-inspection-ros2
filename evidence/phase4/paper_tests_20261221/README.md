@@ -1,6 +1,6 @@
 # Paper-inspired diagnostics · 2026-12-21
 
-See `docs/paper-inspired-tests-20261221.md` for methods and full tables.
+See `docs/experiments/paper-inspired-tests-20261221.md` for methods and full tables.
 
 Files:
 - `current_response_summary.json`: ROVSYS-style B1 current response (0.30/0.50/0.70 m/s; default / yaw Kp=1 / translation Kp*1.5 / Kp*2.5).

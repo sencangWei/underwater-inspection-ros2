@@ -4,4 +4,4 @@
 
 分层：`contracts` -> 算法核心（`localization` / `mapping` / `navigation` / `control`）；`adapters` 依赖 `contracts`；`bringup` 负责组合。禁止核心反向依赖仿真器、传感器驱动或实验脚本。
 
-规范见 `docs/architecture/naming-conventions.md`，迁移计划见 `docs/architecture/migration-plan.md`。
+规范见 `docs/overview/naming-conventions.md`，迁移计划见 `docs/overview/migration-plan.md`。

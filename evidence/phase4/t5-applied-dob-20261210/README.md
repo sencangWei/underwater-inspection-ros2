@@ -26,7 +26,7 @@ STAGE4_T5_APPLIED_DOB=1 python3 stage4/run_b0_hold_smoke.py \
   --physics-only --case T5 --sequence 69 --domain 216 \
   --carry-crossflow-integral --carry-crossflow-return \
   --thrust-clock-build .local/stage4-thrust-clock-01/build_provenance.json
-python3 stage4/audit_pre_release_flow.py evidence/phase4/T5_truth_hold_physics_69 \
+python3 experiments/audits/audit_pre_release_flow.py evidence/phase4/T5_truth_hold_physics_69 \
   --out /tmp/t5-69-independent-score.json
 ```
 

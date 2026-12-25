@@ -127,7 +127,7 @@ ROS 2 包名（后续如需拆多个包）使用小写 `snake_case`，以 `b0_` 
 - 现有 `src/underwater_inspection/` 保留为 legacy baseline，不混入新代码；
 - 旧 `stage1~4` 迁移前不强制改名，新代码禁止再向其中添加；
 - `evidence/local-b0/` 暂保留（旧 handoff 脚本仍引用）；
-- 文档目录分类以 `documentation-standards.md` 为准（`overview/`、`runbooks/`、`experiments/`、`decisions/`、`templates/`、`legacy/`），`docs/architecture/` 是迁移期过渡目录；
+- 文档目录分类以 `documentation-standards.md` 为准（`overview/`、`runbooks/`、`experiments/`、`decisions/`、`templates/`、`legacy/`），原 `docs/architecture/` 已于 2026-12-25 并入 `overview/`；
 - 旧 stage3 测试过渡目录：`tests/stage3/`（只减不增）。
 
 如后续要调整包名或目录名，先改本文件并记录决策，再动代码。

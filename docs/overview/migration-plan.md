@@ -54,6 +54,7 @@ experiments -> 允许引用以上模块，但运行时不反向引用 experiment
 - mapping 云核心 / navigation 节点迁移（2026-12-25）：`stage3/live_opti_acoustic_cloud.py` 的纯函数（`fan_directions`/`fls_peaks`/`decode_fls`/`pose_values`/`pose_at`/`downsample_into`/`scan_body_points`/`scan_matches_spec`）→ `src/b0/mapping/sonar_cloud.py`（核心不再依赖 `sonar_hardware`，旧 legacy 默认参数保留在 stage3 包装）；Nav2 replanner ROS 节点 `stage3/live_nav2_replanner.py` → `src/b0/adapters/ros2/nav2_replanner_node.py`（改用 `b0.mapping.volume`/`b0.navigation.{planner3d,slab_filter}`，仓库根改 `parents[4]`），stage3 留薄 shim；测试 `tests/b0/test_sonar_cloud_core.py`。
 - mapping 融合核心迁移（2026-12-25）：`stage3/fls_free.py`（FLS 自由空间）→ `src/b0/mapping/fls_free.py`；`fuse_fls_free_space.py` / `fuse_omniscan3d_volume.py` / `fuse_multi_run_volume.py` 的纯融合逻辑（bag 读取、图像抽取、无回波限幅、TF 查询、自由空间雕刻、union/evaluate、占据点配准 `find_shift`）→ `src/b0/mapping/fusion.py`；三个 stage3 `fuse_*` CLI 保留为薄入口并调用核心；测试 `tests/b0/test_mapping_fusion.py`。离线导出工具 `export_*.py`（4 个）已迁 `tools/export/`（2026-12-25），调用方（`stage3/{run_native_3d_plan,project_guarded_native_b0,guarded_native_series}.py`、`experiments/{audits,probes}`、`tests/stage3/test_export_*`）已更新路径；C++ 导出辅助源码仍在 `stage3/export_octomap_*.cpp`。
 - pilot 节点 canonical 源迁移（2026-12-25）：phase2 冻结快照 `evidence/phase2/.../pilot.py` 的 canonical 副本放入 `src/b0/adapters/ros2/pilot.py`（字节一致；ROS 依赖节点放 adapters，不污染 `b0.control` 核心）；`contour_survey_reference`/`contour_multiview_reference` 改为从 `src/b0/adapters/ros2` 做 `import pilot`，`live_opti_acoustic_survey_reference` 的字节校验/补丁源改用 canonical（兼容 stage2 快照副本）；测试 `tests/b0/test_control_pilot.py`，补丁测试改读 canonical 源。
+- 阶段 4/5 收尾（2026-12-25）：`contracts.CONTRACTS_VERSION="1.0"`；新增 `tests/b0/test_core_regression.py`（跨层冒烟）；docs 四分类完成（`overview/runbooks/experiments/decisions/templates/legacy`，ADR `decisions/0001-docs-taxonomy.md`、`decisions/0002-sensor-layout-yaml.md`），`architecture/` 并入 `overview/`，根 README/evidence 链接同步。
 
 ## 换传感器只换配置：验收定义
 
@@ -80,13 +81,13 @@ experiments -> 允许引用以上模块，但运行时不反向引用 experiment
 |---|---|---|
 | 0 基线/文档/清单 | 完成 | `migration-plan.md`、`naming-conventions.md`、`documentation-standards.md`、`dependency-inventory.md` |
 | 1 骨架与 contracts | 完成 | `src/b0/contracts/`；`tests/b0/test_contracts.py` |
-| 2 Echo 垂直切片 | 完成（参考实现） | `docs/architecture/echo_vertical_slice.md`；golden replay 一致；尚未替换在线链路 |
+| 2 Echo 垂直切片 | 完成（参考实现） | `docs/overview/echo_vertical_slice.md`；golden replay 一致；尚未替换在线链路 |
 | 3 按领域迁移 | 进行中（核心层完成） | localization（Echo 位姿图/地图融合/回环链接）、mapping（volume/grid_astar/sonar_cloud/fls_free/fusion）、navigation（Planner3D/slab_filter + replanner 节点）、control（station_hold/horizontal_dob/approach_speed_guard/rolling_motion + canonical pilot 节点迁入 adapters/ros2）已迁，旧路径保留薄 shim；`export_*` 已迁 `tools/export/`；剩 `real_b0` 硬件 adapter，以及阶段 4/5 收尾（contracts 版本化、核心回归、docs 四分类、其余 tools 整理） |
 | 传感器 profile 配置化 | 布局参数 + 读取/录制校验 + adapter 绑定 + runner 能力位完成 | `configs/sensors/{echo_omniscan3d,legacy}.yaml` + `sonar_layout_config`；`read_layout`/`fls_profile`/`sonar_mount`/adapter profile/runner 能力判断均按 YAML；坐标系统一 FLU；新增传感器类型仍需 adapter，原生二进制路径仍在 runner |
 | 扫描数据路径 image→SonarScan | 短程 3 对 + 宽域 1 对通过，宽域多轮待测 | 云节点 `--scan-topics`、`scan_matches_spec` 校验、`scan_body_points`；黄金等价测试（Echo/Omni）；runner `--sonar-scan-topics` 接线 + publish_ms 指标；短程 3 对 6/6 + 宽域 1 对 2/2 completed、0 loss、0 拒绝、真值无退化（见 `docs/experiments/20261225_scan_topics_ab.md`）；默认仍 image |
 | bringup 配置化 | 部分完成 | `configs/bringup/{sim_b0,real_b0}.yaml` + `b0.bringup.runtime_config`；runner `--bringup`（默认 `sim_b0`），默认声纳 profile 与 3 个原生估计器二进制路径由 YAML 提供；`real_b0` 为 `planned` 占位，硬件 adapter 未实现 |
-| 4 冻结核心 | 进行中 | 已加核心层 import 检查 + image/scan 黄金等价测试；contracts 未版本化、无核心回归套件 |
-| 5 清理归档 | 部分 | 测试/审计/探针已搬（含 stage4 10 个 `audit_*`，2026-12-25）；11 个文件 19 处旧路径已更新；`tools/export/` 已建（4 个 export_* 迁入并更新调用方，2026-12-25）；docs 四分类、其余 tools（score/plot）整理未做 |
+| 4 冻结核心 | 完成（基线） | 核心层 import 检查 + image/scan 黄金等价 + `contracts.CONTRACTS_VERSION="1.0"` + `tests/b0/test_core_regression.py` 跨层冒烟；破坏性接口改动须 bump 版本并跑 `tests/b0` |
+| 5 清理归档 | 基本完成 | 测试/审计/探针已搬（含 stage4 10 个 `audit_*`）；旧路径已更新；`tools/export/` 已建；docs 四分类完成（overview/runbooks/experiments/decisions/templates/legacy + ADR 0001/0002）；剩 `score_*`/`plot_*` 等 tools 细化（可选） |
 
 ## 阶段 0：基线与清单（不改变运行行为）
 

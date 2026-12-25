@@ -1,6 +1,6 @@
 # 水下机器人自主巡检 · ROS 2 / Stonefish
 
-> **当前水下 SLAM 工作站交接**　[第 175 轮安装、容器启动和验收](docs/handoff-175.md)。
+> **当前水下 SLAM 工作站交接**　[第 175 轮安装、容器启动和验收](docs/runbooks/handoff-175.md)。
 > Ubuntu 24.04 x86_64 可保留主机系统。请使用 feat/stage3-live-b0 分支和配套私有运行包。
 
 ## 早期基础演示
@@ -56,7 +56,7 @@ TRANSIT_AVOID_OBSTACLES → SEARCH_PANEL → VISUAL_APPROACH
 
 ## 已完成的真实演示
 
-[播放/下载82秒Demo](demo/underwater-inspection-demo.mp4) · [验证结果](docs/验证结果.md) · [完整复盘](docs/复盘.md) · [远端恢复验证](docs/远端恢复验证.md)
+[播放/下载82秒Demo](demo/underwater-inspection-demo.mp4) · [验证结果](docs/legacy/验证结果.md) · [完整复盘](docs/legacy/复盘.md) · [远端恢复验证](docs/legacy/远端恢复验证.md)
 
 ![实际视觉巡检与水下仿真](demo/02-inspection.png)
 
@@ -64,7 +64,7 @@ TRANSIT_AVOID_OBSTACLES → SEARCH_PANEL → VISUAL_APPROACH
 
 ![记录的轨迹与视觉距离](evidence/run08/trajectory-and-range.png)
 
-完整日志与CSV见`evidence/`；最终两路原始录像保留在`evidence/run08/`，可重做时间戳同步合成。每次运行目录非空则拒绝覆盖。故障、原因与修复见[复盘](docs/复盘.md)，上游比较见[上游选择](docs/上游选择.md)。
+完整日志与CSV见`evidence/`；最终两路原始录像保留在`evidence/run08/`，可重做时间戳同步合成。每次运行目录非空则拒绝覆盖。故障、原因与修复见[复盘](docs/legacy/复盘.md)，上游比较见[上游选择](docs/legacy/上游选择.md)。
 
 ## 基础检查
 

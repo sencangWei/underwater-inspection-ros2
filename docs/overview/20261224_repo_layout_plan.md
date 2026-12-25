@@ -41,8 +41,8 @@ runbook/design/experiments/archive；换传感器只改对应模块，其余冻�
    已有的 `experiments/replays/` 保留。
 4. **可复用工具进 `tools/`**：`export_*`、`fuse_*`、`score_*`（离线评分）、`plot_*` 等会反复用的 → `tools/`
    （或沿用 `stage4/` 的离线工具目录），并保证被测试/文档引用路径同步更新。
-5. **文档归 `docs/`**：按 `docs/architecture/documentation-standards.md`（`overview/`、`runbooks/`、`experiments/`、`decisions/`、`templates/`、`legacy/`）；
-   本文件早先写的 `runbook/design/experiments/archive` 分类作废（2026-12-25 更正）；迁移期 `docs/architecture/` 暂作过渡目录，根目录 README/HANDOFF 保留。
+5. **文档归 `docs/`**：按 `docs/overview/documentation-standards.md`（`overview/`、`runbooks/`、`experiments/`、`decisions/`、`templates/`、`legacy/`）；
+   本文件早先写的 `runbook/design/experiments/archive` 分类作废（2026-12-25 更正）；2026-12-25 已按该标准完成分类，根目录 README/HANDOFF 保留。
 6. **证据/输出不进 git**：`evidence/` 保持 untracked；大文件走 `/mnt/e/B0-raw` 或 `B0_RAW_MODE=discard`。
 7. 每次移动是一个独立提交，移动后跑全量测试（`pytest -q tests stage3/tests` 或新 `tests/`）确认 900+ passed；
    同步改 `.local/run_echo_short_opts.sh`、`scripts/handoff/*.sh`、文档与 `docs/experiments/*` 里的路径。
@@ -87,9 +87,9 @@ evidence/                    # 不提交大文件
 3. **工具整理**
    - `export_*`、`fuse_*`、`score_*`、`plot_*` → `tools/` 对应子目录（或保留 `stage4/` 并在 README 说明）；
      改文档/测试引用。生产 runner 若 `HERE/'fuse_*'` 之类引用则保留原处不动。
-4. **文档分类**
-   - `docs/experiments/*` 保持；`docs/architecture/*` → `docs/design/`；新增 `docs/runbook/` 放置
-     handoff/启动/复现步骤（从 README/HANDOFF 抽出）；旧方案进 `docs/archive/`。
+4. **文档分类**（2026-12-25 已执行）
+   - `docs/experiments/*` 保持（并入调研/日期记录）；原 `docs/architecture/*` → `docs/overview/`；
+     `docs/handoff-175.md` → `docs/runbooks/`；旧 demo/历史文档 → `docs/legacy/`；新增 `docs/decisions/`（ADR 0001/0002）。
 5. **收尾**
    - 根目录 README 增加目录说明与常用命令；提交后推送；更新 memory 与 PROJECT_LOG。
 
@@ -119,8 +119,8 @@ evidence/                    # 不提交大文件
 
 - 文档分类以 `documentation-standards.md` 为准，本文件旧写法（`runbook/design/experiments/archive`）作废。
 - 未按原则 7 同步的旧路径：11 个被跟踪文件、19 处（`stage3/README.md` 6 条 audit 命令，`docs/experiments/` 5 个文档，
-  `docs/paper-inspired-tests-20261221.md`、`stage4/720p_gpu_handoff.md`、`evidence/.../README.md`）；修复前照抄命令会报文件不存在。
+  `docs/experiments/paper-inspired-tests-20261221.md`、`stage4/720p_gpu_handoff.md`、`evidence/.../README.md`）；修复前照抄命令会报文件不存在（2026-12-25 已全部更新）。
 - `bc0f6ed`（纯改名）单独检出时测试是坏的，sys.path 改写晚一提交在 `f363d6a`；此后重构须一个提交内完成“搬迁+引用修复+测试”再提交。
-- ~~`stage4/audit_*.py` 10 个未搬 `experiments/audits/`~~ → 2026-12-25 已搬并补齐 `stage4/tests/conftest.py` 路径；11 个文件 19 处旧路径已更新；`tools/export/` 已建（4 个导出工具迁入）；`tools/` 其余仍只有 `build/`；未建 `feat/b0-repo-layout` 分支（提交在
+- ~~`stage4/audit_*.py` 10 个未搬 `experiments/audits/`~~ → 2026-12-25 已搬并补齐 `stage4/tests/conftest.py` 路径；11 个文件 19 处旧路径已更新；`tools/export/` 已建（4 个导出工具迁入）；docs 四分类已执行（architecture→overview、handoff→runbooks、旧文档→legacy、新增 decisions/ADR）；`tools/` 其余仍只有 `build/`；未建 `feat/b0-repo-layout` 分支（提交在
   `feat/b0-echo-omniscan3d-sonar`）；无 repo-layout 主题备份（`.local/backups/` 仅有 12-22 的 `new-layout-*` 实验备份）。
 - 分层代码框架进度与“换传感器只换配置”验收定义见 `migration-plan.md`。

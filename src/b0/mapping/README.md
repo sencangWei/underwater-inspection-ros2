@@ -13,5 +13,5 @@
 ## 迁移备注
 
 - 旧 import 路径 `stage4/volume_planner.py`、`stage4/pipe_underpass.py`、`stage3/fls_free.py` 保留为薄兼容层（re-export 到 `b0.mapping.*`）；新代码直接 `from b0.mapping.<module> import ...`。
-- `stage3/live_opti_acoustic_cloud.py`（在线点云 ROS 节点）保留在 stage3，纯逻辑已改为调用 `b0.mapping.sonar_cloud`，并保留旧的 legacy 默认参数包装；`stage3/fuse_*` CLI 保留在 stage3（已改为调用 `b0.mapping.fusion`）；`stage3/export_*.py` 仍为 stage3 离线导出工具（待 tools/ 整理阶段再挪）。
+- `stage3/live_opti_acoustic_cloud.py`（在线点云 ROS 节点）保留在 stage3，纯逻辑已改为调用 `b0.mapping.sonar_cloud`，并保留旧的 legacy 默认参数包装；`stage3/fuse_*` CLI 保留在 stage3（已改为调用 `b0.mapping.fusion`）；`export_*.py` 已迁 `tools/export/`（2026-12-25）。
 - 验证：`tests/b0/test_planning_core.py`、`tests/b0/test_sonar_cloud_core.py`、`tests/b0/test_sonar_scan_equivalence.py`、`tests/stage3/test_planner3d.py`、`tests/stage3/test_live_opti_acoustic_cloud.py`、`stage4/tests/test_volume_planner.py`。

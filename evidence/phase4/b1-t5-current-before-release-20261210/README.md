@@ -24,7 +24,7 @@ python3 stage4/run_b0_hold_smoke.py --physics-only --case B1 --sequence 32 --dom
 python3 stage4/run_b0_hold_smoke.py --physics-only --case T5 --sequence 31 --domain 215
 python3 stage4/run_b0_hold_smoke.py --physics-only --case T5 --sequence 32 --domain 215 --carry-crossflow-integral
 python3 stage4/run_b0_hold_smoke.py --physics-only --case T5 --sequence 33 --domain 215 --carry-crossflow-integral --carry-crossflow-return
-python3 stage4/audit_pre_release_flow.py evidence/phase4/B1_truth_hold_physics_32 --out /tmp/b1-32-physical-score.json
+python3 experiments/audits/audit_pre_release_flow.py evidence/phase4/B1_truth_hold_physics_32 --out /tmp/b1-32-physical-score.json
 ```
 
 原始记录位于每份评分 `run` 指向的 `evidence/phase4/<run>/`，保留 `pilot.jsonl`、`run.log`、`config_snapshot` 和 `raw`，失败保留 `_failed` 后缀。T5 #23 在参考变流生效约 24 秒后停机，不混入 B1 统计。这个真值对照不能交接给估计反馈联动，后续仍须在原速估计器可用、算法及真实设备资格成立时重测。

@@ -6,7 +6,7 @@
 
 本文件是 `docs/` 目录分类和 Markdown 写法的唯一规则；`20261224_repo_layout_plan.md` 早先写的 `runbook/design/experiments/archive` 分类作废，按本文件的 `overview/runbooks/experiments/decisions/templates/legacy` 执行。
 
-当前过渡状态：已存在 `docs/experiments/`、`docs/templates/`、`docs/architecture/`（含设计文档与迁移计划）；`docs/overview/`、`docs/runbooks/`、`docs/decisions/`、`docs/legacy/` 待建；根目录散装 md（`b0-mapping-run-*.md`、`复盘.md`、`验证结果.md` 等）后续按类型归位，`README.md`、`HANDOFF.md` 留仓库根。
+当前状态（2026-12-25）：`overview/`、`runbooks/`、`experiments/`、`decisions/`、`templates/`、`legacy/` 已建齐；原 `docs/architecture/` 并入 `overview/`；根目录散装 md 已归位；`README.md`、`HANDOFF.md` 留仓库根。
 
 ## 参考的开源规范
 

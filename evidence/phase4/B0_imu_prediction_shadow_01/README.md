@@ -11,4 +11,4 @@
 
 #121 的 Bar30 还新鲜，但最后可用优化位姿超过既有控制时效，按原保护终止。没有进入 10 秒连续锁点，不能报 720p 原速闭环或 T5 估计闭环通过。需要传播与原优化状态一致的联合协方差，并核对 DDS 到控制器实际取样时的时效和校正跳变，之后才能单独验证预测能否接管。 [同包回放审计](shadow-audit.json) · [#121 原速审计](live121/shadow-audit.json) · [#121 失败记录](live121/pilot.jsonl) · [封存包摘要](live121/summary.json)
 
-回放命令和配置随本目录保留。本地密封证据位于 `.local/fast-blocker-runs-20261210/B0_svin2_hold_smoke_121_failed`（原始 SQLite SHA-256 `b16299b0a0bffc0084f8ed7952d47273e34e50cb48895be512723e4c18ae7066`），云端原路径 `/var/tmp/rov-b0-prediction121.FU1pVc`。#121 为轻录包，双目实际工作而仅不录两路大图；CameraInfo、优化输出、预测、IMU、压力和仅用于评测的真值均保留。请用 `stage4/audit_svin2_prediction.py` 对封存目录重算。
+回放命令和配置随本目录保留。本地密封证据位于 `.local/fast-blocker-runs-20261210/B0_svin2_hold_smoke_121_failed`（原始 SQLite SHA-256 `b16299b0a0bffc0084f8ed7952d47273e34e50cb48895be512723e4c18ae7066`），云端原路径 `/var/tmp/rov-b0-prediction121.FU1pVc`。#121 为轻录包，双目实际工作而仅不录两路大图；CameraInfo、优化输出、预测、IMU、压力和仅用于评测的真值均保留。请用 `experiments/audits/audit_svin2_prediction.py` 对封存目录重算。
