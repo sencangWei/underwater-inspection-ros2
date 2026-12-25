@@ -101,3 +101,15 @@ evidence/                    # 不提交大文件
 - `stage3/tests` 里测试文件内部路径 `ROOT = Path(__file__).resolve().parents[2]`（12 个）需要改 `parents[1]`。
 - `scripts/handoff/*.sh`、`.local/*.sh` 中的硬编码路径（`stage3/run_b0_multiview_survey.py` 等）在移动前逐个 grep 核对。
 - 建议在独立分支 `feat/b0-repo-layout` 上做，每个阶段一个提交；合并前全量测试。
+
+## 执行进展（2026-12-25）
+
+- [x] 阶段 1 测试迁移：`stage3/tests` → `tests/stage3`（151 文件），sys.path 改写（`bc0f6ed` + `f363d6a`）。
+- [x] 阶段 2 审计/探针迁移（主要部分，`ec92f9e`）：36 个 `stage3/audit_*.py` → `experiments/audits/`
+  （`audit_b0_live_rtabmap.py` 留 stage3，被 `run_t2_mapping_bringup` 引用）；16 个 `build_*`/`probe_*`/`t2_held_probe`
+  → `experiments/probes/`；新增 `tests/stage3/conftest.py` 注入 stage1–4 与 experiments 目录；
+  `plot_t2_velocity_mode`/`score_t2_sector_capture` 加路径引导；`pytest -q tests/stage3 tests/b0` = 949 passed（2 既有环境失败）。
+- [ ] 阶段 3 工具整理：`export_*`/`fuse_*`/`score_*`/`plot_*` 多数被生产 runner 直接 import（如 `export_b0_octomap_3d`、
+  `fuse_fls_free_space`）或互相引用，留待专门分支。
+- [ ] 阶段 4 docs 分类：已加 `docs/README.md` 索引；`docs/architecture` → `docs/design`、`docs/runbook/`、`docs/archive/` 待后续。
+- [ ] 阶段 5 收尾 README 目录说明。

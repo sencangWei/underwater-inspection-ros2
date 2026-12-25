@@ -30,6 +30,9 @@ class Planner3D:
         self.max_slope = float(max_slope)
         self.z_weight = float(z_weight)
         self.snap_radius_m = float(snap_radius_m)
+        # Optional 2-D (nx, ny) mask of dynamically blocked columns (live slab),
+        # replaced by the caller on every refresh.
+        self.dynamic_blocked = None
 
     def _center(self, idx):
         return tuple(float(self.origin[k] + (idx[k] + 0.5) * self.step) for k in range(3))
@@ -100,6 +103,8 @@ class Planner3D:
                         and self.zlo <= nz < self.zhi):
                     continue
                 if not safe[nx, ny, nz]:
+                    continue
+                if self.dynamic_blocked is not None and self.dynamic_blocked[nx, ny]:
                     continue
                 ng = g + move_cost + z_pen(nz)
                 if ng >= gscore.get((nx, ny, nz), math.inf):

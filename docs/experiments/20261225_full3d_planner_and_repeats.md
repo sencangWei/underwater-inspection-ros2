@@ -59,9 +59,42 @@ evidence/phase3/B0_live_opti_echo_omniscan3d_blind_survey_05_measured_volume_01/
   - 单测 `tests/stage3/test_planner3d.py`（2 passed：绕墙下潜 / 目标在障碍内返回空）；
     连同相关套件 20 passed。
 
+## 三、3D 规划器 + live slab 动态障碍（2026-12-25 续）
+
+- `stage4/planner3d.py`：新增 `Planner3D.dynamic_blocked`（`(nx, ny)` 布尔掩码，volume 的 xy 格）；
+  A* 扩展时跳过被掩码的列。
+- `stage3/live_nav2_replanner.py`：
+  - `update_planner3d_dynamic(g)`：取 `combined()` 里相对底图新增的 2D 障碍格（`g==100 & base==0`，
+    含 live slab confirmed 与 RTAB live 网格），映射到 volume 的 (x,y) 格，再用
+    `distance_transform_edt` 屏蔽距动态障碍 ≤ `clearance_3d + √3·step` 的列；
+  - `_hold_after_planner3d_failure()`：3D 规划失败/被拒时发布空路径（pilot `nav_plan_stop empty_path`
+    → 原地 `nav_plan_hold`），下个周期重试；不再继续跟随旧路径。
+- 验证：
+  - `sonar_71`（未加停让逻辑）：live slab 检出障碍（confirmed 7→84）后 3D 规划 `planner3d_plan_failed`
+    （机器人起点落入动态屏蔽区）→ 仍跟随旧路径 → `survey_corridor_exceeded` 失败。
+  - `sonar_72`（修复后，同 `sonar_65` 穿越轨迹 `--moving-crossing=-2.95,-5.4,-3.6,40,64`）：
+    **completed、0 tracking_loss、0 recovery**；`planner3d_plan_ok` 14 次、`planner3d_plan_failed` 10 次
+    （`dynamic_blocked_cells≈967`）期间 `nav_plan_hold [2.42,-4.61]` 停让，障碍离开后恢复并
+    `goal_arrival_latched [7.0,-0.2]`。
+  - 说明：纯实测规划体只覆盖走廊，没有北侧绕行的自由体积 → 3D 规划器在走廊被挡时是“停让等待”；
+    2D Nav2 有底图北侧替代路线时走绕行（见 `sonar_65`）。
+- 单测：`tests/stage3/test_planner3d.py` 新增 `test_planner3d_respects_dynamic_blocked_columns`。
+
 ## 说明与遗留
 
-- `--planner-3d` 目前把 live slab 仅用于地图发布，未并入规划安全掩码（动态障碍过滤待后续：可把
-  live slab 的 occupied 投影并入 `safe` 或在更新后屏蔽对应体素）。
-- 3D A* 单次 0.2–2 s（Python），周期 5 s 时不影响实时性；更大体积/更高频可考虑降采样体素或 C++ 化。
+- 3D A* 单次 0.2–2 s（Python），周期 5 s 时不影响实时性（个别返航初段 7 s）；更大体积/更高频可考虑降采样体素或 C++ 化。
 - 纯实测体在拐角处仍有 1–4 次重规划无安全深度（退回 2D）。
+- 3D 规划器多轮重复：见下节。
+
+## 四、3D 规划器多轮重复（2026-12-25）
+
+| run | 完成 | tracking_loss | 到点锁存 | `planner3d_plan_ok` | 备注 |
+|---|---|---:|---|---|---|
+| `sonar_70` | ✅ | 0 | `[7.0,-0.2]` | 22（全 certified） | 首次 1.8 s |
+| `sonar_73` | ✅ | 0 | `[7.0,-0.2]` | 15（全 certified） | 4 次瞬时 plan_failed 后恢复 |
+| `sonar_74` | ✅ | 0 | `[7.0,-0.2]` | 13（全 certified） | |
+| `roundtrip_65` | ✅ | 0 | 双锁存 | 40（全 certified） | 单次最长 7.09 s |
+| `roundtrip_66` | ✅ | 0 | 双锁存 | 51（全 certified） | 1 次 failed；单次最长 7.04 s |
+| `sonar_72`（+移动障碍） | ✅ | 0 | `[7.0,-0.2]` | 14（全 certified） | 障碍期间 10 次 failed + hold 等待 |
+
+汇总：3D 规划器单点 3/3、往返 2/2（另 1 轮移动障碍）全部完成，0 tracking_loss、0 fallback，所有发布的 3D 路径均 certified。

@@ -635,11 +635,23 @@ class LiveNav2Replanner(Node):
                             start=list(start), goal=list(self.goal))
                 self.publish_path()
             else:
-                self._event('planner3d_rejected', points=len(pts),
-                            uncertified_segments=bad, took_s=took)
+                self._hold_after_planner3d_failure('planner3d_rejected', points=len(pts),
+                                                  uncertified_segments=bad, took_s=took)
         else:
-            self._event('planner3d_plan_failed', took_s=took,
-                        start=list(start), goal=list(self.goal))
+            self._hold_after_planner3d_failure('planner3d_plan_failed', took_s=took,
+                                              start=list(start), goal=list(self.goal))
+
+    def _hold_after_planner3d_failure(self, event, **data):
+        """A blocked corridor (e.g. live dynamic obstacle) makes the robot hold
+        until the next 3-D plan succeeds instead of following a stale path."""
+        dyn = self.planner3d.dynamic_blocked if self.planner3d is not None else None
+        self._event(event, dynamic_blocked_cells=int(dyn.sum()) if dyn is not None else 0,
+                    **data)
+        if self.current_path or self.current_path_z:
+            self.current_path = []
+            self.current_path_z = None
+            self.depth_profile_3d = {'certified': False, 'uncertified_segments': 0}
+            self.publish_path()
 
     def tick(self):
         now = time.monotonic()
