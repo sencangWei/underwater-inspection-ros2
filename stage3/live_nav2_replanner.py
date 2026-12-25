@@ -544,10 +544,36 @@ class LiveNav2Replanner(Node):
         self.p3_next = 0.0
         self._event('nav2_goal_override', goal=[gx, gy])
 
+    def update_planner3d_dynamic(self, g):
+        """Feed live dynamic obstacles (slab / live grid overlay) into the 3-D planner."""
+        p = self.planner3d
+        if p is None or self.volume is None:
+            return
+        shape = p.safe.shape
+        extra = (g == 100) & (self.base == 0)
+        dyn = np.zeros(shape[:2], dtype=bool)
+        iy, ix = np.nonzero(extra)
+        if len(ix):
+            wx = self.origin[0] + (ix + 0.5) * self.res
+            wy = self.origin[1] + (iy + 0.5) * self.res
+            org = self.volume.origin
+            step = self.volume.step
+            vx = np.floor((wx - org[0]) / step).astype(int)
+            vy = np.floor((-wy - org[1]) / step).astype(int)
+            ok = (vx >= 0) & (vx < shape[0]) & (vy >= 0) & (vy < shape[1])
+            dyn[vx[ok], vy[ok]] = True
+        if dyn.any():
+            dist = distance_transform_edt(~dyn, sampling=step)
+            threshold = float(self.args.clearance_3d) + math.sqrt(3.0) * step
+            p.dynamic_blocked = dist <= threshold
+        else:
+            p.dynamic_blocked = None
+
     def tick_planner3d(self, now):
         """Joint 3-D A* path source (replaces Nav2 2-D path + depth-profile DP)."""
         self.process_octomap_slab(now)
         g = self.combined()
+        self.update_planner3d_dynamic(g)
         if now - self.last_map_pub >= 0.15:
             self.publish_map(g)
             self.last_map_pub = now

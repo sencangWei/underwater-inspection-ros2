@@ -35,3 +35,14 @@ def test_planner3d_returns_empty_when_goal_is_not_safe():
     volume = _wall_volume()
     planner = Planner3D(volume, 0.55, preferred_depth=1.0, z_min=0.5, z_max=3.5)
     assert planner.plan((0.9, 1.5, 1.0), (3.5, 1.5, 1.0)) == []
+
+
+def test_planner3d_respects_dynamic_blocked_columns():
+    volume = _wall_volume()
+    planner = Planner3D(volume, 0.55, preferred_depth=1.0, z_min=0.5, z_max=3.5,
+                        max_slope=1.0)
+    assert planner.plan((0.9, 1.5, 1.0), (5.1, 1.5, 1.0))
+    blocked = np.zeros(planner.safe.shape[:2], dtype=bool)
+    blocked[45:, :] = True  # live slab obstacle column blocks the goal side
+    planner.dynamic_blocked = blocked
+    assert planner.plan((0.9, 1.5, 1.0), (5.1, 1.5, 1.0)) == []
