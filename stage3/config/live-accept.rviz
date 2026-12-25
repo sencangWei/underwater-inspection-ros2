@@ -40,7 +40,7 @@ Visualization Manager:
       Position Transformer: XYZ
       Selectable: true
       Size (Pixels): 3
-      Size (m): 0.045
+      Size (m): 0.06
       Style: Flat Squares
       Topic:
         Depth: 3
@@ -57,7 +57,7 @@ Visualization Manager:
       Color Transformer: RGB8
       Decay Time: 0
       Position Transformer: XYZ
-      Size (m): 0.045
+      Size (m): 0.06
       Style: Flat Squares
       Topic:
         Depth: 3
@@ -73,7 +73,7 @@ Visualization Manager:
       Color Transformer: RGB8
       Decay Time: 0
       Position Transformer: XYZ
-      Size (m): 0.045
+      Size (m): 0.06
       Style: Flat Squares
       Topic:
         Depth: 3

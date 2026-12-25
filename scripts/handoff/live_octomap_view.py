@@ -51,7 +51,7 @@ def make_cloud(frame, xyz, rgb=0x00FFFFFF):
                        row_step=values.nbytes, data=values.tobytes(), is_dense=True)
 
 
-def make_marker(frame, xyz, color, scale):
+def make_marker(frame, xyz, color, scale, alpha=1.0):
     """CUBE_LIST occupancy-grid marker (one 3-D cube per occupied cell)."""
     marker = Marker()
     marker.header.frame_id = frame
@@ -62,7 +62,7 @@ def make_marker(frame, xyz, color, scale):
     marker.action = Marker.ADD
     marker.pose.orientation.w = 1.0
     marker.scale.x = marker.scale.y = marker.scale.z = float(scale)
-    marker.color = ColorRGBA(r=float(color[0]), g=float(color[1]), b=float(color[2]), a=1.0)
+    marker.color = ColorRGBA(r=float(color[0]), g=float(color[1]), b=float(color[2]), a=float(alpha))
     marker.points = [Point(x=float(p[0]), y=float(p[1]), z=float(p[2])) for p in xyz]
     return marker
 
@@ -116,9 +116,11 @@ class OctomapView(Node):
         if self._volume_xyz is None or not len(self._volume_xyz):
             return
         self.vol_pub.publish(make_cloud('stage3_map', self._volume_xyz, VOLUME_RGB))
+        # Semi-transparent, slightly inset cubes so the sensor point clouds
+        # stay visible together with the occupancy grid.
         self.vol_marker_pub.publish(make_marker(
             'stage3_map', self._volume_xyz, (80 / 255., 200 / 255., 1.0),
-            self._volume_step * 0.94))
+            self._volume_step * 0.72, alpha=0.22))
 
     def on_octomap(self, msg):
         now = time.monotonic()
@@ -146,7 +148,8 @@ class OctomapView(Node):
             leaf = sorted(r[3] for r in rows if len(r) > 3 and r[3] > 0)
             scale = leaf[len(leaf) // 2] * 0.94 if leaf else float(msg.resolution) * 0.94
             self.octo_marker_pub.publish(make_marker(
-                'stage3_map', xyz, (1.0, 170 / 255., 40 / 255.), max(0.03, scale)))
+                'stage3_map', xyz, (1.0, 170 / 255., 40 / 255.), max(0.03, scale * 0.8),
+                alpha=0.5))
         except Exception as exc:
             if not self.error_logged:
                 self.error_logged = True
