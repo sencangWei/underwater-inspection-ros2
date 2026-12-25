@@ -51,3 +51,14 @@
 对照与坑：
 - 第一次 `auto_e2e_01` 失败：在 ready 后等了 ~25 s（task elapsed ~36 s）才切自动，Nav2 规划选了 -y 侧大绕行（y 到 -4.5），在 (6.55, 4.59) 处半径刚过 8 m 触发 `survey_corridor_exceeded`。**自动交接要像验证跑一样尽早触发**（task 后几秒内），命中 +y 绕行；若用户手动开了一段再按 G，规划器可能根据当时 live grid 选另一侧，需要保证路径仍在 8 m 走廊内（已知行为，不是传感器/去噪问题）。
 - 渲染负载：Stonefish 旁观 5 Hz + 两个 RViz 10 FPS 后，900 s 跑满无时钟看门狗。
+
+### 最终代码复跑（e2e_03）
+
+`B0_live_opti_echo_omniscan3d_auto_e2e_03`（domain 232，`B0_MANUAL_SECONDS=240`，KEEP_RAW=1）：
+- `summary.json`: `completed=True`, `failure=None`, pilot exit 0；
+- 事件：`task_started 11.45 s` → `manual_auto_handover 11.82 s` → `goal_arrival_latched 57.25 s` →
+  `task_finished 251.45 s` → `run_finished 256.71 s`；25 次 nav plan，最大半径 7.29 m；
+- 真值：最终局部 (7.05, -0.13) ≈ 目标 (7.0, -0.2)；最大半径 7.35 m；保持段 x/y 波动 0.068/0.055 m；
+- 最终滤波后的派生点云（raw 复核）：光学云 25569 点（原始 RTAB 29239，34 个连通域）、
+  声学云 2983 点（5 个连通域，最小簇 34 点，无 <30 漂浮点）、全向 1499 点；
+  octomap 叶子 16600 → 去浮团阈值 203.6 → 保留 13891；无 `run_failed` / `clock_watchdog` / `tracking_loss`。
