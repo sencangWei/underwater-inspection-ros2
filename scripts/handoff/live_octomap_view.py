@@ -18,9 +18,15 @@ import numpy as np
 import rclpy
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
-from rclpy.qos import qos_profile_sensor_data
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
 from sensor_msgs.msg import PointCloud2, PointField
 from std_msgs.msg import Header
+
+
+CLOUD_DTYPE = np.dtype({'names': ['x', 'y', 'z', 'rgb'],
+                        'formats': ['<f4', '<f4', '<f4', '<u4']})
+OCTOMAP_RGB = 0x00FFAA28
+VOLUME_RGB = 0x0050C8FF
 
 
 REPO = Path(__file__).resolve().parents[2]
@@ -30,20 +36,26 @@ DEFAULT_VOLUME = (REPO / 'evidence/phase3/B0_live_opti_echo_omniscan3d_blind_sur
                   / 'planning_volume_measured.npz')
 
 
-def make_cloud(frame, xyz):
+def make_cloud(frame, xyz, rgb=0x00FFFFFF):
     xyz = np.asarray(xyz, dtype='<f4').reshape(-1, 3)
-    fields = [PointField(name=name, offset=i * 4, count=1, datatype=PointField.FLOAT32)
-              for i, name in enumerate(('x', 'y', 'z'))]
+    values = np.zeros(len(xyz), dtype=CLOUD_DTYPE)
+    values['x'], values['y'], values['z'] = xyz[:, 0], xyz[:, 1], xyz[:, 2]
+    values['rgb'] = np.uint32(rgb)
+    fields = [PointField(name=name, offset=CLOUD_DTYPE.fields[name][1], count=1,
+                         datatype=PointField.UINT32 if name == 'rgb' else PointField.FLOAT32)
+              for name in CLOUD_DTYPE.names]
     return PointCloud2(header=Header(stamp=Header().stamp, frame_id=frame), height=1,
-                       width=len(xyz), fields=fields, point_step=12,
-                       row_step=12 * len(xyz), data=xyz.tobytes(), is_dense=True)
+                       width=len(values), fields=fields, point_step=CLOUD_DTYPE.itemsize,
+                       row_step=values.nbytes, data=values.tobytes(), is_dense=True)
 
 
 class OctomapView(Node):
     def __init__(self, volume_path: Path | None, min_z: float, max_z: float):
         super().__init__('b0_octomap_voxel_view')
-        self.octo_pub = self.create_publisher(PointCloud2, '/b0/octomap_voxels', 1)
-        self.vol_pub = self.create_publisher(PointCloud2, '/b0/planning_volume_voxels', 1)
+        qos = QoSProfile(depth=1, reliability=ReliabilityPolicy.BEST_EFFORT,
+                         durability=DurabilityPolicy.VOLATILE)
+        self.octo_pub = self.create_publisher(PointCloud2, '/b0/octomap_voxels', qos)
+        self.vol_pub = self.create_publisher(PointCloud2, '/b0/planning_volume_voxels', qos)
         self._volume_xyz = self._load_volume(volume_path)
         from octomap_msgs.msg import Octomap
         self.create_subscription(Octomap, '/stage3/map/octomap_full', self.on_octomap,
@@ -83,7 +95,7 @@ class OctomapView(Node):
     def publish_volume(self):
         if self._volume_xyz is None or not len(self._volume_xyz):
             return
-        self.vol_pub.publish(make_cloud('stage3_map', self._volume_xyz))
+        self.vol_pub.publish(make_cloud('stage3_map', self._volume_xyz, VOLUME_RGB))
 
     def on_octomap(self, msg):
         now = time.monotonic()
@@ -107,7 +119,7 @@ class OctomapView(Node):
             rows = [tuple(map(float, line.split())) for line in proc.stdout.splitlines() if line.strip()]
             xyz = np.asarray([(r[0], r[1], r[2]) for r in rows], dtype='<f4').reshape(-1, 3)
             xyz = self._drop_isolated(xyz)
-            self.octo_pub.publish(make_cloud('stage3_map', xyz))
+            self.octo_pub.publish(make_cloud('stage3_map', xyz, OCTOMAP_RGB))
         except Exception as exc:
             if not self.error_logged:
                 self.error_logged = True
