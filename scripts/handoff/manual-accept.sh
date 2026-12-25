@@ -14,7 +14,7 @@
 #        B0_ACCEPT_NO_TELEOP=1 ...   # start windows only, skip keyboard teleop
 #        B0_KEEP_RAW=1 ...           # keep evidence/phase3/<run>/raw (default: discard after exit)
 #        B0_MANUAL_SECONDS=900 ...   # run length in sim seconds (default 600)
-#        B0_ZUPT=1 ...               # re-enable native ZUPT (default 0 for manual hold stability)
+#        B0_ZUPT=0 ...               # disable native ZUPT (default 1: stationary VIO stability)
 set -euo pipefail
 cd ~/underwater-inspection-ros2
 export DISPLAY="${DISPLAY:-:0}"
@@ -56,7 +56,7 @@ dds_env=(
 docker run -d --rm --init --ipc=shareable --name b0-echo-short \
   --shm-size=1g --user "$(id -u):$(id -g)" \
   -v "$PWD:$work" -w "$work" -e HOME=/tmp -e ROS_HOME=/tmp/ros \
-  -e B0_ZUPT="${B0_ZUPT:-0}" \
+  -e B0_ZUPT="${B0_ZUPT:-1}" \
   -e DISPLAY="$DISPLAY" -e SDL_VIDEODRIVER=x11 \
   -v /mnt/wslg/.X11-unix:/tmp/.X11-unix:ro \
   --device /dev/dxg -v /usr/lib/wsl:/usr/lib/wsl:ro \

@@ -29,6 +29,7 @@ _active = False
 _last_write = 0.0
 _auto = False
 _nav = None
+_axes = [0, 0, 0, 0]
 
 
 def advance(target, pose, axes, dt, released):
@@ -66,10 +67,36 @@ def configure(node):
                 _nav = nav_route
         except Exception as exc:  # pragma: no cover - diagnostic only
             print('manual: nav route unavailable:', exc, flush=True)
+    # First-version manual mapping (stage3/manual_sim.py): the stick commands a
+    # body-frame force directly, zero on release; depth hold stays on pressure.
+    # Do not feed manual XY through the position PID: with map-feedback/VIO
+    # bias a persistent ~0.1 m pose error winds the integrator up to saturation
+    # and slowly drives the robot away while SVIn2 under-tracks the slow motion.
+    if hasattr(node, 'position') and hasattr(node.position, 'compute_control'):
+        original = node.position.compute_control
+
+        def manual_control(target, pose, vel, dt):
+            tau, info = original(target, pose, vel, dt)
+            if _auto:
+                return tau, info
+            node.position.integral[:] = 0.
+            try:
+                speed = float((BUS / 'speed').read_text())
+            except (OSError, ValueError):
+                speed = 8.0
+            speed = min(20., max(.2, speed))
+            f, r, d, turn = _axes
+            tau = np.array(tau, dtype=float, copy=True)
+            tau[0] = 1.35 * speed * f
+            tau[1] = 1.15 * speed * r
+            tau[5] = 0.16 * speed * turn
+            return tau, info
+
+        node.position.compute_control = manual_control
 
 
 def reference(anchor, elapsed):
-    global _target, _last_tick, _active, _last_write, _auto
+    global _target, _last_tick, _active, _last_write, _auto, _axes
     node = _node
     if node is None:
         return anchor.copy()
@@ -122,6 +149,7 @@ def reference(anchor, elapsed):
     valid = bool(raw and len(raw) == 5 and 0 <= now - raw[0] < .40
                  and 0 <= node.tick - node.pressure[0] <= depth_age)
     axes = raw[1:] if valid else [0, 0, 0, 0]
+    _axes = [float(a) for a in axes]
     moving = any(axes)
     if moving or _active:
         _target = advance(_target, pose, axes, dt, not moving)
