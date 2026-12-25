@@ -34,11 +34,14 @@ experiments -> 允许引用以上模块，但运行时不反向引用 experiment
   - `contracts/`：`SensorProfile`、`SonarScan`、`EchoRangeConfig`、`SonarRangeResidual`；
   - `adapters/sim_stonefish/`：Echo / OmniScan3D 节点；`adapters/ros2/`：scan 编解码、Echo 消费端、Echo 位姿图节点、统一地图 TF 节点；
   - `localization/`：Echo 位姿图、`map_frame_fusion`、`rtab_loop_link`、`factors/echo_range`、`compat/legacy_echo`；
-  - `tests/b0/`：13 个测试文件；主链路 runner 已把上述 adapter 节点作为独立进程拉起。
+  - `tests/b0/`：15 个测试文件；主链路 runner 已把上述 adapter 节点作为独立进程拉起。
 - `mapping/`、`navigation/`、`control/`、`bringup/` 目前只有占位 README，没有代码。
 - 生产主链路仍在 `stage3/`、`stage4/`：`stage3/` 168 个 py，`stage4/` 46 个 py；`run_b0_live_opti_acoustic.py` 直接 `import sonar_hardware` 并按 `--sonar-profile` 分支。
 - 目录整理只完成了一部分：测试 → `tests/stage3/`（152 个 test 文件），36 个 `audit_*.py` → `experiments/audits/`，16 个探针 → `experiments/probes/`；`stage4/audit_*.py` 还有 10 个未搬；`tools/` 只有 `build/`；文档四分类未做。
-- 传感器布局 profile 已配置化（2026-12-25）：`configs/sensors/{echo_omniscan3d,legacy}.yaml` 是唯一数据源，由 `b0.adapters.sim_stonefish.sonar_layout_config` 校验加载，`stage3/sonar_hardware.py` 只负责读写 Stonefish 场景 XML；改安装位姿/FOV/量程/频率只改 YAML（`tests/b0/test_sonar_layout_config.py` 验证）。但新增传感器类型仍需 adapter + 核心消费者去分叉：`live_opti_acoustic_cloud.py` 仍按 Echo/Omni 写死，runner 的 `--sonar-profile` 分支仍在。
+- 传感器布局 profile 已配置化（2026-12-25）：`configs/sensors/{echo_omniscan3d,legacy}.yaml` 是唯一数据源，由 `b0.adapters.sim_stonefish.sonar_layout_config` 校验加载，`stage3/sonar_hardware.py` 只负责读写 Stonefish 场景 XML；改安装位姿/FOV/量程/频率只改 YAML（`tests/b0/test_sonar_layout_config.py` 验证）。
+  `read_layout`、`fls_profile.recording/validate_topics/validate/prepare` 和 `live_opti_acoustic_cloud.sonar_mount` 都改为遍历 `configs/sensors/*.yaml`，不再写死 Echo/legacy；新增一个 YAML profile 无需改代码即可识别（`test_new_yaml_profile_is_recognised_without_code_change`）。
+  仍待拆：`live_opti_acoustic_cloud.py` 只对前向 FLS 支持 `SonarScan` 话题（其余仍订阅 Stonefish Image 并用 `fls_peaks` 解码）；runner 的 `--sonar-profile == 'echo_omniscan3d'` 分支与 SVIn2 原生声纳因子二进制选择仍按 Echo 名字判断。
+- 核心层依赖守卫已加：`tests/b0/test_architecture_dependencies.py` 静态检查 `contracts/localization/mapping/navigation/control` 不 import `b0.adapters`、`b0.bringup`、`stage1~4`、`sonar_hardware`、`rclpy` 等。
 
 ## 换传感器只换配置：验收定义
 
@@ -49,7 +52,7 @@ experiments -> 允许引用以上模块，但运行时不反向引用 experiment
 3. 仿真 ↔ 实机（或换仿真器）= 只改 `bringup` 配置与 `adapters/`。
 4. 用测试证明：核心层 import 检查（不得 import `adapters`、`stage*`、仿真器）+ golden replay / 回归测试通过。
 
-当前差距：第 2 条已满足（改安装位姿/FOV/量程/频率只改 `configs/sensors/*.yaml`）；第 1 条部分满足（多一个同类型传感器的 profile 只是 YAML，但新增传感器类型仍要写 adapter 并去掉 `live_opti_acoustic_cloud.py` / runner 里的 Echo/Omni 分叉）；第 3 条不满足（无 `bringup`）；第 4 条已有 `contracts` + Echo golden replay，但尚无自动 import 约束检查。
+当前差距：第 2 条已满足（改安装位姿/FOV/量程/频率只改 `configs/sensors/*.yaml`）；第 1 条大部分满足（同类型 Stonefish FLS 新增 profile 只是 YAML，识别/录制校验/场景读取均不再改代码；但新增不同种类传感器仍要写 adapter，且 `live_opti_acoustic_cloud.py` 除前向 FLS 外仍自行解码 Image、runner 仍按 Echo 名字分支）；第 3 条不满足（无 `bringup`）；第 4 条已有 `contracts` + Echo golden replay + 核心层 import 检查（`tests/b0/test_architecture_dependencies.py`）。
 
 ## 补充操作规则（2026-12-25）
 
@@ -67,8 +70,8 @@ experiments -> 允许引用以上模块，但运行时不反向引用 experiment
 | 1 骨架与 contracts | 完成 | `src/b0/contracts/`；`tests/b0/test_contracts.py` |
 | 2 Echo 垂直切片 | 完成（参考实现） | `docs/architecture/echo_vertical_slice.md`；golden replay 一致；尚未替换在线链路 |
 | 3 按领域迁移 | 进行中 | localization 部分完成（Echo 位姿图/地图融合/回环链接）；mapping/navigation/control/bringup 未迁 |
-| 传感器 profile 配置化 | 布局参数完成 | `configs/sensors/{echo_omniscan3d,legacy}.yaml` + `sonar_layout_config`；新增传感器类型仍需 adapter 与核心去分叉 |
-| 4 冻结核心 | 未开始 | 无 import 检查、无版本化 contracts、无核心回归套件 |
+| 传感器 profile 配置化 | 布局参数 + 读取/录制校验完成 | `configs/sensors/{echo_omniscan3d,legacy}.yaml` + `sonar_layout_config`；`read_layout`/`fls_profile`/`sonar_mount` 已按 YAML 遍历；新增传感器类型仍需 adapter，cloud 其余传感器仍解码 Image，runner 仍有 Echo 分支 |
+| 4 冻结核心 | 进行中 | 已加核心层 import 检查（`test_architecture_dependencies.py`）；contracts 未版本化、无核心回归套件 |
 | 5 清理归档 | 部分 | 测试/审计/探针已搬；docs 分类、tools 整理、`stage4/audit_*`（10 个）未做；11 个被跟踪文件里仍有 19 处旧路径 |
 
 ## 阶段 0：基线与清单（不改变运行行为）

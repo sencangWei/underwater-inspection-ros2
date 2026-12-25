@@ -136,11 +136,11 @@ def profile_names(config_dir: Path | None = None) -> tuple[str, ...]:
 
 def load_profile(profile: str, *, rate_hz: float | None = None,
                  config_dir: Path | None = None) -> dict:
-    """Load one layout profile and return ``{"profile": ..., "sensors": [...]}``.
+    """Load one layout profile and return ``{"profile", "allow_any_rate", "sensors"}``.
 
     ``sensors`` is ordered with the forward FLS first; each entry is a dict of
     ``FlsSpec`` field names.  ``rate_hz`` overrides the forward FLS rate only
-    (legacy replay snapshots were recorded at different diagnostic rates).
+    (profiles with ``allow_any_rate: true`` accept diagnostic snapshot rates).
     """
     directory = CONFIG_DIR if config_dir is None else Path(config_dir)
     path = directory / f"{profile}.yaml"
@@ -153,6 +153,9 @@ def load_profile(profile: str, *, rate_hz: float | None = None,
     declared = doc.get("profile")
     if declared != profile:
         raise ValueError(f"{path}: profile field {declared!r} does not match file name")
+    allow_any_rate = doc.get("allow_any_rate", False)
+    if not isinstance(allow_any_rate, bool):
+        raise ValueError(f"{path}: allow_any_rate must be a boolean")
     raw_sensors = doc.get("sensors")
     if not isinstance(raw_sensors, list) or not raw_sensors:
         raise ValueError(f"{path}: sensors must be a non-empty list")
@@ -167,7 +170,7 @@ def load_profile(profile: str, *, rate_hz: float | None = None,
         sensors.append(spec)
     if sensors[0]["name"] != _FLS_NAME:
         raise ValueError(f"{path}: first sensor must be {_FLS_NAME!r}")
-    return {"profile": profile, "sensors": sensors}
+    return {"profile": profile, "allow_any_rate": allow_any_rate, "sensors": sensors}
 
 
 __all__ = ["CONFIG_DIR", "load_profile", "profile_names", "REPO_ROOT"]

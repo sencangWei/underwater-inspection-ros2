@@ -31,10 +31,22 @@ def remove_inherited_sensors(robot):
             robot.remove(sensor)
 
 
+def _layout(profile):
+    try:
+        return sonar_hardware.layout_for(profile)
+    except ValueError:
+        raise ValueError(f'unknown sonar profile: {profile}') from None
+
+
+def _other_profile_topics(profile):
+    mine = set(_layout(profile).recording_topics)
+    return {topic for name in sonar_hardware.PROFILES if name != profile
+            for topic in _layout(name).recording_topics} - mine
+
+
 def recording(topics, *, profile='legacy'):
     out=[topic for topic in topics if topic!=LEGACY_TOPIC]
-    required = [FLS_TOPIC, *(OMNISCAN3D_TOPICS if profile == 'echo_omniscan3d' else ())]
-    for topic in required:
+    for topic in _layout(profile).recording_topics:
         if topic not in out:
             out.append(topic)
     validate_topics(out, profile=profile)
@@ -42,16 +54,11 @@ def recording(topics, *, profile='legacy'):
 
 
 def validate_topics(topics, *, profile='legacy'):
-    if topics.count(FLS_TOPIC)!=1 or any(FORBIDDEN.search(t) for t in topics):
-        raise ValueError('FLS recording requires one FLS image stream and no legacy sensors')
-    if profile == 'echo_omniscan3d':
-        if any(topics.count(topic) != 1 for topic in OMNISCAN3D_TOPICS):
-            raise ValueError('Echo/Omniscan3D recording requires each side-scan stream exactly once')
-    elif profile == 'legacy':
-        if any(topic in topics for topic in OMNISCAN3D_TOPICS):
-            raise ValueError('legacy profile does not publish Omniscan3D streams')
-    else:
-        raise ValueError(f'unknown sonar profile: {profile}')
+    required = _layout(profile).recording_topics
+    if any(topics.count(topic) != 1 for topic in required) or any(FORBIDDEN.search(t) for t in topics):
+        raise ValueError(f'{profile} recording requires each sonar stream exactly once and no legacy sensors')
+    if any(topic in topics for topic in _other_profile_topics(profile)):
+        raise ValueError(f'{profile} profile does not publish streams of another sonar profile')
 
 
 def native_command(argv, conf):
@@ -92,8 +99,7 @@ def validate(conf, topics, corners, hz=None):
     from pillar_corner_ranges import TOPICS
     expected={'camera_left':'camera','camera_right':'camera','imu':'imu',
               'pressure':'pressure','optical_acoustic_fls':'fls'}
-    if layout.profile=='echo_omniscan3d':
-        expected.update({spec.name:'fls' for spec in layout.omniscan})
+    expected.update({spec.name:'fls' for spec in layout.omniscan})
     if corners:
         expected.update({'corner_'+k:'multibeam' for k in TOPICS})
     if any(k not in names or names[k].get('type')!=v for k,v in expected.items()):
@@ -107,19 +113,11 @@ def validate(conf, topics, corners, hz=None):
         if actual!='/bluerov2/'+topic:
             raise ValueError(f'unexpected publisher for {name}')
     fls=names['optical_acoustic_fls']
-    if layout.profile=='legacy':
-        if (fls.find('specs').attrib!=dict(beams='128',bins='256',horizontal_fov='90',vertical_fov='.8')
-                or fls.find('origin').attrib!=dict(xyz='.24 0 .04',rpy='0 -1.0471975511965976 -3.141592653589793')):
-            raise ValueError('FLS geometry mismatch')
-        if (fls.find('ros_publisher').get('topic')+'/image'!=FLS_TOPIC
-                or float(fls.get('rate'))!=hz or fls.find('link').get('name')!='base_link'):
-            raise ValueError('FLS topic/rate/mount mismatch')
-    else:
-        if float(fls.get('rate'))!=hz:
-            raise ValueError('Echo FLS rate mismatch')
-        for spec in layout.sensors:
-            if topics.count(spec.topic)!=1:
-                raise ValueError(f'sonar stream missing from recording: {spec.topic}')
+    if float(fls.get('rate'))!=hz:
+        raise ValueError('FLS rate mismatch')
+    for spec in layout.sensors:
+        if topics.count(spec.topic)!=1:
+            raise ValueError(f'sonar stream missing from recording: {spec.topic}')
     for key,topic in TOPICS.items():
         if corners and (names['corner_'+key].find('ros_publisher').get('topic')!=topic
                         or topics.count(topic)!=1):
@@ -148,7 +146,7 @@ def prepare(conf, topics, *, corners=False, hz=None, live_orbit=False, profile=N
     condition.write_text(yaml.safe_dump({k:v for k,v in params.items() if not k.startswith('msis_')},sort_keys=False))
     validate(conf,topics,corners,hz)
     manifest=dict(localization='SVIn2 stereo + IMU + pressure',native_sonar_factors=False,
-                  fls=FLS_TOPIC,rate_hz=hz,corner_role='avoidance only' if corners else 'absent',
+                  fls=layout.fls.topic,rate_hz=hz,corner_role='avoidance only' if corners else 'absent',
                   recorded_topics=topics,sonar_profile=layout.profile,
                   sonar_layout=layout.as_dict())
     if live_orbit:

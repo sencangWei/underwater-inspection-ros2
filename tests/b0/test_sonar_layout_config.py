@@ -1,6 +1,7 @@
 """Config-driven simulated sonar layouts (configs/sensors/*.yaml)."""
 
 import math
+import shutil
 
 import pytest
 
@@ -38,6 +39,8 @@ def test_echo_profile_matches_hardware_datasheet_geometry():
 
 def test_legacy_profile_and_rate_override():
     data = cfg.load_profile("legacy")
+    assert data["allow_any_rate"] is True
+    assert cfg.load_profile("echo_omniscan3d")["allow_any_rate"] is False
     (fls,) = data["sensors"]
     assert (fls["beams"], fls["bins"], fls["horizontal_fov"],
             fls["vertical_fov"]) == (128, 256, 90.0, 0.8)
@@ -79,3 +82,30 @@ def test_sonar_hardware_layout_for_reads_yaml():
     assert layout.fls.rpy == pytest.approx(data["sensors"][0]["rpy"])
     assert hardware.PROFILES == cfg.profile_names()
     assert hardware.layout_for("legacy", rate_hz=4.0).fls.rate_hz == 4.0
+
+
+def test_new_yaml_profile_is_recognised_without_code_change(tmp_path, monkeypatch):
+    import sonar_hardware as hardware
+
+    for name in ("legacy.yaml", "echo_omniscan3d.yaml"):
+        shutil.copy(cfg.CONFIG_DIR / name, tmp_path / name)
+    text = (cfg.CONFIG_DIR / "legacy.yaml").read_text(encoding="utf-8")
+    text = (text.replace("profile: legacy", "profile: third_sonar")
+                .replace("allow_any_rate: true", "allow_any_rate: false")
+                .replace("rate_hz: 6.0", "rate_hz: 8.0")
+                .replace("topic: /bluerov2/optical_acoustic_fls/image",
+                         "topic: /bluerov2/third_sonar/image"))
+    (tmp_path / "third_sonar.yaml").write_text(text, encoding="utf-8")
+    monkeypatch.setattr(cfg, "CONFIG_DIR", tmp_path)
+    monkeypatch.setattr(hardware, "PROFILES",
+                        ("echo_omniscan3d", "legacy", "third_sonar"))
+
+    layout = hardware.layout_for("third_sonar")
+    assert layout.fls.rate_hz == 8.0
+    assert layout.recording_topics == ("/bluerov2/third_sonar/image",)
+    scene = tmp_path / "robot.scn"
+    scene.write_text('<scenario><robot><sensor name="msis" type="msis"/></robot></scenario>')
+    hardware.install(scene, "third_sonar")
+    loaded = hardware.read_layout(scene)
+    assert loaded.profile == "third_sonar"
+    assert loaded.fls.topic == "/bluerov2/third_sonar/image"

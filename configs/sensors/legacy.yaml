@@ -2,6 +2,8 @@
 # Mount pose / FOV / range / rate edits belong here; no Python change needed.
 profile: legacy
 description: Legacy 128-beam / 90 deg vertical fan diagnostic.
+# Diagnostic snapshots were recorded at several rates (4, 6, ... Hz).
+allow_any_rate: true
 sensors:
   - name: optical_acoustic_fls
     topic: /bluerov2/optical_acoustic_fls/image

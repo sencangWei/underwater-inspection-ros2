@@ -199,24 +199,33 @@ def _sensor_matches(element, spec):
 
 
 def read_layout(scene):
-    """Identify and validate the simulated sonar layout in a snapshot."""
+    """Identify and validate the simulated sonar layout in a snapshot.
+
+    Every YAML profile in ``configs/sensors`` is a candidate, so a new layout
+    is recognised without changing this code.
+    """
     tree = ET.parse(scene)
-    names = {s.get('name'): s for s in tree.findall('.//sensor')}
+    sensors = tree.findall('.//sensor')
+    names = {s.get('name'): s for s in sensors}
     fls = names.get('optical_acoustic_fls')
     if fls is None or fls.get('type') != 'fls':
         raise ValueError('missing optical_acoustic_fls')
-    # Legacy snapshots may be created at any test rate (4, 6, ... Hz).
-    legacy = layout_for('legacy', rate_hz=float(fls.get('rate', 6.))).fls
-    omni_present = [s for n, s in names.items() if n.startswith('omniscan3d_')]
-    if _sensor_matches(fls, legacy) and not omni_present:
-        return layout_for('legacy', rate_hz=float(fls.get('rate')))
-    echo = layout_for('echo_omniscan3d')
-    if not _sensor_matches(fls, echo.fls):
-        raise ValueError('FLS geometry does not match legacy or Echo layout')
-    for spec in echo.omniscan:
-        if not _sensor_matches(names.get(spec.name), spec):
-            raise ValueError(f'missing or mismatched simulated sensor: {spec.name}')
-    return echo
+    rate = float(fls.get('rate', 6.))
+    fls_count = sum(s.get('type') == 'fls' for s in sensors)
+    matches = []
+    for profile in PROFILES:
+        data = load_profile(profile)
+        # Profiles with allow_any_rate accept diagnostic snapshot rates.
+        layout = (layout_for(profile, rate_hz=rate) if data['allow_any_rate']
+                  else layout_for(profile))
+        if fls_count != len(layout.sensors) or not _sensor_matches(fls, layout.fls):
+            continue
+        if all(_sensor_matches(names.get(spec.name), spec) for spec in layout.omniscan):
+            matches.append(layout)
+    if len(matches) != 1:
+        raise ValueError('FLS geometry does not match a unique sonar layout profile: '
+                         + ', '.join(PROFILES))
+    return matches[0]
 
 
 def mount(spec):

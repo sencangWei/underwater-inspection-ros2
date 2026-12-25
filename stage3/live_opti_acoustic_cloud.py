@@ -57,14 +57,18 @@ POINT_DTYPE = np.dtype({'names': ['x', 'y', 'z', 'rgb', 'source'],
 
 
 def sonar_mount(scene):
-    sonar = ET.parse(scene).find(f".//sensor[@name='{FLS.split('/')[-1]}'][@type='fls']")
+    sonar = ET.parse(scene).find(".//sensor[@name='optical_acoustic_fls'][@type='fls']")
     if sonar is None or sonar.find("link[@name='base_link']") is None:
         raise ValueError('expected the native FLS attached to base_link')
     specs, settings, origin = (sonar.find(k) for k in ('specs', 'settings', 'origin'))
-    if (specs is None or settings is None or origin is None
-            or tuple(float(specs.attrib[k]) for k in ('beams', 'bins', 'horizontal_fov', 'vertical_fov'))
-            != (BEAMS, BINS, FAN, .8)
-            or tuple(float(settings.attrib[k]) for k in ('range_min', 'range_max')) != (MIN_RANGE, MAX_RANGE)):
+    if specs is None or settings is None or origin is None:
+        raise ValueError('unexpected native FLS calibration')
+    shape = tuple(float(specs.attrib[k]) for k in ('beams', 'bins', 'horizontal_fov', 'vertical_fov'))
+    ranges = tuple(float(settings.attrib[k]) for k in ('range_min', 'range_max'))
+    if not any(shape == (spec.beams, spec.bins, spec.horizontal_fov, spec.vertical_fov)
+               and ranges == (spec.range_min, spec.range_max)
+               for profile in sonar_hardware.PROFILES
+               for spec in sonar_hardware.layout_for(profile).sensors):
         raise ValueError('unexpected native FLS calibration')
     xyz, angles = (np.fromstring(origin.attrib[k], sep=' ') for k in ('xyz', 'rpy'))
     if any(v.shape != (3,) or not np.isfinite(v).all() for v in (xyz, angles)):
