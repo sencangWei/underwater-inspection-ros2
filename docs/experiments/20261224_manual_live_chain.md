@@ -113,6 +113,9 @@ bash scripts/handoff/manual-accept.sh                 # 默认 run ..._manual_ac
 - Stonefish 旁观窗口：phase-2 主流程默认在环境里设 `STAGE1_CAPTURE_ONLY=1`（只录包不渲染旁观视角）；
   live runner 现在给 stonefish 子进程覆盖 `STAGE1_CAPTURE_ONLY=0`，启动 Stonefish 旁观视角渲染，
   窗口里才有第三视角画面（run.log 不应再出现 `STAGE1_CAPTURE_ONLY: spectator rendering disabled`）。
+  同时把 `STAGE1_SPECTATOR_HZ` 降到 5、两个 RViz 窗口 `Frame Rate` 降到 10：全速旁观渲染 + 两个 RViz
+  会在 WSLg/d3d12 下偶发把 Stonefish 主循环卡住 >0.5 s，触发 pilot 的 `survey_clock_watchdog`
+  （`clock_stale_or_regressed`）。
 - WSLg 窗口标题若出现 `[WARN:COPY MODE]`，说明 WSLg 的 GPU 共享内存重定向失效（窗口内容不可见）：
   先在 Windows 终端执行 `wsl --shutdown`，等约 10 s，再启动 WSL 并重跑脚本；正常标题不带该前缀。
 - 停止全部：`docker rm -f b0-echo-short b0-live-rviz b0-live-cam`（默认跑完后自动删 `raw`，`B0_KEEP_RAW=1` 保留）。

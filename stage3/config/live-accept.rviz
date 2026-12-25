@@ -175,7 +175,7 @@ Visualization Manager:
   Global Options:
     Background Color: 18; 26; 39
     Fixed Frame: stage3_map
-    Frame Rate: 25
+    Frame Rate: 10
   Tools:
     - Class: rviz_default_plugins/Interact
     - Class: rviz_default_plugins/MoveCamera
