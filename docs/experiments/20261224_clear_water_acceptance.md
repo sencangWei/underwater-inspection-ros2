@@ -24,7 +24,7 @@
 | `roundtrip_60` | 往返 + **纯实测体**（有 RTAB 用户闭环） | ✅ | 0/0 | 双锁存 | 92/95（3 次拐角处未出剖面，无未认证段） | 无 fallback |
 | `roundtrip_61` | 往返 + 纯实测体 + `--no-echo-pose-graph-rtab-links` | ✅ | 0/0 | 双锁存 | 78/80（2 次未出剖面） | 无 fallback；RTAB links 0 |
 
-统一验收脚本 `tools/score/clear_water_runs.py` 汇总 `sonar_57/59/60` 与 `roundtrip_56/58`：`evidence/phase3/clear_water_acceptance_20261224.json`（4/5 PASS；`sonar_57` 仅因停机时 `stonefish_exit=-9` 判失败，为信号终止，不是任务失败）。
+统一验收脚本 `tools/score/score_clear_water_runs.py` 汇总 `sonar_57/59/60` 与 `roundtrip_56/58`：`evidence/phase3/clear_water_acceptance_20261224.json`（4/5 PASS；`sonar_57` 仅因停机时 `stonefish_exit=-9` 判失败，为信号终止，不是任务失败）。
 
 ## 真值精度（离线，只用真值评估）
 
