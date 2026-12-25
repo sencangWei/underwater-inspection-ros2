@@ -10,11 +10,13 @@ from pathlib import Path
 import shutil
 import sqlite3
 import subprocess
+import sys
 import sysconfig
 from tempfile import TemporaryDirectory
 
 import numpy as np
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools/export'))
 from export_b0_octomap_3d import RUNTIME, check_native_file
 from local_mapping_odom import BODY, ODOM, source_ns
 

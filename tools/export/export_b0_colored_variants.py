@@ -17,7 +17,7 @@ import numpy as np
 from scipy.spatial import cKDTree
 
 
-RUNTIME = Path(__file__).resolve().parents[1]/'.local/stage3-humble/root'
+RUNTIME = Path(__file__).resolve().parents[2]/'.local/stage3-humble/root'
 EXPORTS = (('uncut', 0), ('depth_5m', 5), ('depth_4m', 4))
 SOR_K = 24
 SOR_SIGMA = 1.

@@ -5,10 +5,12 @@ from hashlib import sha256
 import json
 from pathlib import Path
 import subprocess
+import sys
 import sysconfig
 
 import numpy as np
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools/export'))
 from export_b0_octomap_3d import RUNTIME, check_native_file
 from local_mapping_odom import ODOM
 

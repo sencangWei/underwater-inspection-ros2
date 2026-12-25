@@ -14,13 +14,12 @@ from tempfile import TemporaryDirectory
 
 import numpy as np
 
-HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
-sys.path.insert(0, str(HERE.parent / 'stage4'))
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'src'))
 
-from volume_planner import FREE, OCCUPIED, UNKNOWN, Volume
+from b0.mapping.volume import FREE, OCCUPIED, UNKNOWN, Volume
 
-RUNTIME = HERE.parent / '.local/stage3-humble/root'
+RUNTIME = ROOT / '.local/stage3-humble/root'
 FLIP_TO_MAP = np.array((1., -1., -1.))
 
 
@@ -37,7 +36,7 @@ def build_tool(work, runtime, log):
     binary = work/'export_octomap_volume'
     command = ['g++', '-std=c++17', '-O2', '-Wall', '-Wextra',
                '-I', str(runtime/'usr/include'),
-               str(HERE/'export_octomap_volume.cpp'),
+               str(ROOT / 'stage3/export_octomap_volume.cpp'),
                '-L', str(libraries), f'-Wl,-rpath,{libraries}',
                '-loctomap', '-loctomath', '-o', str(binary)]
     print(shlex.join(command), file=log, flush=True)

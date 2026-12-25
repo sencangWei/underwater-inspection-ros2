@@ -236,7 +236,7 @@ T2 #07 原速 DDS 对照两次，水平 RMS 由 4.265 ± 0.026 m 降到 0.503 ±
 python3 stage3/run_b0_rtab_rate_replay.py \
   evidence/phase3/B0_svin2_multiview_survey_02 evidence/phase3/B0_rtab_long_multiview_NEW \
   --domain 219 --preset linear-half-2hz --octomap-raytrace --octomap-3d --multiview-survey
-python3 stage3/export_b0_colored_variants.py \
+python3 tools/export/export_b0_colored_variants.py \
   evidence/phase3/B0_rtab_long_multiview_NEW/rtabmap.db evidence/phase3/B0_rtab_long_rgb_variants_NEW
 ```
 

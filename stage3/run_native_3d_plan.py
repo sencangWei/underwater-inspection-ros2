@@ -12,6 +12,7 @@ from tempfile import TemporaryDirectory
 
 import numpy as np
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools/export'))
 from export_b0_octomap_3d import RUNTIME, check_native_file, last_map
 from project_guarded_native_b0 import bag_parts, compile_decoder
 from run_b0_rtab_rate_replay import OCTOMAP_3D_TOPIC

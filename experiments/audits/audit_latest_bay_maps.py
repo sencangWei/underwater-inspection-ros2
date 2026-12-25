@@ -15,6 +15,8 @@ from rclpy.serialization import deserialize_message
 from scipy.spatial.transform import Rotation
 from tf2_msgs.msg import TFMessage
 
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/export'))
 from export_b0_octomap_3d import map_stamp
 from local_mapping_odom import source_ns
 from probe_live_bay_3d import (ENDPOINTS, MAP, ODOM, PRIVATE_TF, decode_volume,

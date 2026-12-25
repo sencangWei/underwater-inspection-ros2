@@ -23,6 +23,8 @@ from scipy.spatial.transform import Rotation
 from std_msgs.msg import String
 from tf2_msgs.msg import TFMessage
 
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/export'))
 from export_b0_octomap_3d import check_native_file, map_stamp
 from local_mapping_odom import admitted_stamp, source_ns
 from project_guarded_native_b0 import RUNTIME, compile_decoder

@@ -45,7 +45,7 @@
 
 ## 地图导出（第 4 项）
 
-- 纯实测规划体 `planning_volume_measured.npz` 经 `stage3/export_planning_volume_map.py` 导出：`evidence/phase3/B0_live_opti_echo_omniscan3d_blind_survey_05_measured_volume_01_map_export/`
+- 纯实测规划体 `planning_volume_measured.npz` 经 `tools/export/export_planning_volume_map.py` 导出：`evidence/phase3/B0_live_opti_echo_omniscan3d_blind_survey_05_measured_volume_01_map_export/`
   - `final_fused_map.ot` / `.bt` / `_occupied.ply`，`ot_readback_exact_counts=true`、`bt_readback_voxel_volume_exact=true`（SHA256 见 `summary.json`）。
 - 说明：旧 sonar_60 先验体导出报 `coordinate is not a voxel center`，根因是 NED y 原点半体素偏移，已修复（新生成的盲设先验体可导出）。
 

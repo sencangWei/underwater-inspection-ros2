@@ -13,6 +13,9 @@ from tempfile import TemporaryDirectory
 
 import yaml
 
+ROOT = Path(__file__).resolve().parents[2]
+import sys
+sys.path.insert(0, str(ROOT / 'stage3'))
 from run_b0_live_rtabmap import HERE, RUNTIME
 from run_b0_rtab_rate_replay import OCTOMAP_3D_TOPIC, PLAY_TOPICS, SOURCE_NAME
 
