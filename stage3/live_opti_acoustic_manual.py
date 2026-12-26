@@ -31,6 +31,7 @@ _auto = False
 _nav = None
 _axes = [0, 0, 0, 0]
 _hold_xy = None
+_anchor = None
 # Manual center-return position lock (same pilot position gains, no integral).
 HOLD_KP = 45.0
 HOLD_KD = 40.0
@@ -114,6 +115,26 @@ def configure(node):
                 tau[0] = 1.35 * speed * f
                 tau[1] = 1.15 * speed * r
                 tau[5] = 0.16 * speed * turn
+                # Direct body thrust is independent of the target clamp, so with
+                # the heading turned it could carry the robot outside the manual
+                # anchor box (and into obstacles). Clamp the world-frame force so
+                # outward components stop 0.08 m before the box edge.
+                yaw = float(pose[5])
+                c, s = math.cos(yaw), math.sin(yaw)
+                wx = c * tau[0] - s * tau[1]
+                wy = s * tau[0] + c * tau[1]
+                if _anchor is not None:
+                    margin = 0.08
+                    if pose[0] >= _anchor[0] + HI[0] - margin and wx > 0.:
+                        wx = 0.
+                    if pose[0] <= _anchor[0] + LO[0] + margin and wx < 0.:
+                        wx = 0.
+                    if pose[1] >= _anchor[1] + HI[1] - margin and wy > 0.:
+                        wy = 0.
+                    if pose[1] <= _anchor[1] + LO[1] + margin and wy < 0.:
+                        wy = 0.
+                tau[0] = c * wx + s * wy
+                tau[1] = -s * wx + c * wy
                 return tau, info
             tau[5] = 0.
             if _hold_xy is None:
@@ -138,10 +159,11 @@ def configure(node):
 
 
 def reference(anchor, elapsed):
-    global _target, _last_tick, _active, _last_write, _auto, _axes, _hold_xy
+    global _target, _last_tick, _active, _last_write, _auto, _axes, _hold_xy, _anchor
     node = _node
     if node is None:
         return anchor.copy()
+    _anchor = np.asarray(anchor, dtype=float)
     if _nav is not None and not _auto and (BUS / 'auto').exists():
         _auto = True
         if hasattr(node, 'report'):
