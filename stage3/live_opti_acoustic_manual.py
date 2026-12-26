@@ -117,22 +117,33 @@ def configure(node):
                 tau[5] = 0.16 * speed * turn
                 # Direct body thrust is independent of the target clamp, so with
                 # the heading turned it could carry the robot outside the manual
-                # anchor box (and into obstacles). Clamp the world-frame force so
-                # outward components stop 0.08 m before the box edge.
+                # anchor box (and into obstacles). Near a box edge, replace the
+                # outward component with an active brake proportional to outward
+                # velocity and overshoot so drag alone does not let it coast out.
                 yaw = float(pose[5])
                 c, s = math.cos(yaw), math.sin(yaw)
                 wx = c * tau[0] - s * tau[1]
                 wy = s * tau[0] + c * tau[1]
                 if _anchor is not None:
-                    margin = 0.08
-                    if pose[0] >= _anchor[0] + HI[0] - margin and wx > 0.:
-                        wx = 0.
-                    if pose[0] <= _anchor[0] + LO[0] + margin and wx < 0.:
-                        wx = 0.
-                    if pose[1] >= _anchor[1] + HI[1] - margin and wy > 0.:
-                        wy = 0.
-                    if pose[1] <= _anchor[1] + LO[1] + margin and wy < 0.:
-                        wy = 0.
+                    margin = 0.30
+                    vx, vy = float(vel[0]), float(vel[1])
+                    vwx = c * vx - s * vy
+                    vwy = s * vx + c * vy
+                    for axis, w_axis, v_axis in ((0, wx, vwx), (1, wy, vwy)):
+                        hi = _anchor[axis] + HI[axis]
+                        lo = _anchor[axis] + LO[axis]
+                        if w_axis > 0. and pose[axis] >= hi - margin:
+                            over = max(0.0, pose[axis] - (hi - margin))
+                            brake = min(18.0, 45.0 * max(0.0, v_axis) + 30.0 * over)
+                            w_axis = -brake if brake > 0.5 else 0.0
+                        elif w_axis < 0. and pose[axis] <= lo + margin:
+                            over = max(0.0, (lo + margin) - pose[axis])
+                            brake = min(18.0, 45.0 * max(0.0, -v_axis) + 30.0 * over)
+                            w_axis = brake if brake > 0.5 else 0.0
+                        if axis == 0:
+                            wx = w_axis
+                        else:
+                            wy = w_axis
                 tau[0] = c * wx + s * wy
                 tau[1] = -s * wx + c * wy
                 return tau, info
