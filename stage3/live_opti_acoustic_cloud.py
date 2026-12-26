@@ -20,9 +20,11 @@ from rclpy.time import Time
 from scipy.spatial.transform import Rotation
 from sensor_msgs.msg import Image, PointCloud2, PointField
 from sensor_msgs_py.point_cloud2 import read_points
-from std_msgs.msg import Header, String
+from std_msgs.msg import Header, String, ColorRGBA
+from geometry_msgs.msg import Point
 from tf2_msgs.msg import TFMessage
 from tf2_ros import Buffer, TransformException, TransformListener
+from visualization_msgs.msg import Marker
 
 if __package__:
     from .local_mapping_odom import BODY, FLIP, ODOM, source_ns
@@ -163,6 +165,47 @@ def sor_keep(xyz, k=8, ratio=1.0):
         return np.ones(len(xyz), dtype=bool)
 
 
+def voxel_downsample(xyz, rgb=None, voxel=0.10):
+    """Sparse display downsample: one representative point per 10 cm voxel."""
+    xyz = np.asarray(xyz, dtype=np.float32).reshape(-1, 3)
+    if not len(xyz):
+        return xyz, (np.zeros((0,), dtype='<u4') if rgb is not None else None)
+    keys = np.floor(xyz / voxel).astype(np.int64)
+    _, idx = np.unique(keys, axis=0, return_index=True)
+    idx.sort()
+    return xyz[idx], (rgb[idx] if rgb is not None else None)
+
+
+def build_occupancy_marker(xyz, frame, voxel=0.10):
+    """Clean live occupancy grid from the filtered map cloud (height-coloured cubes)."""
+    xyz = np.asarray(xyz, dtype=np.float32).reshape(-1, 3)
+    if not len(xyz):
+        return None
+    keys = np.floor(xyz / voxel).astype(np.int64)
+    uniq, counts = np.unique(keys, axis=0, return_counts=True)
+    keep = counts >= 2
+    if not keep.any():
+        return None
+    centers = (uniq[keep] + 0.5) * voxel
+    v = np.clip((centers[:, 2] + 4.5) / 3.5, 0.0, 1.0)
+    rgb = np.column_stack((np.maximum(0.12, 2.0 * v - 1.0),
+                           1.0 - np.abs(v - 0.5),
+                           np.minimum(1.0, 2.0 - 2.0 * v)))
+    marker = Marker()
+    marker.header.frame_id = frame
+    marker.header.stamp = Header().stamp
+    marker.ns = 'b0_live_occ'
+    marker.id = 0
+    marker.type = Marker.CUBE_LIST
+    marker.action = Marker.ADD
+    marker.pose.orientation.w = 1.0
+    marker.scale.x = marker.scale.y = marker.scale.z = voxel * 0.82
+    marker.color = ColorRGBA(r=0.0, g=0.0, b=0.0, a=0.9)
+    marker.points = [Point(x=float(p[0]), y=float(p[1]), z=float(p[2])) for p in centers]
+    marker.colors = [ColorRGBA(r=float(c[0]), g=float(c[1]), b=float(c[2]), a=0.9) for c in rgb]
+    return marker
+
+
 def optical_points(cloud):
     if cloud.header.frame_id != MAP or source_ns(cloud.header.stamp) <= 0:
         raise ValueError('expected native RTAB-Map cloud in stage3_map')
@@ -235,6 +278,7 @@ class LiveCloud(Node):
         self.acoustic_pub = self.create_publisher(PointCloud2, ACOUSTIC_MAP, qos)
         self.omni_pub = self.create_publisher(PointCloud2, OMNISCAN_MAP, qos)
         self.fused_pub = self.create_publisher(PointCloud2, FUSED_MAP, qos)
+        self.occ_pub = self.create_publisher(Marker, '/b0/live_occupied_markers', qos)
         self.status_pub = self.create_publisher(String, STATUS, qos)
         self.create_timer(.7, self.publish_maps)
         self.get_logger().info('Using original FLS stamps, admitted SVIn2 poses and private native RTAB-Map')
@@ -494,8 +538,7 @@ class LiveCloud(Node):
                     keep = cKDTree(xyz).query_ball_point(xyz, 0.25, return_length=True) >= 3
                     keep = keep & sor_keep(xyz, k=8, ratio=1.0)
                     keep = keep & component_keep(xyz, radius=0.25)
-                    if keep.any():
-                        xyz, rgb = xyz[keep], rgb[keep]
+                    xyz, rgb = voxel_downsample(xyz[keep], rgb[keep], 0.10)
                 except Exception:
                     pass
             self.optical, self.optical_ns = (xyz, rgb), tick
@@ -557,6 +600,15 @@ class LiveCloud(Node):
                 self.last_fused = signature
                 self.counts['fused_published'] += 1
             fused_count = n + omni_n + optical_count
+        occ_pub = getattr(self, 'occ_pub', None)
+        if occ_pub is not None:
+            occ_pts = self.optical[0] if optical_count else None
+            if n:
+                occ_pts = acoustic_xyz if occ_pts is None else np.vstack((occ_pts, acoustic_xyz))
+            if occ_pts is not None and len(occ_pts):
+                marker = build_occupancy_marker(occ_pts, MAP, voxel=0.10)
+                if marker is not None:
+                    occ_pub.publish(marker)
         status = dict(counts=dict(self.counts), optical_points=optical_count, acoustic_points=n,
                       omniscan_points=omni_n, acoustic_voxel_m=self.voxel_m,
                       fused_points=fused_count, optical_source_ns=self.optical_ns, fls_source_ns=self.fls_source_ns,

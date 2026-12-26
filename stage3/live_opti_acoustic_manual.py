@@ -20,7 +20,7 @@ TASK_SECONDS = float(os.environ.get('STAGE3_MANUAL_SECONDS', '600'))
 RECOVERY_DEADLINE_S = int(TASK_SECONDS) + 20
 # Local-NED target offsets from the anchor (same box as the manual demo stack).
 LO = np.array([-.6, -.7, -.65])
-HI = np.array([1.95, .7, .45])
+HI = np.array([1.95, .7, 2.40])  # depth +2.4 m (anchor 2.5 -> 4.9 m, inside pilot 5.0 m corridor)
 
 _node = None
 _target = None

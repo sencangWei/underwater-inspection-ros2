@@ -41,7 +41,7 @@ Visualization Manager:
     Selectable: true
     Size (Pixels): 3
     Size (m): 0.035
-    Style: Flat Squares
+    Style: Points
     Topic:
       Depth: 3
       Durability Policy: Volatile
@@ -58,7 +58,7 @@ Visualization Manager:
     Decay Time: 0
     Position Transformer: XYZ
     Size (m): 0.06
-    Style: Flat Squares
+    Style: Points
     Topic:
       Depth: 3
       Durability Policy: Volatile
@@ -74,7 +74,7 @@ Visualization Manager:
     Decay Time: 0
     Position Transformer: XYZ
     Size (m): 0.06
-    Style: Flat Squares
+    Style: Points
     Topic:
       Depth: 3
       Durability Policy: Volatile
