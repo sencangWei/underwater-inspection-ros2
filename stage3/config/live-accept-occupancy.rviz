@@ -53,7 +53,7 @@ Visualization Manager:
     Value: true
   - Class: rviz_default_plugins/Path
     Name: Current replanner path
-    Enabled: true
+    Enabled: false
     Alpha: 1
     Buffer Length: 1
     Color: 25; 255; 0
