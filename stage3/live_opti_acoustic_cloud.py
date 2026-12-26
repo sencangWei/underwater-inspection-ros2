@@ -519,6 +519,18 @@ class LiveCloud(Node):
             self.counts[f'omni_{spec.name}_integrated'] += 1
             self.counts[f'omni_{spec.name}_endpoints'] += len(points)
 
+    def _robot_map_pose(self):
+        poses = getattr(self, 'poses', None)
+        hist = getattr(self, 'map_tf', None)
+        if not poses or not hist:
+            return None
+        try:
+            p, _ = next(reversed(poses.items()))[1]
+            tp, tr = hist[max(hist)]
+            return tp + tr.apply(p)
+        except Exception:
+            return None
+
     def on_optical(self, cloud):
         tick = source_ns(cloud.header.stamp)
         if tick < self.optical_ns:
@@ -530,15 +542,23 @@ class LiveCloud(Node):
             return
         if len(data[0]):
             xyz, rgb = data
+            # Keep only the local optical neighbourhood (<=4 m from robot):
+            # distant accumulated stereo noise is what makes the cloud look
+            # like a floating blob instead of the nearby pillar shape.
+            robot = self._robot_map_pose() if hasattr(self, '_robot_map_pose') else None
+            if robot is not None and len(xyz):
+                near = np.linalg.norm(xyz - robot, axis=1) <= 4.0
+                xyz, rgb = xyz[near], rgb[near]
             # Drop isolated optical points (stereo match outliers / particle
             # hits) before they reach the fused cloud shown in RViz.
             if len(xyz) >= 3:
                 try:
                     from scipy.spatial import cKDTree
-                    keep = cKDTree(xyz).query_ball_point(xyz, 0.25, return_length=True) >= 3
-                    keep = keep & sor_keep(xyz, k=8, ratio=1.0)
-                    keep = keep & component_keep(xyz, radius=0.25)
-                    xyz, rgb = voxel_downsample(xyz[keep], rgb[keep], 0.10)
+                    keep = cKDTree(xyz).query_ball_point(xyz, 0.30, return_length=True) >= 4
+                    keep = keep & sor_keep(xyz, k=8, ratio=0.9)
+                    keep = keep & component_keep(xyz, radius=0.25, min_abs=40.0,
+                                                 max_abs=300.0, frac=0.01)
+                    xyz, rgb = voxel_downsample(xyz[keep], rgb[keep], 0.12)
                 except Exception:
                     pass
             self.optical, self.optical_ns = (xyz, rgb), tick
