@@ -32,14 +32,14 @@ Visualization Manager:
     Update Interval: 0
     Value: true
   - Class: rviz_default_plugins/Marker
-    Name: Live occupancy grid (2D slice at robot depth, cubes)
+    Name: ProbabilityMap occupied voxels (0.1 m, height-coloured)
     Enabled: true
     Topic:
       Depth: 5
       Durability Policy: Volatile
       History Policy: Keep Last
       Reliability Policy: Reliable
-      Value: /b0/live_grid_cubes
+      Value: /b0/occupied
     Value: true
   - Class: rviz_default_plugins/Marker
     Name: 3D Occupancy Grid - planning volume (blue cubes, static)

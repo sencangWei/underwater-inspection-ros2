@@ -124,6 +124,8 @@ class LiveNav2Replanner(Node):
                 self.vol_occ_distance_m = distance_transform_edt(
                     ~occupied, sampling=self.volume.step).astype(np.float32)
         self.live = None; self.live_wall = 0.
+        self.prob = None; self.prob_wall = 0.
+        self.prob_logged = False
         self.raw_octo = None; self.raw_octo_wall = 0.
         self.slab = None; self.slab_wall = 0.; self.slab_last_proc = 0.
         self.slab_confirm_frames = int(getattr(args, 'slab_confirm_frames', 2))
@@ -155,6 +157,10 @@ class LiveNav2Replanner(Node):
         self.path_pub = self.create_publisher(NavPath, '/stage3/nav/plan_path', 10)
         self.create_subscription(OccupancyGrid, '/stage3/map/octomap_grid', self.on_grid,
                                  qos_profile_sensor_data)
+        # ProbabilityMap live obstacles (same evidence rules as the 12-16 demo):
+        # when this topic is fresh it replaces RTAB's OctoMap/2D grid overlay.
+        self.create_subscription(OccupancyGrid, '/b0/probability_grid', self.on_probability_grid,
+                                 qos_profile_sensor_data)
         if getattr(args, 'live_3d_slab', False):
             from octomap_msgs.msg import Octomap
             self.create_subscription(Octomap, '/stage3/map/octomap_full', self.on_octomap,
@@ -185,6 +191,11 @@ class LiveNav2Replanner(Node):
         self.slab_last_proc = now
         res, payload = self.raw_octo
         depth = float(getattr(self.args, 'depth', 2.20))
+        # Follow the robot's current depth so the obstacle slab is always the
+        # layer the ROV must pass through, not a fixed depth plane.
+        if (self.depth is not None and 0.0 < self.depth < 10.0
+                and time.monotonic() - self.pose_wall <= 2.0):
+            depth = float(self.depth)
         half = float(getattr(self.args, 'half_height', 0.40))
         try:
             with tempfile.NamedTemporaryFile(prefix='live-octo-', suffix='.bin', delete=False) as f:
@@ -268,6 +279,22 @@ class LiveNav2Replanner(Node):
                      float(msg.info.resolution), vals)
         self.live_wall = time.monotonic()
 
+    def on_probability_grid(self, msg):
+        if msg.header.frame_id != 'stage3_map' or not msg.info.width * msg.info.height:
+            return
+        vals = np.frombuffer(bytes(msg.data), dtype=np.int8).reshape(
+            msg.info.height, msg.info.width).copy()
+        self.prob = (msg.info.origin.position.x, msg.info.origin.position.y,
+                     float(msg.info.resolution), vals)
+        self.prob_wall = time.monotonic()
+        if not self.prob_logged:
+            self.prob_logged = True
+            self._event('probability_grid_received', cells=int((vals >= 50).sum()),
+                        width=int(msg.info.width), height=int(msg.info.height))
+
+    def probability_fresh(self):
+        return self.prob is not None and time.monotonic() - self.prob_wall <= 2.0
+
     def on_tf(self, msg):
         for tf in msg.transforms:
             key = (tf.header.frame_id, tf.child_frame_id)
@@ -332,6 +359,18 @@ class LiveNav2Replanner(Node):
     def combined(self):
         g = self.base.copy()
         if self.args.no_live_overlay or self.live_fallback:
+            return g
+        if self.probability_fresh():
+            # Clean ProbabilityMap obstacle slab (same evidence rules as the
+            # 12-16 demo); replaces RTAB's OctoMap/2D grid live overlay.
+            ox, oy, r, vals = self.prob
+            ys, xs = np.nonzero(vals >= 50)
+            if len(xs):
+                wx = ox + (xs + .5) * r; wy = oy + (ys + .5) * r
+                ix = np.floor((wx - self.origin[0]) / self.res).astype(int)
+                iy = np.floor((wy - self.origin[1]) / self.res).astype(int)
+                ok = (ix >= 0) & (ix < g.shape[1]) & (iy >= 0) & (iy < g.shape[0])
+                g[iy[ok], ix[ok]] = 100
             return g
         if getattr(self.args, 'live_3d_slab', False):
             if self.slab_confirmed is not None and time.monotonic() - self.slab_wall <= 3.0:
@@ -583,7 +622,8 @@ class LiveNav2Replanner(Node):
 
     def tick_planner3d(self, now):
         """Joint 3-D A* path source (replaces Nav2 2-D path + depth-profile DP)."""
-        self.process_octomap_slab(now)
+        if not self.probability_fresh():
+            self.process_octomap_slab(now)
         g = self.combined()
         self.update_planner3d_dynamic(g)
         if now - self.last_map_pub >= 0.15:
@@ -671,7 +711,8 @@ class LiveNav2Replanner(Node):
         if self.planner3d is not None:
             self.tick_planner3d(now)
             return
-        self.process_octomap_slab(now)
+        if not self.probability_fresh():
+            self.process_octomap_slab(now)
         g = self.combined()
         safe = safe_mask(g, self.res, self.args.clearance)
         if now - self.last_map_pub >= 0.15:
@@ -807,7 +848,9 @@ def main():
     ap.add_argument('--base-fallback-after-failures', type=int, default=0,
                     help='fallback to base map only after this many consecutive planning failures (0=off)')
     ap.add_argument('--no-live-overlay', action='store_true', help='do not overlay live 2D RTAB grid on the base map')
-    ap.add_argument('--live-3d-slab', action='store_true', help='overlay live 3D OctoMap occupied leaves in a depth slab')
+    ap.add_argument('--live-3d-slab', action=argparse.BooleanOptionalAction, default=True,
+                    help='overlay live 3D OctoMap occupied leaves in a robot-depth slab '
+                         '(default; the 2-D RTAB grid is a full-height projection and must not be used as obstacles)')
     ap.add_argument('--depth', type=float, default=2.20)
     ap.add_argument('--half-height', type=float, default=0.40)
     ap.add_argument('--slab-binary', default=None)

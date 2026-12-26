@@ -6,8 +6,16 @@ occupied leaves with the project's ``project_octomap_slab`` helper and publishes
 static occupied voxels of the measured planning volume on
 ``/b0/planning_volume_voxels`` (local_ned -> stage3_map: x=north, y=-east,
 z=-depth).
+
+The live navigation slice ``/b0/live_grid_cubes`` is a horizontal slab of that
+probabilistic 3-D OctoMap at the robot's current depth (OctoMap already does
+hit/miss ray carving and probability clamping).  Cells need several leaves,
+8-neighbour support, a connected component and temporal confirmation before
+they are drawn, and nothing is accumulated across depths, so empty water stays
+empty and the view only shows the layer the planner would actually see.
 """
 import argparse
+from collections import Counter, deque
 import math
 import subprocess
 import tempfile
@@ -20,7 +28,7 @@ from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
 from sensor_msgs.msg import PointCloud2, PointField
-from nav_msgs.msg import OccupancyGrid, Odometry
+from nav_msgs.msg import Odometry
 from std_msgs.msg import Header, ColorRGBA
 from geometry_msgs.msg import Point
 from visualization_msgs.msg import Marker
@@ -83,11 +91,15 @@ class OctomapView(Node):
         self.octo_marker_pub = self.create_publisher(Marker, '/b0/octomap_markers', 1)
         self.vol_marker_pub = self.create_publisher(Marker, '/b0/planning_volume_markers', 1)
         self.grid_marker_pub = self.create_publisher(Marker, '/b0/live_grid_cubes', 1)
-        self.cube_acc = {}
-        self.grid_res = 0.06
         self.robot_z = -2.5
-        self.create_subscription(OccupancyGrid, '/stage3/map/octomap_grid',
-                                 self.on_live_grid, qos_profile_sensor_data)
+        self.slice_cells = set()
+        self.slice_history = deque(maxlen=4)
+        self.slice_res = 0.06
+        self.slice_wall = 0.0
+        self.slice_half = 0.40
+        self.slice_min_leaves = 2
+        self.slice_confirm = 2
+        self.slice_min_component = 6
         self.create_subscription(Odometry, '/stage3/provisional/odometry',
                                  self.on_provisional_odom, qos_profile_sensor_data)
         self.create_timer(0.8, self.publish_live_grid)
@@ -172,50 +184,68 @@ class OctomapView(Node):
         if math.isfinite(z):
             self.robot_z = z
 
-    def on_live_grid(self, msg):
-        # Old-demo style live occupancy: RTAB 2D octomap_grid slice taken at the
-        # robot's current depth, accumulated as cubes; isolated single cells
-        # removed with an 8-neighbour support test.
-        if msg.header.frame_id != 'stage3_map':
-            return
-        w, h = int(msg.info.width), int(msg.info.height)
-        if w * h <= 0 or len(msg.data) != w * h:
-            return
-        res = float(msg.info.resolution)
-        if not (0.01 <= res <= 0.5):
-            return
-        data = np.asarray(msg.data, dtype=np.int16).reshape(h, w)
-        occ = data > 50
-        if not occ.any():
-            return
-        nb = np.zeros((h, w), dtype=np.int8)
-        nb[1:, :] += occ[:-1, :]; nb[:-1, :] += occ[1:, :]
-        nb[:, 1:] += occ[:, :-1]; nb[:, :-1] += occ[:, 1:]
-        nb[1:, 1:] += occ[:-1, :-1]; nb[:-1, :-1] += occ[1:, 1:]
-        nb[1:, :-1] += occ[:-1, 1:]; nb[:-1, 1:] += occ[1:, :-1]
-        occ &= nb >= 1
-        ys, xs = np.nonzero(occ)
-        if not len(xs):
-            return
-        x = msg.info.origin.position.x + (xs + .5) * res
-        y = msg.info.origin.position.y + (ys + .5) * res
-        z = round(float(self.robot_z) / res) * res
-        self.grid_res = res
-        for xi, yi in zip(x, y):
-            key = (int(round(xi / res)), int(round(yi / res)), int(round(z / res)))
-            self.cube_acc[key] = (float(xi), float(yi), float(z))
-        if len(self.cube_acc) > 40000:
-            for key in list(self.cube_acc)[:len(self.cube_acc) - 40000]:
-                self.cube_acc.pop(key, None)
+    def _connected_cells(self, cells):
+        """Keep 8-connected components of at least slice_min_component cells."""
+        remaining = set(cells)
+        kept = set()
+        while remaining:
+            seed = remaining.pop()
+            comp = [seed]
+            stack = [seed]
+            while stack:
+                cx, cy = stack.pop()
+                for dx in (-1, 0, 1):
+                    for dy in (-1, 0, 1):
+                        if dx == 0 and dy == 0:
+                            continue
+                        nb = (cx + dx, cy + dy)
+                        if nb in remaining:
+                            remaining.remove(nb)
+                            comp.append(nb)
+                            stack.append(nb)
+            if len(comp) >= self.slice_min_component:
+                kept.update(comp)
+        return kept
+
+    def update_live_slice(self, xyz, res):
+        """Robot-depth horizontal slab of the 3-D OctoMap, temporally confirmed.
+
+        Cells are world-grid cells (so they are comparable across frames), need
+        slice_min_leaves octomap leaves, an 8-neighbour, a connected component
+        and slice_confirm votes in the recent slice history.  Nothing accumulates
+        across depths, so the slice never turns into a filled water column.
+        """
+        slab = xyz[np.abs(xyz[:, 2] - self.robot_z) <= self.slice_half] if len(xyz) else xyz
+        cand = set()
+        if len(slab) >= self.slice_min_leaves:
+            keys = np.floor(slab[:, :2] / res).astype(np.int64)
+            uniq, counts = np.unique(keys, axis=0, return_counts=True)
+            dense = {(int(a), int(b)) for (a, b), c in zip(uniq, counts)
+                     if c >= self.slice_min_leaves}
+            supported = {k for k in dense
+                         if any((k[0] + dx, k[1] + dy) in dense
+                                for dx in (-1, 0, 1) for dy in (-1, 0, 1)
+                                if dx or dy)}
+            cand = self._connected_cells(supported)
+        self.slice_history.append(cand)
+        votes = Counter()
+        for frame in self.slice_history:
+            votes.update(frame)
+        self.slice_cells = {key for key in cand if votes[key] >= self.slice_confirm}
+        self.slice_res = res
+        self.slice_wall = time.monotonic()
 
     def publish_live_grid(self):
-        if not self.cube_acc:
+        if not self.slice_cells or time.monotonic() - self.slice_wall > 4.0:
             return
-        xyz = np.asarray(list(self.cube_acc.values()), dtype=float)
-        v = np.clip((xyz[:, 2] + 4.0) / 3.0, 0.0, 1.0)
-        rgb = np.column_stack((np.maximum(0.12, 2.0 * v - 1.0),
-                               1.0 - np.abs(v - 0.5),
-                               np.minimum(1.0, 2.0 - 2.0 * v)))
+        res = self.slice_res
+        keys = np.asarray(list(self.slice_cells), dtype=float)
+        xyz = np.column_stack(((keys[:, 0] + .5) * res, (keys[:, 1] + .5) * res,
+                               np.full(len(keys), self.robot_z)))
+        # Colour by robot depth (same blue->cyan->green->yellow->red ramp as the
+        # height-coloured cubes), so a dive visibly changes the slice colour.
+        v = float(np.clip((self.robot_z + 4.5) / 3.5, 0.0, 1.0))
+        c = (max(0.12, 2.0 * v - 1.0), 1.0 - abs(v - 0.5), min(1.0, 2.0 - 2.0 * v))
         marker = Marker()
         marker.header.frame_id = 'stage3_map'
         marker.header.stamp = Header().stamp
@@ -224,11 +254,12 @@ class OctomapView(Node):
         marker.type = Marker.CUBE_LIST
         marker.action = Marker.ADD
         marker.pose.orientation.w = 1.0
-        s = self.grid_res * 0.94
+        s = res * 0.94
         marker.scale.x = marker.scale.y = marker.scale.z = s
         marker.color = ColorRGBA(r=0.0, g=0.0, b=0.0, a=0.9)
         marker.points = [Point(x=float(p[0]), y=float(p[1]), z=float(p[2])) for p in xyz]
-        marker.colors = [ColorRGBA(r=float(c[0]), g=float(c[1]), b=float(c[2]), a=0.9) for c in rgb]
+        marker.colors = [ColorRGBA(r=float(c[0]), g=float(c[1]), b=float(c[2]), a=0.9)
+                         for _ in range(len(xyz))]
         self.grid_marker_pub.publish(marker)
 
     def publish_volume(self):
@@ -243,7 +274,7 @@ class OctomapView(Node):
 
     def on_octomap(self, msg):
         now = time.monotonic()
-        if now - self.last_proc < 1.5:
+        if now - self.last_proc < 0.5:
             return
         if (msg.header.frame_id != 'stage3_map' or msg.id != 'ColorOcTree' or msg.binary
                 or not len(msg.data) or not math.isfinite(msg.resolution) or msg.resolution <= 0.):
@@ -265,6 +296,7 @@ class OctomapView(Node):
             xyz = self._drop_isolated(xyz, 0.25, 5)
             xyz = self._keep_components(xyz, 0.16)
             xyz = self._sor(xyz, k=8, ratio=1.2)
+            self.update_live_slice(xyz, float(msg.resolution))
             self.octo_pub.publish(make_cloud('stage3_map', xyz, OCTOMAP_RGB))
             leaf = sorted(r[3] for r in rows if len(r) > 3 and r[3] > 0)
             scale = leaf[len(leaf) // 2] * 0.94 if leaf else float(msg.resolution) * 0.94
@@ -286,7 +318,7 @@ class OctomapView(Node):
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--planning-volume', type=Path, default=DEFAULT_VOLUME)
-    ap.add_argument('--min-z', type=float, default=-5.0)
+    ap.add_argument('--min-z', type=float, default=-7.0)
     ap.add_argument('--max-z', type=float, default=0.0)
     args = ap.parse_args()
     rclpy.init()

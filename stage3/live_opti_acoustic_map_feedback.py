@@ -60,7 +60,8 @@ def configure(node, *, max_age_s=1.0):
         p = R[:2, :2] @ pose[:2] + t[:2]
         out = pose.copy()
         out[0], out[1] = p[0], p[1]
-        out[2] = pose[2] + t[2]
+        # Depth stays absolute (pressure-gauge) z; never add the map TF's z.
+        out[2] = pose[2]
         out[5] = pose[5] + yaw_delta
         v = R @ np.array([vel[0], vel[1], 0.])
         outv = vel.copy()

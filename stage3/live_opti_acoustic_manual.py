@@ -106,14 +106,48 @@ def configure(node):
     # deadband: inside the deadband force is zero (no windup / no slow push
     # that ZUPT would hide), outside it force is >= min-force so the motion is
     # fast enough to leave the native ZUPT stationary gate and be tracked.
-    # Auto handover passes straight through to the frozen pilot controller.
+    # Auto handover passes straight through to the frozen pilot controller,
+    # except during a latched goal/hold where the same assertive XY lock is
+    # used (a few-newton creep is invisible to ZUPT and runs away while the
+    # estimate stays put).
     if hasattr(node, 'position') and hasattr(node.position, 'compute_control'):
         original = node.position.compute_control
 
+        def hold_force(pose, vel, hold_xy, tau, info):
+            tau = np.array(tau, dtype=float, copy=True)
+            ex, ey = float(hold_xy[0] - pose[0]), float(hold_xy[1] - pose[1])
+            dist = math.hypot(ex, ey)
+            if dist <= HOLD_DEADBAND_M:
+                tau[0] = tau[1] = 0.
+                return tau, info
+            yaw = float(pose[5])
+            c, s = math.cos(yaw), math.sin(yaw)
+            ux, uy = (c * ex + s * ey) / dist, (-s * ex + c * ey) / dist
+            v_along = ux * float(vel[0]) + uy * float(vel[1])
+            mag = float(np.clip(HOLD_KP * dist - HOLD_KD * v_along,
+                                HOLD_MIN_FORCE_N, HOLD_MAX_FORCE_N))
+            tau[0] = ux * mag
+            tau[1] = uy * mag
+            return tau, info
+
+        def auto_hold(target, pose, vel, tau, info):
+            hold = None
+            if _nav is not None:
+                hold = getattr(_nav, 'GOAL_HOLD_LOCAL', None)
+                if hold is None:
+                    hold = getattr(_nav, 'HOLD_LOCAL', None)
+            if hold is None:
+                return tau, info
+            return hold_force(pose, vel, hold, tau, info)
+
         def manual_control(target, pose, vel, dt):
             tau, info = original(target, pose, vel, dt)
-            if _auto:
+            # FLS proximity guard keeps authority over both stick thrust and
+            # hold locks: when it is backing off, use the guard's command.
+            if getattr(node, 'fls_safety_active', False):
                 return tau, info
+            if _auto:
+                return auto_hold(target, pose, vel, tau, info)
             node.position.integral[:] = 0.
             tau = np.array(tau, dtype=float, copy=True)
             f, r, d, turn = _axes
@@ -159,20 +193,7 @@ def configure(node):
             if _hold_xy is None:
                 tau[0] = tau[1] = 0.
                 return tau, info
-            ex, ey = float(_hold_xy[0] - pose[0]), float(_hold_xy[1] - pose[1])
-            dist = math.hypot(ex, ey)
-            if dist <= HOLD_DEADBAND_M:
-                tau[0] = tau[1] = 0.
-                return tau, info
-            yaw = float(pose[5])
-            c, s = math.cos(yaw), math.sin(yaw)
-            ux, uy = (c * ex + s * ey) / dist, (-s * ex + c * ey) / dist
-            v_along = ux * float(vel[0]) + uy * float(vel[1])
-            mag = float(np.clip(HOLD_KP * dist - HOLD_KD * v_along,
-                                HOLD_MIN_FORCE_N, HOLD_MAX_FORCE_N))
-            tau[0] = ux * mag
-            tau[1] = uy * mag
-            return tau, info
+            return hold_force(pose, vel, _hold_xy, tau, info)
 
         node.position.compute_control = manual_control
 

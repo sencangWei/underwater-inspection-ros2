@@ -41,6 +41,8 @@ def configure(node, *, trigger_m=None, clear_m=None):
     if clear_m is None:
         clear_m = float(os.environ.get('STAGE3_FLS_SAFETY_CLEAR_M', '.60'))
     state = {'range': None, 'wall': 0., 'active': False, 'last_report': 0.}
+    node.fls_safety_active = False
+    node.fls_safety_range = None
 
     def on_image(msg):
         r = _min_range(msg)
@@ -73,6 +75,8 @@ def configure(node, *, trigger_m=None, clear_m=None):
                 node.report('fls_safety', min_range_m=None if r is None else round(r, 3),
                             active=state['active'], backoff_m=round(backoff, 3))
             state['last_report'] = now
+        node.fls_safety_active = bool(state['active'] and r is not None)
+        node.fls_safety_range = r
         return original(t, pose, velocity, dt)
 
     node.position.compute_control = controlled

@@ -738,6 +738,12 @@ def main():
         # the map/TF at the surface while the ROV is on the seabed).
         mapping['stage3_inputs'] = [*mapping['stage3_inputs'], '--pressure-depth']
         jobs_out = {**mapping, 'opti_acoustic': opti_cmd}
+        # 12-16 demo occupancy: ProbabilityMap (stereo + Echo FLS evidence rules)
+        # drives both the RViz display and the replanner live obstacle overlay.
+        jobs_out['probability_map'] = [
+            sys.executable, str(HERE/'live_probability_map.py'),
+            '--scene', str(snapshot/'robot.scn'),
+            '--ros-args', '-p', 'use_sim_time:=true', *PRIVATE_TF]
         if options.rtab_stereo_median_kernel > 1:
             jobs_out['stage3_inputs'] += ['--stereo-median-kernel',
                                           str(options.rtab_stereo_median_kernel)]
@@ -1114,7 +1120,7 @@ def main():
             shutil.copy2(options.x_hold_replay_build,directory/'x-hold-replay-build.json')
             (directory/'x-hold-replay-settings.json').write_text(json.dumps(X_HOLD_REPLAY_SETTINGS,indent=2)+'\n')
 
-    cpu_groups = {'pilot':'0,1', 'router':'0,1', 'svin2':'2-11', 'rtabmap':'14-19', 'bag':'12,13', 'stonefish':'12,13', 'graph':'12,13', 'opti_acoustic':'12,13', 'echo_pose_graph':'12,13', 'unified_map_tf':'12,13', 'stage3_inputs':'12,13', 'stage3_observer':'12,13', 'allocator':'12,13', 'clock':'12,13', 'nav2_planner':'12,13', 'nav2_lifecycle':'12,13', 'nav2_replanner':'12,13'}
+    cpu_groups = {'pilot':'0,1', 'router':'0,1', 'svin2':'2-11', 'rtabmap':'14-19', 'bag':'12,13', 'stonefish':'12,13', 'graph':'12,13', 'opti_acoustic':'12,13', 'probability_map':'12,13', 'echo_pose_graph':'12,13', 'unified_map_tf':'12,13', 'stage3_inputs':'12,13', 'stage3_observer':'12,13', 'allocator':'12,13', 'clock':'12,13', 'nav2_planner':'12,13', 'nav2_lifecycle':'12,13', 'nav2_replanner':'12,13'}
 
     def pin_cpus(label, argv):
         if not options.cpu_isolate:

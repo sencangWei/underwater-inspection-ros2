@@ -43,6 +43,11 @@ PILOT_ADMITTED = '''    def admitted(self):
             self.admit_cause='bad_quaternion'
             return None
         pose=np.array([p.x,p.y,p.z,*euler]); vel=np.array([v.x,v.y,v.z,w.x,w.y,w.z])
+        # Absolute depth always comes from the pressure gauge; the SVIn2 z
+        # estimate drifts once the vehicle moves and must not feed control,
+        # corridor checks or the map-feedback correction.
+        if self.pressure and 0 <= self.tick - self.pressure[0] <= DEPTH_AGE_NS:
+            pose[2] = self.pressure[1]
         if self.health[chosen].get('pose_valid_axes') == [0,1,5]:
             pose[3:5]=0.
         if not (np.isfinite(pose).all() and np.isfinite(vel).all()):

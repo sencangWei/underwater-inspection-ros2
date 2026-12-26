@@ -32,7 +32,7 @@ Visualization Manager:
     Update Interval: 0
     Value: true
   - Class: rviz_default_plugins/PointCloud2
-    Name: Live optical and acoustic map
+    Name: Live stereo RGB + Echo cloud (4 cm sparse)
     Enabled: true
     Alpha: 1
     Color Transformer: RGB8
@@ -47,7 +47,25 @@ Visualization Manager:
       Durability Policy: Volatile
       History Policy: Keep Last
       Reliability Policy: Best Effort
-      Value: /stage3/opti_acoustic/cloud_map
+      Value: /b0/cloud
+    Use Fixed Frame: true
+    Value: true
+  - Class: rviz_default_plugins/PointCloud2
+    Name: Omniscan 3D cloud
+    Enabled: true
+    Alpha: 1
+    Color Transformer: RGB8
+    Decay Time: 0
+    Position Transformer: XYZ
+    Size (Pixels): 3
+    Size (m): 0.035
+    Style: Points
+    Topic:
+      Depth: 3
+      Durability Policy: Volatile
+      History Policy: Keep Last
+      Reliability Policy: Best Effort
+      Value: /stage3/omniscan3d/cloud_map
     Use Fixed Frame: true
     Value: true
   - Class: rviz_default_plugins/PointCloud2
