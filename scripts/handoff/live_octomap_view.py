@@ -20,6 +20,7 @@ from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
 from sensor_msgs.msg import PointCloud2, PointField
+from nav_msgs.msg import OccupancyGrid, Odometry
 from std_msgs.msg import Header, ColorRGBA
 from geometry_msgs.msg import Point
 from visualization_msgs.msg import Marker
@@ -81,6 +82,15 @@ class OctomapView(Node):
         self.vol_pub = self.create_publisher(PointCloud2, '/b0/planning_volume_voxels', qos)
         self.octo_marker_pub = self.create_publisher(Marker, '/b0/octomap_markers', 1)
         self.vol_marker_pub = self.create_publisher(Marker, '/b0/planning_volume_markers', 1)
+        self.grid_marker_pub = self.create_publisher(Marker, '/b0/live_grid_cubes', 1)
+        self.cube_acc = {}
+        self.grid_res = 0.06
+        self.robot_z = -2.5
+        self.create_subscription(OccupancyGrid, '/stage3/map/octomap_grid',
+                                 self.on_live_grid, qos_profile_sensor_data)
+        self.create_subscription(Odometry, '/stage3/provisional/odometry',
+                                 self.on_provisional_odom, qos_profile_sensor_data)
+        self.create_timer(0.8, self.publish_live_grid)
         self._volume_xyz, self._volume_step = self._load_volume(volume_path)
         if self._volume_xyz is not None and len(self._volume_xyz):
             self._volume_xyz = self._drop_isolated(self._volume_xyz, 0.15, 2)
@@ -156,6 +166,70 @@ class OctomapView(Node):
             return xyz[sizes[labels] >= threshold]
         except Exception:
             return xyz
+
+    def on_provisional_odom(self, msg):
+        z = float(msg.pose.pose.position.z)
+        if math.isfinite(z):
+            self.robot_z = z
+
+    def on_live_grid(self, msg):
+        # Old-demo style live occupancy: RTAB 2D octomap_grid slice taken at the
+        # robot's current depth, accumulated as cubes; isolated single cells
+        # removed with an 8-neighbour support test.
+        if msg.header.frame_id != 'stage3_map':
+            return
+        w, h = int(msg.info.width), int(msg.info.height)
+        if w * h <= 0 or len(msg.data) != w * h:
+            return
+        res = float(msg.info.resolution)
+        if not (0.01 <= res <= 0.5):
+            return
+        data = np.asarray(msg.data, dtype=np.int16).reshape(h, w)
+        occ = data > 50
+        if not occ.any():
+            return
+        nb = np.zeros((h, w), dtype=np.int8)
+        nb[1:, :] += occ[:-1, :]; nb[:-1, :] += occ[1:, :]
+        nb[:, 1:] += occ[:, :-1]; nb[:, :-1] += occ[:, 1:]
+        nb[1:, 1:] += occ[:-1, :-1]; nb[:-1, :-1] += occ[1:, 1:]
+        nb[1:, :-1] += occ[:-1, 1:]; nb[:-1, 1:] += occ[1:, :-1]
+        occ &= nb >= 1
+        ys, xs = np.nonzero(occ)
+        if not len(xs):
+            return
+        x = msg.info.origin.position.x + (xs + .5) * res
+        y = msg.info.origin.position.y + (ys + .5) * res
+        z = round(float(self.robot_z) / res) * res
+        self.grid_res = res
+        for xi, yi in zip(x, y):
+            key = (int(round(xi / res)), int(round(yi / res)), int(round(z / res)))
+            self.cube_acc[key] = (float(xi), float(yi), float(z))
+        if len(self.cube_acc) > 40000:
+            for key in list(self.cube_acc)[:len(self.cube_acc) - 40000]:
+                self.cube_acc.pop(key, None)
+
+    def publish_live_grid(self):
+        if not self.cube_acc:
+            return
+        xyz = np.asarray(list(self.cube_acc.values()), dtype=float)
+        v = np.clip((xyz[:, 2] + 4.0) / 3.0, 0.0, 1.0)
+        rgb = np.column_stack((np.maximum(0.12, 2.0 * v - 1.0),
+                               1.0 - np.abs(v - 0.5),
+                               np.minimum(1.0, 2.0 - 2.0 * v)))
+        marker = Marker()
+        marker.header.frame_id = 'stage3_map'
+        marker.header.stamp = Header().stamp
+        marker.ns = 'b0_live_grid'
+        marker.id = 0
+        marker.type = Marker.CUBE_LIST
+        marker.action = Marker.ADD
+        marker.pose.orientation.w = 1.0
+        s = self.grid_res * 0.94
+        marker.scale.x = marker.scale.y = marker.scale.z = s
+        marker.color = ColorRGBA(r=0.0, g=0.0, b=0.0, a=0.9)
+        marker.points = [Point(x=float(p[0]), y=float(p[1]), z=float(p[2])) for p in xyz]
+        marker.colors = [ColorRGBA(r=float(c[0]), g=float(c[1]), b=float(c[2]), a=0.9) for c in rgb]
+        self.grid_marker_pub.publish(marker)
 
     def publish_volume(self):
         if self._volume_xyz is None or not len(self._volume_xyz):

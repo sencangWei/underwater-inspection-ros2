@@ -32,14 +32,14 @@ Visualization Manager:
     Update Interval: 0
     Value: true
   - Class: rviz_default_plugins/Marker
-    Name: 3D Occupancy Grid - live filtered cloud (height-coloured cubes)
+    Name: Live occupancy grid (2D slice at robot depth, cubes)
     Enabled: true
     Topic:
       Depth: 5
       Durability Policy: Volatile
       History Policy: Keep Last
       Reliability Policy: Reliable
-      Value: /b0/live_occupied_markers
+      Value: /b0/live_grid_cubes
     Value: true
   - Class: rviz_default_plugins/Marker
     Name: 3D Occupancy Grid - planning volume (blue cubes, static)
