@@ -8,6 +8,7 @@ the same ``/manual`` directory.
 
 Keys (press again to release; space stops):
   W/S 前后   A/D 横向右/左   ↑/↓ 上浮/下潜   ←/→ 转向
+  +/= 加速   -/_ 减速（写入 <bus>/speed，范围 0.2~20，默认 8）
   G 切换到自动巡检（默认盲设目标）   Q / Ctrl-C 退出
 """
 import argparse
@@ -22,8 +23,9 @@ from pathlib import Path
 ARROWS = {'[A': 'up', '[B': 'down', '[C': 'right', '[D': 'left'}
 HELP = ('按住键运动，松开自动停（0.7 s 无按键事件自动释放，防终端重复键卡住）\n'
         'W/S 前进/后退   A/D 右/左横移   ↑/↓ 上浮/下潜   ←/→ 转向\n'
-        '空格全停   G 切自动巡检   Q/Ctrl-C 退出\n')
+        '+/- 加速/减速（当前速度 {speed:.1f}）   空格全停   G 切自动巡检   Q/Ctrl-C 退出\n')
 HOLD_RELEASE_S = 0.7
+SPEED_MIN, SPEED_MAX, SPEED_DEFAULT = 0.2, 20.0, 8.0
 
 
 def read_keys():
@@ -44,6 +46,10 @@ def read_keys():
             keys.append(ch)
         elif ch == ' ':
             keys.append('space')
+        elif ch in '+=' or ch == ']':
+            keys.append('faster')
+        elif ch in '-_' or ch == '[':
+            keys.append('slower')
         elif ch in 'gG':
             keys.append('auto')
         elif ch in 'qQ':
@@ -82,7 +88,13 @@ def main():
     pressed = {}
     last_axes = [0, 0, 0, 0]
     last_send = 0.0
-    print(HELP, end='', flush=True)
+    try:
+        speed = float((bus / 'speed').read_text())
+    except (OSError, ValueError):
+        speed = SPEED_DEFAULT
+    speed = min(SPEED_MAX, max(SPEED_MIN, speed))
+    write_bus(bus, 'speed', f'{speed:.2f}')
+    print(HELP.format(speed=speed), end='', flush=True)
     try:
         tty.setcbreak(fd)
         while True:
@@ -95,6 +107,11 @@ def main():
                 elif k == 'auto':
                     write_bus(bus, 'auto', '{}')
                     print('\r已请求切换到自动巡检（Nav2 盲设目标）      ', end='', flush=True)
+                elif k in ('faster', 'slower'):
+                    step = 1.25 if k == 'faster' else 1 / 1.25
+                    speed = min(SPEED_MAX, max(SPEED_MIN, speed * step))
+                    write_bus(bus, 'speed', f'{speed:.2f}')
+                    print(f'\r速度 = {speed:.1f}          ', end='', flush=True)
                 else:
                     pressed[k] = now
             # Terminals deliver key repeat (keydown only, no keyup); treat a key
@@ -110,7 +127,7 @@ def main():
                 if axes != last_axes:
                     print('\r' + '  '.join(f'{n}={v:+.0f}' for n, v in
                                            zip(('前后', '横移', '升降', '转向'), axes))
-                          + '          ', end='', flush=True)
+                          + f'  速度={speed:.1f}          ', end='', flush=True)
                 last_axes = axes
     except KeyboardInterrupt:
         return 0

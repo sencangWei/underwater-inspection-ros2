@@ -113,6 +113,7 @@ class ProbabilityMapNode(Node):
         self.grid_pub = self.create_publisher(OccupancyGrid, '/b0/probability_grid', 1)
 
         self.cloud_buf = deque()
+        self.seen = {}                # accumulated display voxels (odom frame)
         self.last_cloud = 0.0
         self.last_snap = 0.0
         self.period = float(period)
@@ -325,8 +326,16 @@ class ProbabilityMapNode(Node):
         centers = origin + (occ + 0.5) * res
         self.counts['snapshots'] += 1
         self.counts['occupied'] = int(len(centers))
-        self.counts['cube_points'] = int(len(centers))
-        self._publish_occupied(centers, res)
+        # Display: keep what has been confirmed so a moving local window never
+        # makes the previously built grid vanish (same as the 12-16 demo).
+        for c in centers:
+            key = (int(round(c[0] / res)), int(round(c[1] / res)), int(round(c[2] / res)))
+            self.seen[key] = (float(c[0]), float(c[1]), float(c[2]))
+        while len(self.seen) > 200000:
+            self.seen.pop(next(iter(self.seen)))
+        display = np.asarray(list(self.seen.values()), dtype=float) if self.seen else np.zeros((0, 3))
+        self.counts['cube_points'] = int(len(display))
+        self._publish_occupied(display, res)
         self._publish_nav_grid(centers, p[2])
 
     def _publish_occupied(self, centers, res):
