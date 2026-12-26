@@ -71,17 +71,9 @@ class ProbabilityMapNode(Node):
         super().__init__('b0_live_probability_map')
         cv2.setNumThreads(1)
         self.layout = sonar_hardware.read_layout(str(scene))
-        # Forward Echo FLS + both tilted Omniscan3D fans: every fls-type sensor
-        # is an independent sonar source for ProbabilityMap.
-        self.sonar = []
-        for spec, color in [(self.layout.fls, 0xFFAD35)] + [
-                (spec, 0x5FE0B4) for spec in self.layout.omniscan]:
-            p_mount, r_mount = sonar_hardware.mount(spec)
-            self.sonar.append(dict(
-                spec=spec, frame=spec.frame, color=color,
-                dirs=fan_directions(spec.beams, spec.horizontal_fov),
-                p=p_mount, r=r_mount))
-        self.sonar_by_frame = {s['frame']: s for s in self.sonar}
+        self.fls = self.layout.fls
+        self.directions = fan_directions(self.fls.beams, self.fls.horizontal_fov)
+        self.sonar_p, self.sonar_r = sonar_hardware.mount(self.fls)
         mounts, self.baseline = read_stereo_rig(scene)
         self.mount = mounts['left']
         self.volume = ProbabilityMap(check_isolation=True)
@@ -96,11 +88,9 @@ class ProbabilityMapNode(Node):
         self.latest_stamp = 0
         self.map_tf = None            # (R, t) stage3_odom -> stage3_map
         self.last_body = None         # (stamp, p, q) latest odometry pose
-        self.counts = dict(stereo=0, stereo_frames=0, stereo_dropped=0, stereo_error=0,
-                           sonar=0, sonar_frames=0, sonar_dropped=0, sonar_error=0,
-                           snapshots=0, occupied=0, cube_points=0)
-        for s in self.sonar:
-            self.counts['sonar_' + s['spec'].name] = 0
+        self.counts = dict(stereo=0, fls=0, stereo_frames=0, fls_frames=0,
+                           stereo_dropped=0, fls_dropped=0, snapshots=0,
+                           occupied=0, cube_points=0)
 
         # Generous queues: the 0.3 s snapshot blocks the single-threaded
         # executor briefly, and the 100 Hz odometry must not be dropped
@@ -114,9 +104,7 @@ class ProbabilityMapNode(Node):
                                      lambda m, s=side: self.on_stereo(s, 'image', m), qos(30))
             self.create_subscription(CameraInfo, f'{STEREO}/{side}/camera_info',
                                      lambda m, s=side: self.on_stereo(s, 'info', m), qos(30))
-        for index, s in enumerate(self.sonar):
-            self.create_subscription(Image, s['spec'].topic,
-                                     lambda m, i=index: self.on_sonar(i, m), qos(30))
+        self.create_subscription(Image, FLS_TOPIC, self.on_fls, qos(30))
         self.create_subscription(Odometry, ODOM_TOPIC, self.on_odom, qos(1000))
         self.create_subscription(TFMessage, LIVE_TF, self.on_tf, qos(20))
 
@@ -190,19 +178,19 @@ class ProbabilityMapNode(Node):
                 img = packet[key]
                 if img.encoding != 'rgb8' or (img.width, img.height) != (info.width, info.height):
                     raise ValueError('unexpected stereo image')
-            self._queue(stamp, 100, (packet, k))
+            self._queue(stamp, 1, (packet, k))
         except (ValueError, KeyError):
             self.counts['stereo_dropped'] += 1
 
-    def on_sonar(self, index, msg):
+    def on_fls(self, msg):
         stamp = int(msg.header.stamp.sec) * 1_000_000_000 + int(msg.header.stamp.nanosec)
         if stamp <= 0:
             return
-        self._queue(stamp, index, msg)
+        self._queue(stamp, 0, msg)
 
     def _queue(self, stamp, channel, payload):
         self.pending[(stamp, channel)] = payload
-        self.counts['stereo' if channel == 100 else 'sonar'] += 1
+        self.counts['stereo' if channel else 'fls'] += 1
         if stamp > self.latest_stamp:
             self.latest_stamp = stamp
         while len(self.pending) > 4000:
@@ -222,21 +210,13 @@ class ProbabilityMapNode(Node):
             if self._pose_at(key[0]) is None:
                 if key[0] < stale:
                     self.pending.pop(key)
-                    self.counts['stereo_dropped' if key[1] == 100 else 'sonar_dropped'] += 1
+                    self.counts['stereo_dropped' if key[1] else 'fls_dropped'] += 1
                 continue
             payload = self.pending.pop(key)
-            if key[1] == 100:
-                self._apply_stereo(key[0], payload)
+            if key[1] == 0:
+                self._apply_fls(key[0], payload)
             else:
-                self._apply_sonar(key[1], key[0], payload)
-
-    def _valid_stamp(self, stamp, sonar):
-        """ProbabilityMap.observe needs strictly increasing (stamp, sonar-first)
-        order; two sonar sensors sharing a source stamp are nudged by 1 ns."""
-        order = (stamp, 0 if sonar else 1)
-        if order <= self.volume.last:
-            stamp = self.volume.last[0] + 1
-        return stamp
+                self._apply_stereo(key[0], payload)
 
     def _clip_to_volume(self, center, ends):
         """Keep free-ray ends inside the fixed ProbabilityMap volume."""
@@ -281,8 +261,7 @@ class ProbabilityMapNode(Node):
             colors = left[v[inside], u[inside]]
             gray = cv2.cvtColor(left, cv2.COLOR_RGB2GRAY)
             if len(xyz):
-                stamp_eff = self._valid_stamp(stamp, False)
-                self.volume.stereo(stamp_eff, self.epoch, center, xyz, rotation.as_quat(),
+                self.volume.stereo(stamp, self.epoch, center, xyz, rotation.as_quat(),
                                    fb, intrinsics=np.asarray(k), gray=gray)
                 self.counts['stereo_frames'] += 1
                 stride = max(1, len(xyz) // CLOUD_STRIDE)
@@ -291,43 +270,37 @@ class ProbabilityMapNode(Node):
                 words = (rgb[:, 0] << 16) | (rgb[:, 1] << 8) | rgb[:, 2]
                 self.cloud_buf.append((stamp, disp, words))
         except Exception:
-            self.counts['stereo_error'] += 1
+            self.counts['stereo_dropped'] += 1
 
-    def _apply_sonar(self, index, stamp, msg):
-        info = self.sonar[index]
-        spec = info['spec']
+    def _apply_fls(self, stamp, msg):
         pose = self._pose_at(stamp)
         if pose is None:
-            self.counts['sonar_dropped'] += 1
+            self.counts['fls_dropped'] += 1
             return
         p, q = pose
         try:
-            points = decode_fls(msg, spec, info['dirs'], min_peak=MIN_PEAK)
-            body = info['p'] + info['r'].apply(points) if len(points) else points
-            center = p + q.apply(info['p'])
+            spec = self.fls
+            points = decode_fls(msg, spec, self.directions, min_peak=MIN_PEAK)
+            body = self.sonar_p + self.sonar_r.apply(points) if len(points) else points
+            center = p + q.apply(self.sonar_p)
             hits = p + q.apply(body) if len(body) else body
             if len(hits):
                 hits = hits[self._inside(hits)]
             image = np.frombuffer(msg.data, dtype=np.uint8).reshape(msg.height, msg.step)[:, :msg.width]
             ends = projected_free_ends(
-                image, center, q, info['r'], info['dirs'],
+                image, center, q, self.sonar_r, self.directions,
                 shape=(spec.bins, spec.beams), min_range=spec.range_min,
-                max_range=min(spec.range_max, FLS_FREE_MAX_RANGE),
-                neighbor_bins=spec.neighbor_bins)
+                max_range=min(spec.range_max, FLS_FREE_MAX_RANGE))
             if len(ends):
                 ends = self._clip_to_volume(center, ends)
-            stamp_eff = self._valid_stamp(stamp, True)
-            self.volume.observe(stamp_eff, self.epoch, center, hits, ends, sonar=True)
-            self.volume.record_center(stamp_eff, self.epoch, p)
-            self.counts['sonar_frames'] += 1
-            self.counts['sonar_' + spec.name] += 1
+            self.volume.observe(stamp, self.epoch, center, hits, ends, sonar=True)
+            self.volume.record_center(stamp, self.epoch, p)
+            self.counts['fls_frames'] += 1
             if len(hits):
-                stride = max(1, len(hits) // CLOUD_STRIDE)
-                disp = hits[::stride]
-                self.cloud_buf.append((stamp, disp.astype('<f4'),
-                                       np.full(len(disp), info['color'], dtype=np.uint32)))
+                self.cloud_buf.append((stamp, hits.astype('<f4'),
+                                       np.full(len(hits), 0xFFAD35, dtype=np.uint32)))
         except Exception:
-            self.counts['sonar_error'] += 1
+            self.counts['fls_dropped'] += 1
 
     # -------------------------------------------------------------- outputs
     def tick(self):
