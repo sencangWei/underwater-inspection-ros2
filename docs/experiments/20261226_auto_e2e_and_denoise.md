@@ -62,3 +62,20 @@
 - 最终滤波后的派生点云（raw 复核）：光学云 25569 点（原始 RTAB 29239，34 个连通域）、
   声学云 2983 点（5 个连通域，最小簇 34 点，无 <30 漂浮点）、全向 1499 点；
   octomap 叶子 16600 → 去浮团阈值 203.6 → 保留 13891；无 `run_failed` / `clock_watchdog` / `tracking_loss`。
+
+### 修复：手动开一段再切自动时，规划走宽绕行超出 8 m 走廊
+
+- 根因：pilot 的 `within_corridor` 对半径 8 m 做硬上限，但 Nav2 规划用的 base map 没有把这条走廊当约束；
+  切自动时若 live grid 让 -y 侧看起来更便宜，规划器会给出半径 ~8.0 m 的绕行（e2e_01 在 (6.55,4.59) 处
+  刚过 8 m 就 `survey_corridor_exceeded`）。
+- 修复：`src/b0/adapters/ros2/nav2_replanner_node.py` 新增 `--corridor-radius`，在载入 base map 后把
+  距 `stage3_map` 原点（anchor）大于该半径的 free cell 标成 `100`；`combined()`/fallback/`safe_mask`
+  都继承该掩码，Nav2 规划器 + 0.55 m clearance 只能把路径留在 ~7.45 m 内。runner 在 `--blind-goal`
+  启用时自动传 `--corridor-radius 8.0`（log 里出现 `corridor mask: radius=8.00 m, blocked_cells=...`）。
+- 验证 `B0_live_opti_echo_omniscan3d_manual_auto_e2e_04`（domain 232，240 s，KEEP_RAW=1）：
+  先手动按前进 2 s（位姿 0.06）→ 松键 12 s 回中锁存到 0.07 → 等 12 s 后才切自动（task+29.39 s，
+  模拟操作员手动开一段再按 G）；
+  结果 `summary.json` `completed=True`、`failure=None`、pilot exit 0；57 次 nav plan，
+  路径最大半径 **7.44 m**（<8），x -0.63..7.41、y -1.05..4.65（+y 绕行）；
+  `goal_arrival_latched 108.59 s` → `task_finished 249.52 s` → `run_finished 254.77 s`；
+  0 `run_failed` / `tracking_loss` / `clock_watchdog`。

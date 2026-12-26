@@ -822,6 +822,7 @@ def main():
                                    '--output',str(result/'nav2_replan.jsonl'),
                                    '--clearance',str(options.nav_replanner_clearance),
                                    '--replan-period',str(options.nav_online_period),
+                                   *(['--corridor-radius', '8.0'] if blind_goal_enabled else []),
                                    '--base-fallback-after-failures',str(options.nav_base_fallback_failures),
                                    *(['--no-live-overlay'] if options.nav_no_live_overlay else []),
                                    *(['--live-3d-slab'] if options.nav_live_3d_slab else []),

@@ -54,6 +54,19 @@ class LiveNav2Replanner(Node):
         self.base = np.asarray(b['grid'], dtype=np.int8)
         self.res = float(b['resolution'])
         self.origin = np.asarray(b['origin'][:2], dtype=float)
+        corridor_radius = float(getattr(args, 'corridor_radius', 0.0) or 0.0)
+        if corridor_radius > 0.0:
+            # Keep the planned path inside the same circular safety corridor the
+            # pilot enforces (anchor at stage3_map origin): mark cells beyond the
+            # radius as occupied so Nav2/clearance planning can never choose a
+            # wide detour that the pilot would abort on (survey_corridor_exceeded).
+            wy = self.origin[1] + (np.arange(self.base.shape[0]) + .5) * self.res
+            wx = self.origin[0] + (np.arange(self.base.shape[1]) + .5) * self.res
+            outside = (wx[None, :] ** 2 + wy[:, None] ** 2) > corridor_radius ** 2
+            masked = outside & (self.base == 0)
+            self.base[masked] = 100
+            print(f'corridor mask: radius={corridor_radius:.2f} m, blocked_cells={int(masked.sum())}',
+                  flush=True)
         doc = json.loads(Path(args.initial_path).read_text())
         self.current_path = [(float(x), float(y)) for x, y in doc.get('path_xy', [])]
         self.goals = [(float(x), float(y)) for x, y in (doc.get('goals') or [])]
@@ -788,6 +801,8 @@ def main():
     ap.add_argument('--initial-path', required=True)
     ap.add_argument('--output', required=True)
     ap.add_argument('--clearance', type=float, default=.30)
+    ap.add_argument('--corridor-radius', type=float, default=0.0,
+                    help='mask base-map cells farther than this radius from stage3_map origin (0=off)')
     ap.add_argument('--replan-period', type=float, default=0.0)
     ap.add_argument('--base-fallback-after-failures', type=int, default=0,
                     help='fallback to base map only after this many consecutive planning failures (0=off)')
