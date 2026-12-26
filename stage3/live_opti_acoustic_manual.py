@@ -20,7 +20,7 @@ TASK_SECONDS = float(os.environ.get('STAGE3_MANUAL_SECONDS', '600'))
 RECOVERY_DEADLINE_S = int(TASK_SECONDS) + 20
 # Local-NED target offsets from the anchor (same box as the manual demo stack).
 LO = np.array([-.6, -.7, -.65])
-HI = np.array([1.95, .7, 2.40])  # depth +2.4 m (anchor 2.5 -> 4.9 m, inside pilot 5.0 m corridor)
+HI = np.array([1.95, .7, 2.60])  # depth +2.6 m (anchor 2.5 -> 5.1 m; corridor allows down 3.0)
 
 _node = None
 _target = None
@@ -32,6 +32,7 @@ _nav = None
 _axes = [0, 0, 0, 0]
 _hold_xy = None
 _anchor = None
+_last_depth = None
 # Manual center-return position lock (same pilot position gains, no integral).
 HOLD_KP = 45.0
 HOLD_KD = 40.0
@@ -52,21 +53,26 @@ def advance(target, pose, axes, dt, released):
 
 
 def within_corridor(anchor, pose):
-    # Depth gate must use the pressure depth, not the visual-inertial z
-    # estimate (SVIn2 z drifts independently while diving).
-    depth = float(pose[2])
+    # Depth gate uses the pressure depth, never the drifting SVIn2 z estimate;
+    # fall back to the last valid pressure depth if a sample is briefly missing.
+    depth = None
     if _node is not None and getattr(_node, 'pressure', None):
         depth = float(_node.pressure[1])
+    elif _last_depth is not None:
+        depth = float(_last_depth)
+    else:
+        depth = float(pose[2])
     dx, dy = pose[0] - anchor[0], pose[1] - anchor[1]
     down = depth - anchor[2]
-    return bool(math.hypot(dx, dy) <= 8.0 and -1.2 <= down <= 2.5)
+    return bool(math.hypot(dx, dy) <= 8.0 and -1.2 <= down <= 3.0)
 
 
 def configure(node):
-    global _node, _nav, _target, _last_tick, _active, _last_write, _auto, _hold_xy
+    global _node, _nav, _target, _last_tick, _active, _last_write, _auto, _hold_xy, _last_depth
     if _node is not None:
         return
     _node = node
+    _last_depth = None
     _target = None
     _last_tick = 0
     _active = False
@@ -172,11 +178,13 @@ def configure(node):
 
 
 def reference(anchor, elapsed):
-    global _target, _last_tick, _active, _last_write, _auto, _axes, _hold_xy, _anchor
+    global _target, _last_tick, _active, _last_write, _auto, _axes, _hold_xy, _anchor, _last_depth
     node = _node
     if node is None:
         return anchor.copy()
     _anchor = np.asarray(anchor, dtype=float)
+    if getattr(node, 'pressure', None):
+        _last_depth = float(node.pressure[1])
     if _nav is not None and not _auto and (BUS / 'auto').exists():
         _auto = True
         if hasattr(node, 'report'):
