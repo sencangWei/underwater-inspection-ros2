@@ -1221,6 +1221,9 @@ def main():
             # The phase-2 main sets STAGE1_CAPTURE_ONLY=1 in os.environ for
             # bag-only trials; live runs with operators need the Stonefish
             # spectator window actually rendered.
+            if len(argv) >= 7 and str(argv[4]).isdigit() and str(argv[5]).isdigit():
+                argv = [*argv[:4], os.environ.get('B0_SPECTATOR_W', '1280'),
+                        os.environ.get('B0_SPECTATOR_H', '960'), argv[6], *argv[7:]]
             graphics_env={**optical_env, 'STAGE1_CAPTURE_ONLY':'0', 'STAGE1_SPECTATOR_HZ':'5'}
             env={**(env or {}), 'STAGE1_CAPTURE_ONLY':'0', 'STAGE1_SPECTATOR_HZ':'5'}
             for name,command in jobs(output,output/'config_snapshot').items():
