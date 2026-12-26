@@ -176,17 +176,22 @@ def voxel_downsample(xyz, rgb=None, voxel=0.10):
     return xyz[idx], (rgb[idx] if rgb is not None else None)
 
 
-def build_occupancy_marker(xyz, frame, voxel=0.10):
-    """Clean live occupancy grid from the filtered map cloud (height-coloured cubes)."""
-    xyz = np.asarray(xyz, dtype=np.float32).reshape(-1, 3)
-    if not len(xyz):
+def build_occupancy_marker(optical_xyz, acoustic_xyz, frame, voxel=0.10):
+    """Clean live occupancy grid: every filtered optical voxel (already sparse
+    10 cm lattice) plus Echo voxels with >=2 point support."""
+    key_sets = []
+    if optical_xyz is not None and len(optical_xyz):
+        ok = np.floor(np.asarray(optical_xyz, dtype=np.float32).reshape(-1, 3) / voxel).astype(np.int64)
+        key_sets.append(np.unique(ok, axis=0))
+    if acoustic_xyz is not None and len(acoustic_xyz):
+        ak = np.floor(np.asarray(acoustic_xyz, dtype=np.float32).reshape(-1, 3) / voxel).astype(np.int64)
+        uniq_a, counts = np.unique(ak, axis=0, return_counts=True)
+        if (counts >= 2).any():
+            key_sets.append(uniq_a[counts >= 2])
+    if not key_sets:
         return None
-    keys = np.floor(xyz / voxel).astype(np.int64)
-    uniq, counts = np.unique(keys, axis=0, return_counts=True)
-    keep = counts >= 2
-    if not keep.any():
-        return None
-    centers = (uniq[keep] + 0.5) * voxel
+    uniq = np.unique(np.vstack(key_sets), axis=0)
+    centers = (uniq + 0.5) * voxel
     v = np.clip((centers[:, 2] + 4.5) / 3.5, 0.0, 1.0)
     rgb = np.column_stack((np.maximum(0.12, 2.0 * v - 1.0),
                            1.0 - np.abs(v - 0.5),
@@ -558,7 +563,7 @@ class LiveCloud(Node):
                     keep = keep & sor_keep(xyz, k=8, ratio=0.9)
                     keep = keep & component_keep(xyz, radius=0.25, min_abs=40.0,
                                                  max_abs=300.0, frac=0.01)
-                    xyz, rgb = voxel_downsample(xyz[keep], rgb[keep], 0.12)
+                    xyz, rgb = voxel_downsample(xyz[keep], rgb[keep], 0.10)
                 except Exception:
                     pass
             self.optical, self.optical_ns = (xyz, rgb), tick
@@ -622,13 +627,11 @@ class LiveCloud(Node):
             fused_count = n + omni_n + optical_count
         occ_pub = getattr(self, 'occ_pub', None)
         if occ_pub is not None:
-            occ_pts = self.optical[0] if optical_count else None
-            if n:
-                occ_pts = acoustic_xyz if occ_pts is None else np.vstack((occ_pts, acoustic_xyz))
-            if occ_pts is not None and len(occ_pts):
-                marker = build_occupancy_marker(occ_pts, MAP, voxel=0.10)
-                if marker is not None:
-                    occ_pub.publish(marker)
+            marker = build_occupancy_marker(
+                self.optical[0] if optical_count else None,
+                acoustic_xyz if n else None, MAP, voxel=0.10)
+            if marker is not None:
+                occ_pub.publish(marker)
         status = dict(counts=dict(self.counts), optical_points=optical_count, acoustic_points=n,
                       omniscan_points=omni_n, acoustic_voxel_m=self.voxel_m,
                       fused_points=fused_count, optical_source_ns=self.optical_ns, fls_source_ns=self.fls_source_ns,
