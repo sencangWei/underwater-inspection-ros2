@@ -51,8 +51,8 @@ Visualization Manager:
     Use Fixed Frame: true
     Value: true
   - Class: rviz_default_plugins/PointCloud2
-    Name: Omniscan 3D cloud
-    Enabled: true
+    Name: Omniscan 3D cloud (already merged in /b0/cloud as teal)
+    Enabled: false
     Alpha: 1
     Color Transformer: RGB8
     Decay Time: 0
