@@ -51,7 +51,7 @@ def make_cloud(frame, xyz, rgb=0x00FFFFFF):
                        row_step=values.nbytes, data=values.tobytes(), is_dense=True)
 
 
-def make_marker(frame, xyz, color, scale, alpha=1.0):
+def make_marker(frame, xyz, color, scale, alpha=1.0, colors=None):
     """CUBE_LIST occupancy-grid marker (one 3-D cube per occupied cell)."""
     marker = Marker()
     marker.header.frame_id = frame
@@ -62,8 +62,13 @@ def make_marker(frame, xyz, color, scale, alpha=1.0):
     marker.action = Marker.ADD
     marker.pose.orientation.w = 1.0
     marker.scale.x = marker.scale.y = marker.scale.z = float(scale)
-    marker.color = ColorRGBA(r=float(color[0]), g=float(color[1]), b=float(color[2]), a=float(alpha))
     marker.points = [Point(x=float(p[0]), y=float(p[1]), z=float(p[2])) for p in xyz]
+    if colors is not None:
+        marker.color = ColorRGBA(r=0.0, g=0.0, b=0.0, a=float(alpha))
+        marker.colors = [ColorRGBA(r=float(c[0]), g=float(c[1]), b=float(c[2]), a=float(alpha))
+                         for c in colors]
+    else:
+        marker.color = ColorRGBA(r=float(color[0]), g=float(color[1]), b=float(color[2]), a=float(alpha))
     return marker
 
 
@@ -189,9 +194,15 @@ class OctomapView(Node):
             self.octo_pub.publish(make_cloud('stage3_map', xyz, OCTOMAP_RGB))
             leaf = sorted(r[3] for r in rows if len(r) > 3 and r[3] > 0)
             scale = leaf[len(leaf) // 2] * 0.94 if leaf else float(msg.resolution) * 0.94
+            # Height-coloured cubes (blue -> cyan -> green -> yellow -> red),
+            # same convention as the first-version demo occupied grid.
+            v = np.clip((xyz[:, 2] + 4.5) / 3.5, 0.0, 1.0)
+            cube_rgb = np.column_stack((np.maximum(0.12, 2.0 * v - 1.0),
+                                        1.0 - np.abs(v - 0.5),
+                                        np.minimum(1.0, 2.0 - 2.0 * v)))
             self.octo_marker_pub.publish(make_marker(
-                'stage3_map', xyz, (1.0, 170 / 255., 40 / 255.), max(0.03, scale * 0.8),
-                alpha=0.5))
+                'stage3_map', xyz, (1.0, 1.0, 1.0), max(0.03, scale * 0.8),
+                alpha=0.9, colors=cube_rgb))
         except Exception as exc:
             if not self.error_logged:
                 self.error_logged = True

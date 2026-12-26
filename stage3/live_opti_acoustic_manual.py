@@ -115,35 +115,32 @@ def configure(node):
                 tau[0] = 1.35 * speed * f
                 tau[1] = 1.15 * speed * r
                 tau[5] = 0.16 * speed * turn
-                # Direct body thrust is independent of the target clamp, so with
-                # the heading turned it could carry the robot outside the manual
-                # anchor box (and into obstacles). Near a box edge, replace the
-                # outward component with an active brake proportional to outward
-                # velocity and overshoot so drag alone does not let it coast out.
+                # Only the pilot's 8 m safety corridor is a hard limit for manual
+                # flight. Brake radially near 7.0 m instead of clipping a small
+                # anchor box, so the operator can drive freely between pillars.
                 yaw = float(pose[5])
                 c, s = math.cos(yaw), math.sin(yaw)
                 wx = c * tau[0] - s * tau[1]
                 wy = s * tau[0] + c * tau[1]
                 if _anchor is not None:
-                    margin = 0.30
-                    vx, vy = float(vel[0]), float(vel[1])
-                    vwx = c * vx - s * vy
-                    vwy = s * vx + c * vy
-                    for axis, w_axis, v_axis in ((0, wx, vwx), (1, wy, vwy)):
-                        hi = _anchor[axis] + HI[axis]
-                        lo = _anchor[axis] + LO[axis]
-                        if pose[axis] >= hi - margin:
-                            over = max(0.0, pose[axis] - (hi - margin))
-                            brake = min(18.0, 45.0 * max(0.0, v_axis) + 30.0 * over)
-                            w_axis = min(w_axis, -brake) if brake > 0.5 else min(w_axis, 0.0)
-                        elif pose[axis] <= lo + margin:
-                            over = max(0.0, (lo + margin) - pose[axis])
-                            brake = min(18.0, 45.0 * max(0.0, -v_axis) + 30.0 * over)
-                            w_axis = max(w_axis, brake) if brake > 0.5 else max(w_axis, 0.0)
-                        if axis == 0:
-                            wx = w_axis
-                        else:
-                            wy = w_axis
+                    ax = float(pose[0]) - float(_anchor[0])
+                    ay = float(pose[1]) - float(_anchor[1])
+                    r = math.hypot(ax, ay)
+                    if r > 1e-6:
+                        ux, uy = ax / r, ay / r
+                        vx, vy = float(vel[0]), float(vel[1])
+                        vwx = c * vx - s * vy
+                        vwy = s * vx + c * vy
+                        r_lim = 7.0
+                        if r >= r_lim - 0.3:
+                            w_rad = wx * ux + wy * uy
+                            v_rad = vwx * ux + vwy * uy
+                            brake = min(18.0, 45.0 * max(0.0, v_rad)
+                                        + 30.0 * max(0.0, r - (r_lim - 0.3)))
+                            if w_rad > -brake:
+                                delta = w_rad + brake
+                                wx -= delta * ux
+                                wy -= delta * uy
                 tau[0] = c * wx + s * wy
                 tau[1] = -s * wx + c * wy
                 return tau, info

@@ -902,7 +902,9 @@ def main():
             (directory/'condition.yaml').write_text(yaml.safe_dump(cond, sort_keys=False, allow_unicode=True))
         if not raw_only:
             config = map_config_for('linear-half-2hz-latest')
-            params = {'Grid/CellSize':'0.06', 'Grid/RangeMax':'4.0', 'Grid/RayTracing':'true' if options.octomap_raytracing else 'false'}
+            params = {'Grid/CellSize':'0.06', 'Grid/RangeMax':'4.0',
+                      'Grid/RayTracing':'true' if options.octomap_raytracing else 'false',
+                      'Grid/NoiseFilterRadius':'0.15', 'Grid/NoiseFilterMinNeighbors':'6'}
             if options.rtabmap_memory_thr > 0:
                 params['Rtabmap/MemoryThr'] = str(options.rtabmap_memory_thr)
             if options.rtabmap_time_thr > 0:
