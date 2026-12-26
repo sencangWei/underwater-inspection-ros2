@@ -1,11 +1,13 @@
 """Online Stonefish FLS endpoint mapping with admitted SVIn2 and native RTAB-Map."""
 import argparse
+from bisect import bisect_left
 from collections import Counter, OrderedDict
 from functools import partial
 import json
 from math import isfinite
 from pathlib import Path
 import sys
+import time
 from xml.etree import ElementTree as ET
 
 import numpy as np
@@ -19,6 +21,7 @@ from scipy.spatial.transform import Rotation
 from sensor_msgs.msg import Image, PointCloud2, PointField
 from sensor_msgs_py.point_cloud2 import read_points
 from std_msgs.msg import Header, String
+from tf2_msgs.msg import TFMessage
 from tf2_ros import Buffer, TransformException, TransformListener
 
 if __package__:
@@ -225,6 +228,9 @@ class LiveCloud(Node):
         self.create_subscription(PointCloud2, OPTICAL, self.on_optical, qos_profile_sensor_data)
         self.tf = Buffer(node=self)
         self.tf_listener = TransformListener(self.tf, self)
+        self.map_tf = OrderedDict()
+        self.pending_since = {}
+        self.create_subscription(TFMessage, '/tf', self.on_map_tf, qos_profile_sensor_data)
         qos = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.acoustic_pub = self.create_publisher(PointCloud2, ACOUSTIC_MAP, qos)
         self.omni_pub = self.create_publisher(PointCloud2, OMNISCAN_MAP, qos)
@@ -346,18 +352,75 @@ class LiveCloud(Node):
             self.counts[f'omni_{spec.name}_without_pose'] += 1
         self.integrate_omni(index)
 
+    def on_map_tf(self, msg):
+        """Cache stage3_map->stage3_odom corrections so each sonar scan can be
+        integrated with the map correction contemporaneous with its timestamp."""
+        added = False
+        for tf in msg.transforms:
+            if (tf.header.frame_id, tf.child_frame_id) != (MAP, ODOM):
+                continue
+            tick = source_ns(tf.header.stamp)
+            if tick <= 0:
+                continue
+            try:
+                self.map_tf[tick] = pose_values(tf.transform.translation, tf.transform.rotation)
+            except ValueError:
+                continue
+            added = True
+            while len(self.map_tf) > 1024:
+                self.map_tf.popitem(last=False)
+        if added:
+            self.integrate()
+            for index in range(len(self.omni_specs)):
+                self.integrate_omni(index)
+
+    def _map_tf_for_tick(self, tick):
+        hist = self.map_tf
+        if not hist:
+            return 'wait'
+        times = list(hist)
+        i = bisect_left(times, tick)
+        if i < len(times) and times[i] == tick:
+            return hist[tick]
+        if i == 0:
+            return hist[times[0]]
+        if i == len(times):
+            since = self.pending_since.setdefault(tick, time.monotonic())
+            if time.monotonic() - since < 1.5:
+                return 'wait'
+            return hist[times[-1]]
+        res = _pose_at_core(hist, tick, max_gap_ns=2_000_000_000)
+        return (res[0], res[1]) if res is not None else hist[times[i - 1]]
+
     def integrate(self):
         latest = next(reversed(self.poses), 0)
         for tick in list(self.pending):
             if tick > latest:
                 break  # Wait for a source-time bracket, never predict a pose.
-            points = self.pending.pop(tick)
             result = pose_at(self.poses, tick)
             if result is None:
+                self.pending.pop(tick, None)
+                ps = getattr(self, 'pending_since', None)
+                if ps is not None:
+                    ps.pop(tick, None)
                 self.counts['fls_without_pose'] += 1
                 continue
+            lookup = getattr(self, '_map_tf_for_tick', None)
+            maptf = lookup(tick) if lookup else None
+            if maptf == 'wait':
+                break
+            points = self.pending.pop(tick)
+            ps = getattr(self, 'pending_since', None)
+            if ps is not None:
+                ps.pop(tick, None)
             p, r, self.fls_pose_bracket = result
-            world = p + r.apply(points)
+            world = p + r.apply(points)  # stage3_odom frame
+            if maptf is not None:
+                tp, tr = maptf
+                world = tp + tr.apply(world)  # stage3_map frame at scan time
+                self.counts['fls_map_pose'] += 1
+            else:
+                self.counts['fls_odom_fallback'] += 1
             hits = getattr(self, 'voxel_hits', None)
             if hits is None:
                 hits = Counter()
@@ -376,13 +439,30 @@ class LiveCloud(Node):
         for tick in list(self.omni_pending[index]):
             if tick > latest:
                 break
-            points = self.omni_pending[index].pop(tick)
             result = pose_at(self.poses, tick)
             if result is None:
+                self.omni_pending[index].pop(tick, None)
+                ps = getattr(self, 'pending_since', None)
+                if ps is not None:
+                    ps.pop(tick, None)
                 self.counts[f'omni_{spec.name}_without_pose'] += 1
                 continue
+            lookup = getattr(self, '_map_tf_for_tick', None)
+            maptf = lookup(tick) if lookup else None
+            if maptf == 'wait':
+                break
+            points = self.omni_pending[index].pop(tick)
+            ps = getattr(self, 'pending_since', None)
+            if ps is not None:
+                ps.pop(tick, None)
             p, r, _ = result
-            world = p + r.apply(points)
+            world = p + r.apply(points)  # stage3_odom frame
+            if maptf is not None:
+                tp, tr = maptf
+                world = tp + tr.apply(world)  # stage3_map frame at scan time
+                self.counts[f'omni_{spec.name}_map_pose'] += 1
+            else:
+                self.counts[f'omni_{spec.name}_odom_fallback'] += 1
             hits = getattr(self, 'omni_hits', None)
             if hits is None:
                 hits = Counter()
@@ -450,40 +530,33 @@ class LiveCloud(Node):
         omni_n = len(omni_xyz)
         omni_tick = max(self.omni_source_ns, default=0)
         optical_count = len(self.optical[0]) if self.optical is not None else 0
-        fused_count = map_transform_ns = 0
-        # Delay coordinate array construction until we have new inputs.
+        fused_count = 0
+        map_transform_ns = max(self.map_tf) if getattr(self, 'map_tf', None) else 0
+        # Sonar voxels are already in stage3_map (per-scan map->odom correction
+        # stored at integration time), so every cloud is published in MAP.
         acoustic_key = (self.fls_source_ns, n)
         if n and acoustic_key != self.last_acoustic:
-            self.acoustic_pub.publish(build_cloud(ODOM, self.fls_source_ns, acoustic_xyz,
+            self.acoustic_pub.publish(build_cloud(MAP, self.fls_source_ns, acoustic_xyz,
                                                   ACOUSTIC_COLOR, 2))
             self.last_acoustic = acoustic_key
         omni_key = (omni_tick, omni_n)
         if omni_n and omni_key != self.last_omni:
-            self.omni_pub.publish(build_cloud(ODOM, omni_tick, omni_xyz,
+            self.omni_pub.publish(build_cloud(MAP, omni_tick, omni_xyz,
                                               OMNISCAN_COLOR, 3))
             self.last_omni = omni_key
         if (n or omni_n) and optical_count:
-            try:
-                tf = self.tf.lookup_transform(MAP, ODOM, Time())
-            except TransformException:
-                self.counts['missing_map_transform'] += 1
-            else:
-                t, r = pose_values(tf.transform.translation, tf.transform.rotation)
-                map_transform_ns = source_ns(tf.header.stamp)
-                signature = (acoustic_key, omni_key, self.optical_ns, map_transform_ns)
-                if signature != self.last_fused:
-                    optical_xyz, optical_rgb = self.optical
-                    sonar_xyz = t + r.apply(acoustic_xyz) if n else np.empty((0, 3))
-                    omni_map_xyz = t + r.apply(omni_xyz) if omni_n else np.empty((0, 3))
-                    xyz = np.vstack((optical_xyz, sonar_xyz, omni_map_xyz))
-                    rgb = np.r_[optical_rgb, np.full(n, ACOUSTIC_COLOR, dtype=np.uint32),
-                                np.full(omni_n, OMNISCAN_COLOR, dtype=np.uint32)]
-                    labels = np.repeat((1, 2, 3), (optical_count, n, omni_n))
-                    stamp_ns = max(self.optical_ns, self.fls_source_ns, omni_tick)
-                    self.fused_pub.publish(build_cloud(MAP, stamp_ns, xyz, rgb, labels))
-                    self.last_fused = signature
-                    self.counts['fused_published'] += 1
-                fused_count = n + omni_n + optical_count
+            signature = (acoustic_key, omni_key, self.optical_ns)
+            if signature != self.last_fused:
+                optical_xyz, optical_rgb = self.optical
+                xyz = np.vstack((optical_xyz, acoustic_xyz, omni_xyz))
+                rgb = np.r_[optical_rgb, np.full(n, ACOUSTIC_COLOR, dtype=np.uint32),
+                            np.full(omni_n, OMNISCAN_COLOR, dtype=np.uint32)]
+                labels = np.repeat((1, 2, 3), (optical_count, n, omni_n))
+                stamp_ns = max(self.optical_ns, self.fls_source_ns, omni_tick)
+                self.fused_pub.publish(build_cloud(MAP, stamp_ns, xyz, rgb, labels))
+                self.last_fused = signature
+                self.counts['fused_published'] += 1
+            fused_count = n + omni_n + optical_count
         status = dict(counts=dict(self.counts), optical_points=optical_count, acoustic_points=n,
                       omniscan_points=omni_n, acoustic_voxel_m=self.voxel_m,
                       fused_points=fused_count, optical_source_ns=self.optical_ns, fls_source_ns=self.fls_source_ns,

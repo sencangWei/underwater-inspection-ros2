@@ -92,3 +92,23 @@
   真值最终 `(7.01,-0.25)` ≈ 目标 `(7,-0.2)`；保持段尾 25% x/y 波动 0.019/0.047 m；无失败事件。
 - 该修复已进入正式分支；A* 性能优化（`planner3d_fast.py`）、FLS 垂直覆盖/绕行覆盖实验保留在
   `exp/next-week-limits` 分支（见 `20261226_next_week_experiments.md`）。
+
+### 修复：声纳点云（Echo/Omniscan）逐帧 map→odom 修正，精度对齐相机
+
+- 根因：云节点把声纳端点累积在 `stage3_odom`（原始 provisional odometry），发布融合云时整团只乘**当前一个**
+  `map→odom` 修正；相机点云在 RTAB 优化后的 `stage3_map` 里。机器人静止时两者只差常数（Echo 对真值柱面
+  中位 0.067 m），移动/转向后声学点沿旧 odom 轨迹被摊歪（中位恶化到 0.231 m，仅 16% 在 10 cm 内）。
+- 修复（`stage3/live_opti_acoustic_cloud.py`）：订阅 `/tf`（live_tf）缓存 `stage3_map→stage3_odom` 历史；
+  每个声纳帧在自身时间戳处取对应修正（括号插值，等 TF 最多 1.5 s，早于首帧用首帧、超出末帧用末帧），
+  逐帧变换到 `stage3_map` 后再体素化；`acoustic_map`/`omniscan_map`/融合云统一发布为 `stage3_map`，
+  不再在发布时对整团做一次刚性平移。统计计数 `fls_map_pose` / `fls_odom_fallback`。
+- 用真值柱体验证（同自动巡检路线，raw 复核）：
+  | 点云 | 修复前（e2e_03） | 修复后（exp_map_tf_align_02） |
+  |---|---|---|
+  | Echo 对主柱面径向误差 | 中位 0.231 m，p90 0.312 m，<0.10 m 占 16% | **中位 0.041 m，p90 0.111 m，<0.10 m 占 86%，<0.20 m 100%** |
+  | Omniscan 对侧柱面径向误差 | 中位 1.279 m，<0.15 m 占 47% | **中位 0.097 m，<0.15 m 占 66%**（其余点落在海底/其他结构） |
+  | 相机对主柱面径向误差 | 中位 0.013 m，<0.10 m 占 92% | 不变（相机点云一直是准的） |
+- 结论：相机（双目/RTAB）+ 实测规划体仍是几何真值；修复后 Echo/Omniscan 与真相差 ~4–10 cm，移动场景下
+  不再出现 0.2–1.3 m 的突出。Omniscan 侧扫仍是双倾斜 2D 扇面近似，远处/非重叠点不作为精确几何。
+- 回归：`tests/stage3/test_live_opti_acoustic_cloud.py` 7 passed；主套件 `tests/stage3 tests/b0`
+  结果见下（991 passed，2 既有环境失败）。
