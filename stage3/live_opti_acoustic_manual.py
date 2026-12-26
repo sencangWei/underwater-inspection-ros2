@@ -132,14 +132,14 @@ def configure(node):
                     for axis, w_axis, v_axis in ((0, wx, vwx), (1, wy, vwy)):
                         hi = _anchor[axis] + HI[axis]
                         lo = _anchor[axis] + LO[axis]
-                        if w_axis > 0. and pose[axis] >= hi - margin:
+                        if pose[axis] >= hi - margin:
                             over = max(0.0, pose[axis] - (hi - margin))
                             brake = min(18.0, 45.0 * max(0.0, v_axis) + 30.0 * over)
-                            w_axis = -brake if brake > 0.5 else 0.0
-                        elif w_axis < 0. and pose[axis] <= lo + margin:
+                            w_axis = min(w_axis, -brake) if brake > 0.5 else min(w_axis, 0.0)
+                        elif pose[axis] <= lo + margin:
                             over = max(0.0, (lo + margin) - pose[axis])
                             brake = min(18.0, 45.0 * max(0.0, -v_axis) + 30.0 * over)
-                            w_axis = brake if brake > 0.5 else 0.0
+                            w_axis = max(w_axis, brake) if brake > 0.5 else max(w_axis, 0.0)
                         if axis == 0:
                             wx = w_axis
                         else:

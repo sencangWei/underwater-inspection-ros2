@@ -20,8 +20,10 @@ import tty
 from pathlib import Path
 
 ARROWS = {'[A': 'up', '[B': 'down', '[C': 'right', '[D': 'left'}
-HELP = ('W/S 前进/后退   A/D 右/左横移   ↑/↓ 上浮/下潜   ←/→ 转向\n'
-        '同一键再按一次释放，空格全停   G 切自动巡检   Q/Ctrl-C 退出\n')
+HELP = ('按住键运动，松开自动停（0.7 s 无按键事件自动释放，防终端重复键卡住）\n'
+        'W/S 前进/后退   A/D 右/左横移   ↑/↓ 上浮/下潜   ←/→ 转向\n'
+        '空格全停   G 切自动巡检   Q/Ctrl-C 退出\n')
+HOLD_RELEASE_S = 0.7
 
 
 def read_keys():
@@ -77,13 +79,14 @@ def main():
         return 2
     fd = sys.stdin.fileno()
     old = termios.tcgetattr(fd)
-    pressed = set()
+    pressed = {}
     last_axes = [0, 0, 0, 0]
     last_send = 0.0
     print(HELP, end='', flush=True)
     try:
         tty.setcbreak(fd)
         while True:
+            now = time.monotonic()
             for k in read_keys():
                 if k == 'quit':
                     return 0
@@ -92,12 +95,15 @@ def main():
                 elif k == 'auto':
                     write_bus(bus, 'auto', '{}')
                     print('\r已请求切换到自动巡检（Nav2 盲设目标）      ', end='', flush=True)
-                elif k in pressed:
-                    pressed.discard(k)
                 else:
-                    pressed.add(k)
+                    pressed[k] = now
+            # Terminals deliver key repeat (keydown only, no keyup); treat a key
+            # as held only while its repeat events keep arriving, and auto-release
+            # if events stop (also clears stuck keys when the window loses focus).
+            for k in [k for k, t in pressed.items() if now - t > HOLD_RELEASE_S]:
+                pressed.pop(k, None)
             now = time.monotonic()
-            axes = axes_from(pressed)
+            axes = axes_from(set(pressed))
             if now - last_send >= 0.1 or axes != last_axes:
                 write_bus(bus, 'command', '[%r,%d,%d,%d,%d]' % (now, *axes))
                 last_send = now
