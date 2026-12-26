@@ -67,9 +67,14 @@ FLS_FREE_MAX_RANGE = 6.0
 
 
 class ProbabilityMapNode(Node):
-    def __init__(self, scene: Path, *, period=0.30):
+    def __init__(self, scene: Path, *, period=0.30, dump: Path | None = None, dump_period=5.0):
         super().__init__('b0_live_probability_map')
         cv2.setNumThreads(1)
+        self.dump = Path(dump) if dump is not None else None
+        self.dump_period = float(dump_period)
+        self.last_dump = 0.0
+        self.last_truth = 0.0
+        self.truth_samples = []
         self.layout = sonar_hardware.read_layout(str(scene))
         self.fls = self.layout.fls
         self.directions = fan_directions(self.fls.beams, self.fls.horizontal_fov)
@@ -106,6 +111,8 @@ class ProbabilityMapNode(Node):
                                      lambda m, s=side: self.on_stereo(s, 'info', m), qos(30))
         self.create_subscription(Image, FLS_TOPIC, self.on_fls, qos(30))
         self.create_subscription(Odometry, ODOM_TOPIC, self.on_odom, qos(1000))
+        # Simulator truth, recorded only for the offline map-vs-truth comparison.
+        self.create_subscription(Odometry, '/bluerov2/odometry', self.on_truth, qos(50))
         self.create_subscription(TFMessage, LIVE_TF, self.on_tf, qos(20))
 
         self.occ_pub = self.create_publisher(Marker, '/b0/occupied', 1)
@@ -135,6 +142,20 @@ class ProbabilityMapNode(Node):
         self.last_body = (stamp, p, q)
         while len(self.poses) > 400:
             self.poses.pop(min(self.poses))
+
+    def on_truth(self, msg):
+        now = time.monotonic()
+        if now - self.last_truth < 0.5 or self.last_body is None:
+            return
+        self.last_truth = now
+        p = msg.pose.pose.position
+        stamp = int(msg.header.stamp.sec) * 1_000_000_000 + int(msg.header.stamp.nanosec)
+        # truth in the provisional-odometry frame: x=world_x+5.15, y=-world_y, z=-depth
+        self.truth_samples.append(
+            (stamp, p.x + 5.15, -p.y, -p.z,
+             float(self.last_body[1][0]), float(self.last_body[1][1]), float(self.last_body[1][2])))
+        if len(self.truth_samples) > 20000:
+            del self.truth_samples[:5000]
 
     def on_tf(self, msg):
         for tf in msg.transforms:
@@ -337,6 +358,26 @@ class ProbabilityMapNode(Node):
         self.counts['cube_points'] = int(len(display))
         self._publish_occupied(display, res)
         self._publish_nav_grid(centers, p[2])
+        if self.dump is not None and time.monotonic() - self.last_dump >= self.dump_period:
+            self.last_dump = time.monotonic()
+            self.dump_full()
+
+    def dump_full(self):
+        """Whole-volume ProbabilityMap snapshot + truth/odometry samples."""
+        try:
+            full = self.volume.snapshot()
+            occ = np.argwhere(full == 1)
+            centers = np.asarray(self.volume.origin) + (occ + 0.5) * 0.1
+            arr = np.asarray(self.truth_samples, dtype=np.float64).reshape(-1, 7)
+            self.dump.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self.dump.with_suffix('.tmp.npz')
+            np.savez_compressed(tmp, centers=centers.astype('<f4'),
+                                origin=np.asarray(self.volume.origin),
+                                step=0.1, truth=arr)
+            tmp.replace(self.dump)
+            self.counts['full_occupied'] = int(len(centers))
+        except Exception:
+            pass
 
     def _publish_occupied(self, centers, res):
         marker = Marker()
@@ -422,9 +463,13 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--scene', type=Path, required=True)
     ap.add_argument('--period', type=float, default=0.30)
+    ap.add_argument('--dump', type=Path, default=None,
+                    help='periodically write the whole-volume snapshot + truth samples here')
+    ap.add_argument('--dump-period', type=float, default=5.0)
     opts, ros_args = ap.parse_known_args()
     rclpy.init(args=ros_args)
-    node = ProbabilityMapNode(opts.scene, period=opts.period)
+    node = ProbabilityMapNode(opts.scene, period=opts.period,
+                              dump=opts.dump, dump_period=opts.dump_period)
     try:
         rclpy.spin(node)
     except (KeyboardInterrupt, rclpy.executors.ExternalShutdownException):

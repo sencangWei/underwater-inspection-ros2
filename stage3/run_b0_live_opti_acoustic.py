@@ -743,6 +743,7 @@ def main():
         jobs_out['probability_map'] = [
             sys.executable, str(HERE/'live_probability_map.py'),
             '--scene', str(snapshot/'robot.scn'),
+            '--dump', str(result/'probability_map_full.npz'),
             '--ros-args', '-p', 'use_sim_time:=true', *PRIVATE_TF]
         if options.rtab_stereo_median_kernel > 1:
             jobs_out['stage3_inputs'] += ['--stereo-median-kernel',

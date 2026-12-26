@@ -18,9 +18,12 @@ BUS = Path('/manual')
 TASK_SECONDS = float(os.environ.get('STAGE3_MANUAL_SECONDS', '600'))
 # The frozen-pilot patch embeds this integer into source, so keep it an int.
 RECOVERY_DEADLINE_S = int(TASK_SECONDS) + 20
-# Local-NED target offsets from the anchor (same box as the manual demo stack).
-LO = np.array([-.6, -.7, -.65])
-HI = np.array([1.95, .7, 2.60])  # depth +2.6 m (anchor 2.5 -> 5.1 m; corridor allows down 3.0)
+# Local-NED target offsets from the anchor.  The hard limits remain the pilot's
+# 8 m radial corridor, the -1.2..+3.0 m depth gate and the 7 m radial brake;
+# the box only has to cover that corridor so manual inspection can drive the
+# whole survey area (pillars, crate, pipeline, panel).
+LO = np.array([-1.0, -3.5, -1.2])
+HI = np.array([7.5, 3.5, 3.0])
 
 _node = None
 _target = None
