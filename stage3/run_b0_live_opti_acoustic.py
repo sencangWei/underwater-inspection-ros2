@@ -733,6 +733,10 @@ def main():
         mapping = mapping_jobs(
             result, snapshot,
             rtab_tf_topic=RTAB_TF_TOPIC if options.echo_pose_graph else LIVE_MAP_TF_TOPIC)
+        # Provisional mapping odometry z must follow the pressure gauge (the
+        # visual-inertial z can drift badly during deep dives, which would put
+        # the map/TF at the surface while the ROV is on the seabed).
+        mapping['stage3_inputs'] = [*mapping['stage3_inputs'], '--pressure-depth']
         jobs_out = {**mapping, 'opti_acoustic': opti_cmd}
         if options.rtab_stereo_median_kernel > 1:
             jobs_out['stage3_inputs'] += ['--stereo-median-kernel',

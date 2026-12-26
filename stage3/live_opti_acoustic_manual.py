@@ -52,8 +52,13 @@ def advance(target, pose, axes, dt, released):
 
 
 def within_corridor(anchor, pose):
+    # Depth gate must use the pressure depth, not the visual-inertial z
+    # estimate (SVIn2 z drifts independently while diving).
+    depth = float(pose[2])
+    if _node is not None and getattr(_node, 'pressure', None):
+        depth = float(_node.pressure[1])
     dx, dy = pose[0] - anchor[0], pose[1] - anchor[1]
-    down = pose[2] - anchor[2]
+    down = depth - anchor[2]
     return bool(math.hypot(dx, dy) <= 8.0 and -1.2 <= down <= 2.5)
 
 
