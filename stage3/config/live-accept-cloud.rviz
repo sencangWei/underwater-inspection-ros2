@@ -40,7 +40,7 @@ Visualization Manager:
     Position Transformer: XYZ
     Selectable: true
     Size (Pixels): 3
-    Size (m): 0.06
+    Size (m): 0.035
     Style: Flat Squares
     Topic:
       Depth: 3
@@ -52,7 +52,7 @@ Visualization Manager:
     Value: true
   - Class: rviz_default_plugins/PointCloud2
     Name: Native optical RTAB-Map cloud
-    Enabled: true
+    Enabled: false
     Alpha: 1
     Color Transformer: RGB8
     Decay Time: 0
@@ -68,7 +68,7 @@ Visualization Manager:
     Value: true
   - Class: rviz_default_plugins/PointCloud2
     Name: Acoustic-only map in odometry frame
-    Enabled: true
+    Enabled: false
     Alpha: 1
     Color Transformer: RGB8
     Decay Time: 0
