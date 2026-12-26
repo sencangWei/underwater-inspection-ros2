@@ -120,8 +120,9 @@ def patch_pilot_feedback(source):
             planar_pose=pose.copy(); planar_pose[2]=target[2]
             planar_vel=vel.copy(); planar_vel[2]=0.
             nav_route=globals().get('NAV_ROUTE')
-            if (nav_route is not None
-                    and getattr(nav_route,'GOAL_HOLD_LOCAL',None) is not None):
+            in_goal_hold=(nav_route is not None
+                    and getattr(nav_route,'GOAL_HOLD_LOCAL',None) is not None)
+            if in_goal_hold:
                 ex,ey=target[0]-pose[0],target[1]-pose[1]
                 err2=ex*ex+ey*ey
                 enter=getattr(nav_route,'GOAL_HOLD_ENTER_M',nav_route.GOAL_HOLD_DEADBAND_M)
@@ -137,6 +138,21 @@ def patch_pilot_feedback(source):
                 self.goal_hold_active=False
             tau,_=self.position.compute_control(target,planar_pose,planar_vel,dt)
             xy,yaw=tau[:2],tau[-1]
+            if in_goal_hold:
+                # Goal latch: no position-integral windup; deadband + min pull
+                # force so a VIO/ZUPT-pinned pose bias cannot push the robot
+                # away unseen while the estimate stays near the goal.
+                self.position.integral[:2]=0.
+                exg,eyg=target[0]-pose[0],target[1]-pose[1]
+                dg=math.hypot(exg,eyg)
+                if dg<=0.12:
+                    xy=np.array([0.,0.])
+                else:
+                    yp=float(pose[5]); cg,sg=math.cos(yp),math.sin(yp)
+                    uxg,uyg=(cg*exg+sg*eyg)/dg,(-sg*exg+cg*eyg)/dg
+                    va=uxg*float(vel[0])+uyg*float(vel[1])
+                    mg=float(np.clip(45.0*dg-40.0*va,8.0,35.0))
+                    xy=np.array([uxg*mg,uyg*mg])
             # Active roll/pitch levelling on the vertical thrusters: weak passive
             # stability + tilted heave thrust otherwise causes horizontal creep.
             R_cur=Rotation.from_euler('xyz',pose[3:6])

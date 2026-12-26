@@ -79,3 +79,16 @@
   路径最大半径 **7.44 m**（<8），x -0.63..7.41、y -1.05..4.65（+y 绕行）；
   `goal_arrival_latched 108.59 s` → `task_finished 249.52 s` → `run_finished 254.77 s`；
   0 `run_failed` / `tracking_loss` / `clock_watchdog`。
+
+### 修复：到点保持阶段积分饱和导致“估计不动、真值漂走”
+
+- 在移动障碍复现实验（`exp_fls_vert_base_01`，1° FLS）中发现：`goal_arrival_latched` 后 SVIn2 估计一直停在
+  目标附近，但真值 70 s 内从 `(7.0,-0.2)` 漂到 `(3.0,-2.59)` 并撞上 `storage_crate`；raw 中保持段水平力
+  `Fx` 从 0.25 N 线性涨到 9.9 N —— 位置 PID 积分在“~0.1–0.2 m 位姿偏置 + ZUPT 钉住估计”下持续累积。
+- 修复（`stage3/live_opti_acoustic_survey_reference.py` 的 `patch_pilot_feedback` goal-hold 分支）：
+  进入 `GOAL_HOLD_LOCAL` 后清零 XY 位置积分；误差 ≤0.12 m 时水平力为 0；>0.12 m 时用 P/D（Kp=45、Kd=40）
+  限幅 8–35 N 拉回（足以越过 ZUPT 的 0.03 m/s 静止门，让 SVIn2 重新跟踪）。
+- 验证 `exp_fls_vert_base_02`（同移动障碍场景，1° FLS）：`completed=True`、`failure=None`、pilot exit 0；
+  真值最终 `(7.01,-0.25)` ≈ 目标 `(7,-0.2)`；保持段尾 25% x/y 波动 0.019/0.047 m；无失败事件。
+- 该修复已进入正式分支；A* 性能优化（`planner3d_fast.py`）、FLS 垂直覆盖/绕行覆盖实验保留在
+  `exp/next-week-limits` 分支（见 `20261226_next_week_experiments.md`）。
