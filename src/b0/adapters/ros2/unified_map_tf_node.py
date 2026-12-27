@@ -362,6 +362,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--echo-tf-topic", default=DEFAULT_ECHO_TF_TOPIC)
     parser.add_argument("--out-tf-topic", default=DEFAULT_OUT_TF_TOPIC)
     parser.add_argument("--echo-weight", type=float, default=0.5)
+    parser.add_argument("--trusted-echo-relocalization", action="store_true",
+                        help="verified Echo relocalization corrections override RTAB when they disagree")
     parser.add_argument("--max-echo-age-s", type=float, default=1.5)
     parser.add_argument("--max-echo-update-age-s", type=float, default=None,
                         help="fallback to RTAB when Echo correction has not changed for this many seconds (default off)")
@@ -376,7 +378,9 @@ def main(argv: list[str] | None = None) -> int:
         rtab_tf_topic=args.rtab_tf_topic,
         echo_tf_topic=args.echo_tf_topic,
         out_tf_topic=args.out_tf_topic,
-        config=MapFusionConfig(echo_weight=args.echo_weight),
+        config=MapFusionConfig(
+            echo_weight=args.echo_weight,
+            trusted_echo_relocalization=bool(args.trusted_echo_relocalization)),
         max_echo_age_s=args.max_echo_age_s,
         max_echo_update_age_s=args.max_echo_update_age_s,
         trace_path=args.trace,

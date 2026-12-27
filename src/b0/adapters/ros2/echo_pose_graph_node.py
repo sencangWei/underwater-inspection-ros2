@@ -17,7 +17,7 @@ import sys
 import time
 from bisect import bisect_left
 from collections import deque
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 
 import numpy as np
@@ -100,6 +100,7 @@ class EchoPoseGraphNode:
         extra_scan_topics: tuple[str, ...] = (),
         extra_scan_sync_tolerance_s: float = 0.08,
         extra_scan_wait_s: float = 0.08,
+        keyframes_out: Path | None = None,
     ) -> None:
         import rclpy
         from b0_msgs.msg import SonarScan as RosSonarScan
@@ -181,6 +182,7 @@ class EchoPoseGraphNode:
         self._has_safe_correction = False
         self._step_ms: list[float] = []
         self._summary_path = None if summary_path is None else Path(summary_path)
+        self._keyframes_out = None if keyframes_out is None else Path(keyframes_out)
         self._trace_file = None
         if trace_path is not None:
             trace_path = Path(trace_path)
@@ -597,6 +599,7 @@ class EchoPoseGraphNode:
             "selected_closures": len(self.tracker.closures),
             "optimizations": self.tracker.optimizations,
             "correction_publishes": self.correction_publishes,
+            "relocalizations": self.tracker.relocalizations,
             "gate_rejections": self.gate_rejections,
             "tail_flush_keyframe": None if tail is None else tail.keyframe_index,
             "step_ms_p50": _percentile(self._step_ms, 50.0),
@@ -630,11 +633,30 @@ class EchoPoseGraphNode:
             "extra_scan_wait_s": self.extra_scan_wait_ns * 1e-9,
             "extra_scan_stats": self.extra_scan_stats,
         }
+        if self._keyframes_out is not None:
+            self._dump_keyframes()
         if self._summary_path is not None:
             self._summary_path.parent.mkdir(parents=True, exist_ok=True)
             self._summary_path.write_text(
                 json.dumps(summary, indent=2) + "\n", encoding="utf-8")
         return summary
+
+    def _dump_keyframes(self) -> None:
+        kfs = self.tracker.keyframes
+        if not kfs:
+            return
+        stamps = np.asarray([k.stamp_ns for k in kfs], dtype=np.int64)
+        raw = np.asarray([k.raw_pose for k in kfs], dtype=float)
+        map_poses = self.tracker.map_poses
+        if map_poses.shape != raw.shape:
+            map_poses = raw.copy()
+        points = np.vstack([k.points_xy_m for k in kfs]).astype(np.float32)
+        offsets = np.cumsum([0] + [len(k.points_xy_m) for k in kfs]).astype(np.int64)
+        self._keyframes_out.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self._keyframes_out.with_suffix('.tmp.npz')
+        np.savez_compressed(tmp, stamps_ns=stamps, raw_poses=raw, map_poses=map_poses,
+                            points_xy_m=points, offsets=offsets)
+        tmp.replace(self._keyframes_out)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -671,6 +693,10 @@ def main(argv: list[str] | None = None) -> int:
                         help="override maximum raw yaw difference for loop candidates")
     parser.add_argument("--loop-max-candidates", type=int, default=None,
                         help="cap ICP loop candidates evaluated per keyframe (0=all)")
+    parser.add_argument("--relocalization", action="store_true",
+                        help="enable global Echo scan-to-map relocalization")
+    parser.add_argument("--keyframes-out", type=Path, default=None,
+                        help="write keyframe scans/poses npz at shutdown (offline analysis)")
     args, ros_args = parser.parse_known_args(argv)
 
     config_kwargs = {}
@@ -691,6 +717,15 @@ def main(argv: list[str] | None = None) -> int:
         config_kwargs["max_loop_candidates_per_keyframe"] = int(
             args.loop_max_candidates)
     config = EchoPoseGraphConfig(**config_kwargs) if config_kwargs else None
+    if args.relocalization:
+        base = config if config is not None else EchoPoseGraphConfig()
+        config = replace(
+            base, relocalization_enabled=True,
+            correction_max_translation_m=max(
+                base.correction_max_translation_m, base.reloc_max_translation_m + 0.5),
+            correction_max_rotation_rad=max(
+                base.correction_max_rotation_rad, base.reloc_max_rotation_rad + 0.1),
+        )
 
     import rclpy
 
@@ -710,6 +745,7 @@ def main(argv: list[str] | None = None) -> int:
         extra_scan_topics=tuple(args.extra_scan_topic),
         extra_scan_sync_tolerance_s=args.extra_scan_sync_tolerance_s,
         extra_scan_wait_s=args.extra_scan_wait_s,
+        keyframes_out=args.keyframes_out,
     )
     try:
         node.spin()

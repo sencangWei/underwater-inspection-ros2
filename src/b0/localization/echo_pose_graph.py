@@ -8,7 +8,7 @@ simulator images, or truth data.  The replay/validation entry point lives in
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from math import atan2, cos, radians, sin
 from typing import Sequence
 
@@ -68,6 +68,41 @@ class EchoPoseGraphConfig:
     correction_max_translation_m: float = 0.5
     correction_max_rotation_rad: float = 0.25
 
+    # Global relocalization: align a new keyframe against the persistent
+    # Echo map built from older keyframes (not just raw-odometry neighbours),
+    # verify with wide-gate ICP and add a strong loop edge that can pull a
+    # drifted / jumped estimate back onto the map.
+    relocalization_enabled: bool = False
+    reloc_search_radius_m: float = 2.5
+    reloc_search_step_m: float = 0.20
+    reloc_search_yaw_rad: float = radians(25.0)
+    reloc_search_yaw_step_rad: float = radians(5.0)
+    reloc_wide_radius_m: float = 4.5
+    reloc_wide_step_m: float = 0.40
+    reloc_wide_yaw_step_rad: float = radians(10.0)
+    reloc_refine_radius_m: float = 0.0
+    reloc_refine_step_m: float = 0.10
+    reloc_refine_yaw_rad: float = 0.0
+    reloc_refine_yaw_step_rad: float = radians(2.5)
+    reloc_min_time_gap_s: float = 15.0
+    reloc_min_old_keyframes: int = 5
+    reloc_map_voxel_m: float = 0.05
+    reloc_grid_cell_m: float = 0.05
+    reloc_score_threshold_m: float = 0.12
+    reloc_min_coarse_inlier_fraction: float = 0.35
+    reloc_icp_gate_m: float = 0.45
+    reloc_icp_max_step_m: float = 0.50
+    reloc_icp_max_yaw_step_rad: float = 0.10
+    reloc_verify_gate_m: float = 0.12
+    reloc_min_inlier_fraction: float = 0.50
+    reloc_max_median_residual_m: float = 0.05
+    reloc_min_translation_m: float = 0.25
+    reloc_min_improvement: float = 0.15
+    reloc_max_translation_m: float = 4.5
+    reloc_max_rotation_rad: float = 0.40
+    reloc_xy_sigma_m: float = 0.03
+    reloc_yaw_sigma_rad: float = 0.02
+
     def __post_init__(self) -> None:
         if self.keyframe_stride < 1:
             raise ValueError("keyframe_stride must be positive")
@@ -126,6 +161,7 @@ class LoopClosure:
     translation_correction_m: float
     rotation_correction_rad: float
     raw_distance_m: float
+    relocalization: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -505,20 +541,23 @@ def optimize_pose_graph(
     if count == 1:
         return poses.copy()
 
-    edges: list[tuple[int, int, np.ndarray, float, float, bool]] = []
+    # edge mode: 'odom' (tight, yaw used), 'loop' (robust Huber) and
+    # 'reloc' (verified global relocalization, strong, no Huber rejection).
+    edges: list[tuple[int, int, np.ndarray, float, float, str]] = []
     for i in range(count - 1):
         measurement = compose_pose(invert_pose(poses[i]), poses[i + 1])
-        edges.append((i, i + 1, measurement, cfg.odom_xy_sigma_m, cfg.odom_yaw_sigma_rad, False))
+        edges.append((i, i + 1, measurement, cfg.odom_xy_sigma_m, cfg.odom_yaw_sigma_rad, 'odom'))
     for closure in loop_closures:
         if not (0 <= closure.target_index < count and 0 <= closure.source_index < count):
             raise ValueError("loop closure index out of range")
+        reloc = bool(getattr(closure, 'relocalization', False))
         edges.append((
             closure.target_index,
             closure.source_index,
             np.asarray(closure.measurement_pose, dtype=float),
-            cfg.loop_xy_sigma_m,
-            cfg.loop_yaw_sigma_rad,
-            True,
+            cfg.reloc_xy_sigma_m if reloc else cfg.loop_xy_sigma_m,
+            cfg.reloc_yaw_sigma_rad if reloc else cfg.loop_yaw_sigma_rad,
+            'reloc' if reloc else 'loop',
         ))
 
     estimate = poses.copy()
@@ -527,14 +566,16 @@ def optimize_pose_graph(
         cc: list[int] = []
         vv: list[float] = []
         gradient = np.zeros(3 * count, dtype=float)
-        for i, j, measurement, sigma_xy, sigma_yaw, is_loop in edges:
+        for i, j, measurement, sigma_xy, sigma_yaw, mode in edges:
+            is_loop = mode == 'loop'
+            is_reloc = mode == 'reloc'
             xi, yi, ti = estimate[i]
             xj, yj, tj = estimate[j]
             c, s = cos(float(ti)), sin(float(ti))
             dx, dy = float(xj - xi), float(yj - yi)
             px, py = c * dx + s * dy, -s * dx + c * dy
             pth = wrap_angle(float(tj - ti))
-            use_yaw = (not is_loop) or cfg.use_loop_yaw
+            use_yaw = is_reloc or (not is_loop) or cfg.use_loop_yaw
             yaw_residual = wrap_angle(pth - float(measurement[2])) if use_yaw else 0.0
             residual = np.array([
                 px - measurement[0],
@@ -595,6 +636,84 @@ def optimize_pose_graph(
     return estimate
 
 
+
+def _grid_distance_field(points: np.ndarray, cell_m: float):
+    """2D Euclidean distance field (metres) of ``points`` on a regular grid."""
+    from scipy.ndimage import distance_transform_edt
+
+    pts = np.asarray(points, dtype=float).reshape(-1, 2)
+    lo = pts.min(0) - 3.0 * cell_m
+    hi = pts.max(0) + 3.0 * cell_m
+    shape = np.maximum(np.ceil((hi - lo) / cell_m).astype(int) + 1, 2)
+    free = np.ones((int(shape[0]), int(shape[1])), dtype=bool)
+    idx = np.floor((pts - lo) / cell_m).astype(int)
+    idx[:, 0] = np.clip(idx[:, 0], 0, shape[0] - 1)
+    idx[:, 1] = np.clip(idx[:, 1], 0, shape[1] - 1)
+    free[idx[:, 0], idx[:, 1]] = False
+    dist = distance_transform_edt(free) * cell_m
+    return lo, dist
+
+
+def _best_reloc_grid(base, center, lo, dist, config, xs, ys, yaws):
+    """Best coarse (score, dx, dy, dyaw) of a shift/yaw grid around the map."""
+    cell = config.reloc_grid_cell_m
+    rel = np.asarray(base, dtype=float) - np.asarray(center, dtype=float)
+    dxs, dys = np.meshgrid(xs, ys, indexing='ij')
+    shifts = np.column_stack((dxs.ravel(), dys.ravel()))
+    shape = dist.shape
+    best = (-1.0, 0.0, 0.0, 0.0)
+    for dyaw in yaws:
+        c, s = cos(float(dyaw)), sin(float(dyaw))
+        rot = np.column_stack((c * rel[:, 0] - s * rel[:, 1],
+                               s * rel[:, 0] + c * rel[:, 1]))
+        pts = rot[None, :, :] + np.asarray(center)[None, None, :] + shifts[:, None, :]
+        idx = np.floor((pts - lo) / cell).astype(int)
+        inside = ((idx[..., 0] >= 0) & (idx[..., 0] < shape[0])
+                  & (idx[..., 1] >= 0) & (idx[..., 1] < shape[1]))
+        ii = np.clip(idx[..., 0], 0, shape[0] - 1)
+        jj = np.clip(idx[..., 1], 0, shape[1] - 1)
+        d = np.where(inside, dist[ii, jj], 99.0)
+        score = (d <= config.reloc_score_threshold_m).mean(axis=1)
+        k = int(np.argmax(score))
+        if float(score[k]) > best[0]:
+            best = (float(score[k]), float(shifts[k, 0]), float(shifts[k, 1]), float(dyaw))
+    return best
+
+
+def _refine_reloc(base, center, lo, dist, config, coarse):
+    rr = config.reloc_refine_radius_m
+    rx = np.arange(coarse[1] - rr, coarse[1] + rr + 1e-9, config.reloc_refine_step_m)
+    ry = np.arange(coarse[2] - rr, coarse[2] + rr + 1e-9, config.reloc_refine_step_m)
+    ryaw = config.reloc_refine_yaw_rad
+    yaws = np.arange(coarse[3] - ryaw, coarse[3] + ryaw + 1e-9,
+                     config.reloc_refine_yaw_step_rad)
+    refined = _best_reloc_grid(base, center, lo, dist, config, rx, ry, yaws)
+    return refined if refined[0] >= coarse[0] else coarse
+
+
+def _coarse_relocalization(scan_body, raw_pose, lo, dist, config):
+    """Fine + wide exhaustive SE(2) search of the raw pose around the Echo map."""
+    base = transform_points(raw_pose, scan_body)
+    center = np.array([float(raw_pose[0]), float(raw_pose[1])])
+    r = config.reloc_search_radius_m
+    xs = np.arange(-r, r + 1e-9, config.reloc_search_step_m)
+    yaws = np.arange(-config.reloc_search_yaw_rad,
+                     config.reloc_search_yaw_rad + 1e-9,
+                     config.reloc_search_yaw_step_rad)
+    fine = _refine_reloc(base, center, lo, dist, config,
+                         _best_reloc_grid(base, center, lo, dist, config, xs, xs, yaws))
+    if config.reloc_wide_radius_m <= r:
+        return fine
+    rw = config.reloc_wide_radius_m
+    xw = np.arange(-rw, rw + 1e-9, config.reloc_wide_step_m)
+    yw = np.arange(-config.reloc_search_yaw_rad,
+                   config.reloc_search_yaw_rad + 1e-9,
+                   config.reloc_wide_yaw_step_rad)
+    wide = _refine_reloc(base, center, lo, dist, config,
+                         _best_reloc_grid(base, center, lo, dist, config, xw, xw, yw))
+    return wide if wide[0] > fine[0] else fine
+
+
 def correction_within_gate(
     correction_pose: Sequence[float],
     config: EchoPoseGraphConfig | None = None,
@@ -627,9 +746,11 @@ class EchoPoseGraphOnline:
         self._stamps_s: list[float] = []
         self._closures: list[LoopClosure] = []
         self._latest_correction = np.zeros(3, dtype=float)
+        self._map_poses = np.empty((0, 3), dtype=float)
         self.candidate_pairs = 0
         self.accepted_pairs = 0
         self.optimizations = 0
+        self.relocalizations = 0
 
     @property
     def keyframes(self) -> tuple[EchoKeyframe, ...]:
@@ -648,6 +769,10 @@ class EchoPoseGraphOnline:
     @property
     def latest_correction(self) -> np.ndarray:
         return self._latest_correction.copy()
+
+    @property
+    def map_poses(self) -> np.ndarray:
+        return self._map_poses.copy()
 
     def add_scan(
         self,
@@ -686,6 +811,7 @@ class EchoPoseGraphOnline:
         cfg = self.config
         self._keyframes.append(keyframe)
         self._raw_poses.append(keyframe.raw_pose.copy())
+        self._map_poses = np.vstack([self._map_poses, keyframe.raw_pose.reshape(1, 3)])
         self._targets.append(_prepare_target(keyframe.points_xy_m, cfg))
         self._stamps_s.append(keyframe.stamp_ns * 1e-9)
         k = len(self._keyframes) - 1
@@ -730,9 +856,21 @@ class EchoPoseGraphOnline:
             self._closures.append(new_closure)
             optimized_poses = optimize_pose_graph(poses, self._closures, cfg)
             self.optimizations += 1
+            self._map_poses = optimized_poses
             self._latest_correction = compose_pose(
                 optimized_poses[k], invert_pose(poses[k]))
             optimized = True
+        if cfg.relocalization_enabled:
+            reloc = self._relocalize(k)
+            if reloc is not None:
+                self._closures.append(reloc)
+                self.relocalizations += 1
+                optimized_poses = optimize_pose_graph(poses, self._closures, cfg)
+                self.optimizations += 1
+                self._map_poses = optimized_poses
+                self._latest_correction = compose_pose(
+                    optimized_poses[k], invert_pose(poses[k]))
+                optimized = True
 
         correction = EchoMapCorrection(
             stamp_ns=int(keyframe.stamp_ns),
@@ -749,6 +887,98 @@ class EchoPoseGraphOnline:
             correction=correction,
         )
 
+    def _relocalize(self, k: int) -> LoopClosure | None:
+        """Global scan-to-map relocalization of keyframe ``k``.
+
+        The persistent Echo map is rebuilt from older keyframes at their
+        current optimized poses; the new keyframe is coarsely searched around
+        its raw-odometry pose and verified with wide-gate ICP.  A verified
+        mismatch larger than ``reloc_min_translation_m`` yields a strong loop
+        edge that pulls the pose graph (and the map->odom correction) back.
+        """
+        cfg = self.config
+        poses = self.raw_poses
+        stamps = self._stamps_s
+        old = [j for j in range(k)
+               if stamps[k] - stamps[j] >= cfg.reloc_min_time_gap_s]
+        if len(old) < cfg.reloc_min_old_keyframes:
+            return None
+        map_pts = np.vstack([
+            transform_points(self._map_poses[j], self._keyframes[j].points_xy_m)
+            for j in old])
+        map_pts = voxel_downsample(map_pts, cfg.reloc_map_voxel_m)
+        if len(map_pts) < 30:
+            return None
+        lo, dist = _grid_distance_field(map_pts, cfg.reloc_grid_cell_m)
+        scan = self._keyframes[k].points_xy_m
+        if len(scan) > 250:
+            scan = scan[:: int(np.ceil(len(scan) / 250.0))]
+        best = _coarse_relocalization(scan, poses[k], lo, dist, cfg)
+        if best is None or best[0] < cfg.reloc_min_coarse_inlier_fraction:
+            return None
+        _, dx, dy, dyaw = best
+        candidate = compose_pose((dx, dy, dyaw), poses[k])
+        d_old = np.linalg.norm(self._map_poses[old, :2] - candidate[:2], axis=1)
+        order = np.argsort(d_old)[:3]
+        reloc_cfg = replace(
+            cfg,
+            icp_gate_m=cfg.reloc_icp_gate_m,
+            icp_max_step_m=cfg.reloc_icp_max_step_m,
+            icp_max_yaw_step_rad=cfg.reloc_icp_max_yaw_step_rad,
+            icp_verify_gate_m=cfg.reloc_verify_gate_m,
+            icp_min_inlier_fraction=0.0,
+            icp_max_median_residual_m=9.0,
+        )
+        best_closure: LoopClosure | None = None
+        for oi in order:
+            j = old[int(oi)]
+            target = self._targets[j]
+            init = compose_pose(invert_pose(self._map_poses[j]), candidate)
+            result = _match_prepared(
+                self._keyframes[k].points_xy_m,
+                self._keyframes[j].points_xy_m,
+                target, init, reloc_cfg)
+            if result is None:
+                continue
+            moved = transform_points(result.pose, self._keyframes[k].points_xy_m)
+            d_ref, _ = target.tree.query(moved, distance_upper_bound=cfg.reloc_verify_gate_m)
+            matched = np.isfinite(d_ref)
+            inlier_fraction = float(matched.mean())
+            median_residual = float(np.median(d_ref[matched])) if matched.any() else 9.0
+            init0 = compose_pose(invert_pose(self._map_poses[j]), poses[k])
+            d0, _ = target.tree.query(
+                transform_points(init0, self._keyframes[k].points_xy_m),
+                distance_upper_bound=cfg.reloc_verify_gate_m)
+            baseline_fraction = float(np.isfinite(d0).mean())
+            if (inlier_fraction < cfg.reloc_min_inlier_fraction
+                    or median_residual > cfg.reloc_max_median_residual_m
+                    or inlier_fraction - baseline_fraction < cfg.reloc_min_improvement):
+                continue
+            total = compose_pose(compose_pose(self._map_poses[j], result.pose),
+                                 invert_pose(poses[k]))
+            translation = float(np.linalg.norm(total[:2]))
+            rotation = float(abs(wrap_angle(float(total[2]))))
+            if (translation < cfg.reloc_min_translation_m
+                    or translation > cfg.reloc_max_translation_m
+                    or rotation > cfg.reloc_max_rotation_rad):
+                continue
+            raw_distance = float(np.linalg.norm(poses[k, :2] - poses[j, :2]))
+            closure = LoopClosure(
+                target_index=j,
+                source_index=k,
+                measurement_pose=result.pose,
+                inliers=int(matched.sum()),
+                inlier_fraction=inlier_fraction,
+                median_residual_m=median_residual,
+                translation_correction_m=translation,
+                rotation_correction_rad=rotation,
+                raw_distance_m=raw_distance,
+                relocalization=True,
+            )
+            if best_closure is None or inlier_fraction > best_closure.inlier_fraction:
+                best_closure = closure
+        return best_closure
+
 
 __all__ = [
     "EchoKeyframe",
@@ -756,6 +986,8 @@ __all__ = [
     "EchoOnlineUpdate",
     "EchoPoseGraphConfig",
     "EchoPoseGraphOnline",
+    "_coarse_relocalization",
+    "_grid_distance_field",
     "EchoScanSample",
     "IcpResult",
     "LoopClosure",

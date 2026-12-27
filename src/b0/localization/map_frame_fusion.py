@@ -27,6 +27,9 @@ class MapFusionConfig:
     max_source_rotation_rad: float = 0.05
     max_source_step_translation_m: float = 0.05
     max_source_step_rotation_rad: float = 0.03
+    # Verified global Echo relocalization may exceed the conservative
+    # source/discrepancy gates and then wins over the RTAB correction.
+    trusted_echo_relocalization: bool = False
 
     def __post_init__(self) -> None:
         if not isfinite(self.echo_weight) or not 0.0 <= self.echo_weight <= 1.0:
@@ -87,7 +90,8 @@ def fuse_map_to_odom(
         raise ValueError("at least one of rtab_pose and echo_pose is required")
     if rtab is not None and not _within_source_gate(rtab, cfg):
         rtab = None
-    if echo is not None and not _within_source_gate(echo, cfg):
+    if (echo is not None and not cfg.trusted_echo_relocalization
+            and not _within_source_gate(echo, cfg)):
         echo = None
     if rtab is None and echo is None:
         raise ValueError("both source poses exceeded the plausibility gate")
@@ -97,7 +101,7 @@ def fuse_map_to_odom(
             echo_pose=None, discrepancy_translation_m=None,
             discrepancy_rotation_rad=None)
     if rtab is None:
-        if float(cfg.echo_weight) == 0.0:
+        if float(cfg.echo_weight) == 0.0 and not cfg.trusted_echo_relocalization:
             raise ValueError("echo_weight=0 requires a valid rtab pose")
         return MapFusionResult(
             pose=echo, source="echo_only", rtab_pose=None,
@@ -107,15 +111,30 @@ def fuse_map_to_odom(
     delta = compose_pose(invert_pose(rtab), echo)
     discrepancy_translation = float(np.linalg.norm(delta[:2]))
     discrepancy_rotation = float(abs(wrap_angle(float(delta[2]))))
+    disagreement = (discrepancy_translation > cfg.max_discrepancy_translation_m
+                    or discrepancy_rotation > cfg.max_discrepancy_rotation_rad)
     if float(cfg.echo_weight) == 0.0:
+        if cfg.trusted_echo_relocalization and disagreement:
+            # A verified global Echo relocalization overrides the RTAB-only
+            # correction when the two disagree.
+            return MapFusionResult(
+                pose=echo, source="trusted_echo_selected", rtab_pose=rtab.copy(),
+                echo_pose=echo.copy(),
+                discrepancy_translation_m=discrepancy_translation,
+                discrepancy_rotation_rad=discrepancy_rotation)
         # Weight 0 explicitly means "RTAB-only": do not let an Echo
         # disagreement select/contaminate the canonical map->odom correction.
         return MapFusionResult(
             pose=rtab, source="rtab_only", rtab_pose=rtab.copy(),
             echo_pose=echo.copy(), discrepancy_translation_m=discrepancy_translation,
             discrepancy_rotation_rad=discrepancy_rotation)
-    if (discrepancy_translation > cfg.max_discrepancy_translation_m
-            or discrepancy_rotation > cfg.max_discrepancy_rotation_rad):
+    if disagreement:
+        if cfg.trusted_echo_relocalization:
+            return MapFusionResult(
+                pose=echo, source="trusted_echo_selected", rtab_pose=rtab.copy(),
+                echo_pose=echo.copy(),
+                discrepancy_translation_m=discrepancy_translation,
+                discrepancy_rotation_rad=discrepancy_rotation)
         # When the sources disagree, keep the more conservative (smaller)
         # correction relative to the initial map/odometry coincidence.
         d_rtab = _distance_to_reference(rtab, np.zeros(3))
