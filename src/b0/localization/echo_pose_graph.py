@@ -99,6 +99,16 @@ class EchoPoseGraphConfig:
     reloc_min_translation_m: float = 0.25
     reloc_min_improvement: float = 0.15
     reloc_max_translation_m: float = 4.5
+    # Fallback when the local/wide search finds nothing (very large drift):
+    # exhaustive absolute-pose search over the whole Echo map extent.
+    reloc_global_fallback: bool = True
+    reloc_global_step_m: float = 0.50
+    reloc_global_yaw_step_rad: float = radians(10.0)
+    reloc_global_refine_radius_m: float = 0.45
+    reloc_global_refine_step_m: float = 0.10
+    reloc_global_refine_yaw_rad: float = radians(10.0)
+    reloc_global_refine_yaw_step_rad: float = radians(2.5)
+    reloc_max_global_translation_m: float = 9.0
     reloc_max_rotation_rad: float = 0.40
     reloc_xy_sigma_m: float = 0.03
     reloc_yaw_sigma_rad: float = 0.02
@@ -714,6 +724,53 @@ def _coarse_relocalization(scan_body, raw_pose, lo, dist, config):
     return wide if wide[0] > fine[0] else fine
 
 
+def _best_abs_reloc_grid(scan, lo, dist, config, xs, ys, yaws):
+    """Score absolute map-frame poses (x, y, yaw) of ``scan`` against the map."""
+    cell = config.reloc_grid_cell_m
+    shape = dist.shape
+    dxs, dys = np.meshgrid(xs, ys, indexing='ij')
+    shifts = np.column_stack((dxs.ravel(), dys.ravel()))
+    best = (-1.0, 0.0, 0.0, 0.0)
+    pts0 = np.asarray(scan, dtype=float)
+    for yaw in yaws:
+        c, s = cos(float(yaw)), sin(float(yaw))
+        rot = np.column_stack((c * pts0[:, 0] - s * pts0[:, 1],
+                               s * pts0[:, 0] + c * pts0[:, 1]))
+        pts = rot[None, :, :] + shifts[:, None, :]
+        idx = np.floor((pts - lo) / cell).astype(int)
+        inside = ((idx[..., 0] >= 0) & (idx[..., 0] < shape[0])
+                  & (idx[..., 1] >= 0) & (idx[..., 1] < shape[1]))
+        ii = np.clip(idx[..., 0], 0, shape[0] - 1)
+        jj = np.clip(idx[..., 1], 0, shape[1] - 1)
+        d = np.where(inside, dist[ii, jj], 99.0)
+        score = (d <= config.reloc_score_threshold_m).mean(axis=1)
+        k = int(np.argmax(score))
+        if float(score[k]) > best[0]:
+            best = (float(score[k]), float(shifts[k, 0]), float(shifts[k, 1]), float(yaw))
+    return best
+
+
+def _global_relocalization(scan, map_pts, lo, dist, config):
+    """Exhaustive absolute-pose search over the whole Echo map extent."""
+    xy = np.asarray(map_pts, dtype=float)
+    x0, y0 = xy.min(0)
+    x1, y1 = xy.max(0)
+    xs = np.arange(x0, x1 + 1e-9, config.reloc_global_step_m)
+    ys = np.arange(y0, y1 + 1e-9, config.reloc_global_step_m)
+    yaws = np.arange(0.0, 2.0 * np.pi, config.reloc_global_yaw_step_rad)
+    coarse = _best_abs_reloc_grid(scan, lo, dist, config, xs, ys, yaws)
+    if coarse[0] < 0.0:
+        return None
+    rr = config.reloc_global_refine_radius_m
+    rx = np.arange(coarse[1] - rr, coarse[1] + rr + 1e-9, config.reloc_global_refine_step_m)
+    ry = np.arange(coarse[2] - rr, coarse[2] + rr + 1e-9, config.reloc_global_refine_step_m)
+    ryaw = config.reloc_global_refine_yaw_rad
+    yaws2 = np.arange(coarse[3] - ryaw, coarse[3] + ryaw + 1e-9,
+                      config.reloc_global_refine_yaw_step_rad)
+    refined = _best_abs_reloc_grid(scan, lo, dist, config, rx, ry, yaws2)
+    return refined if refined[0] >= coarse[0] else coarse
+
+
 def correction_within_gate(
     correction_pose: Sequence[float],
     config: EchoPoseGraphConfig | None = None,
@@ -887,37 +944,11 @@ class EchoPoseGraphOnline:
             correction=correction,
         )
 
-    def _relocalize(self, k: int) -> LoopClosure | None:
-        """Global scan-to-map relocalization of keyframe ``k``.
-
-        The persistent Echo map is rebuilt from older keyframes at their
-        current optimized poses; the new keyframe is coarsely searched around
-        its raw-odometry pose and verified with wide-gate ICP.  A verified
-        mismatch larger than ``reloc_min_translation_m`` yields a strong loop
-        edge that pulls the pose graph (and the map->odom correction) back.
-        """
+    def _verify_reloc_candidate(self, k: int, candidate: np.ndarray,
+                                old: list[int], max_translation: float) -> LoopClosure | None:
+        """Wide-gate ICP verification of a map-frame pose candidate for kf k."""
         cfg = self.config
         poses = self.raw_poses
-        stamps = self._stamps_s
-        old = [j for j in range(k)
-               if stamps[k] - stamps[j] >= cfg.reloc_min_time_gap_s]
-        if len(old) < cfg.reloc_min_old_keyframes:
-            return None
-        map_pts = np.vstack([
-            transform_points(self._map_poses[j], self._keyframes[j].points_xy_m)
-            for j in old])
-        map_pts = voxel_downsample(map_pts, cfg.reloc_map_voxel_m)
-        if len(map_pts) < 30:
-            return None
-        lo, dist = _grid_distance_field(map_pts, cfg.reloc_grid_cell_m)
-        scan = self._keyframes[k].points_xy_m
-        if len(scan) > 250:
-            scan = scan[:: int(np.ceil(len(scan) / 250.0))]
-        best = _coarse_relocalization(scan, poses[k], lo, dist, cfg)
-        if best is None or best[0] < cfg.reloc_min_coarse_inlier_fraction:
-            return None
-        _, dx, dy, dyaw = best
-        candidate = compose_pose((dx, dy, dyaw), poses[k])
         d_old = np.linalg.norm(self._map_poses[old, :2] - candidate[:2], axis=1)
         order = np.argsort(d_old)[:3]
         reloc_cfg = replace(
@@ -959,7 +990,7 @@ class EchoPoseGraphOnline:
             translation = float(np.linalg.norm(total[:2]))
             rotation = float(abs(wrap_angle(float(total[2]))))
             if (translation < cfg.reloc_min_translation_m
-                    or translation > cfg.reloc_max_translation_m
+                    or translation > max_translation
                     or rotation > cfg.reloc_max_rotation_rad):
                 continue
             raw_distance = float(np.linalg.norm(poses[k, :2] - poses[j, :2]))
@@ -979,6 +1010,50 @@ class EchoPoseGraphOnline:
                 best_closure = closure
         return best_closure
 
+    def _relocalize(self, k: int) -> LoopClosure | None:
+        """Global scan-to-map relocalization of keyframe ``k``.
+
+        The persistent Echo map is rebuilt from older keyframes at their
+        current optimized poses; the new keyframe is coarsely searched around
+        its raw-odometry pose (fine + wide) and verified with wide-gate ICP.
+        When that fails (very large drift), an exhaustive absolute-pose search
+        over the whole map extent is tried as a fallback.
+        """
+        cfg = self.config
+        poses = self.raw_poses
+        stamps = self._stamps_s
+        old = [j for j in range(k)
+               if stamps[k] - stamps[j] >= cfg.reloc_min_time_gap_s]
+        if len(old) < cfg.reloc_min_old_keyframes:
+            return None
+        map_pts = np.vstack([
+            transform_points(self._map_poses[j], self._keyframes[j].points_xy_m)
+            for j in old])
+        map_pts = voxel_downsample(map_pts, cfg.reloc_map_voxel_m)
+        if len(map_pts) < 30:
+            return None
+        lo, dist = _grid_distance_field(map_pts, cfg.reloc_grid_cell_m)
+        scan = self._keyframes[k].points_xy_m
+        if len(scan) > 250:
+            scan = scan[:: int(np.ceil(len(scan) / 250.0))]
+        best = _coarse_relocalization(scan, poses[k], lo, dist, cfg)
+        if best is not None and best[0] >= cfg.reloc_min_coarse_inlier_fraction:
+            _, dx, dy, dyaw = best
+            closure = self._verify_reloc_candidate(
+                k, compose_pose((dx, dy, dyaw), poses[k]), old,
+                cfg.reloc_max_translation_m)
+            if closure is not None:
+                return closure
+        if not cfg.reloc_global_fallback:
+            return None
+        best_abs = _global_relocalization(scan, map_pts, lo, dist, cfg)
+        if best_abs is None or best_abs[0] < cfg.reloc_min_coarse_inlier_fraction:
+            return None
+        _, gx, gy, gyaw = best_abs
+        return self._verify_reloc_candidate(
+            k, np.array([gx, gy, gyaw], dtype=float), old,
+            cfg.reloc_max_global_translation_m)
+
 
 __all__ = [
     "EchoKeyframe",
@@ -987,6 +1062,7 @@ __all__ = [
     "EchoPoseGraphConfig",
     "EchoPoseGraphOnline",
     "_coarse_relocalization",
+    "_global_relocalization",
     "_grid_distance_field",
     "EchoScanSample",
     "IcpResult",

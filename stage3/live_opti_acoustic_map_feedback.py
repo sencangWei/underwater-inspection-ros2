@@ -19,6 +19,10 @@ from scipy.spatial.transform import Rotation
 FLIP = np.diag([1., -1., -1.])
 MAX_TRANSLATION_M = float(os.environ.get('STAGE3_MAP_FEEDBACK_MAX_TRANSLATION_M', '0.5'))
 MAX_ROTATION_RAD = float(os.environ.get('STAGE3_MAP_FEEDBACK_MAX_ROTATION_RAD', '0.10'))
+# Corridor safety is evaluated in the map frame: accept larger verified
+# map->odom corrections (e.g. Echo relocalization) than control does.
+CORRIDOR_MAX_TRANSLATION_M = float(os.environ.get('STAGE3_CORRIDOR_MAX_TRANSLATION_M', '8.0'))
+CORRIDOR_MAX_ROTATION_RAD = float(os.environ.get('STAGE3_CORRIDOR_MAX_ROTATION_RAD', '0.25'))
 
 
 def _mat(q, t):
@@ -43,19 +47,19 @@ def configure(node, *, max_age_s=1.0):
     original = node.admitted
     node.raw_admitted = original
 
-    def corrected():
-        sample = original()
+    def apply(sample, max_translation, max_rotation):
+        """Map-frame pose for ``sample`` (unchanged when no fresh/plausible TF)."""
         if sample is None or state['T'] is None or time.monotonic() - state['wall'] > max_age_s:
-            return sample
+            return sample, None, 0.0
         T = state['T']
         R = FLIP @ T[:3, :3] @ FLIP
         t = FLIP @ T[:3, 3]
         # Reject implausibly large corrections to avoid a bad TF destabilizing control.
-        if np.linalg.norm(t) > MAX_TRANSLATION_M:
-            return sample
+        if np.linalg.norm(t) > max_translation:
+            return sample, None, 0.0
         yaw_delta = math.atan2(R[1, 0], R[0, 0])
-        if abs(yaw_delta) > MAX_ROTATION_RAD:
-            return sample
+        if abs(yaw_delta) > max_rotation:
+            return sample, None, 0.0
         pose, vel, tick = sample
         p = R[:2, :2] @ pose[:2] + t[:2]
         out = pose.copy()
@@ -66,6 +70,15 @@ def configure(node, *, max_age_s=1.0):
         v = R @ np.array([vel[0], vel[1], 0.])
         outv = vel.copy()
         outv[0], outv[1] = v[0], v[1]
+        return (out, outv, tick), t, yaw_delta
+
+    def corrected():
+        sample = original()
+        result, t, yaw_delta = apply(sample, MAX_TRANSLATION_M, MAX_ROTATION_RAD)
+        if t is None or sample is None:
+            return sample
+        out, outv, tick = result
+        pose = sample[0]
         now = time.monotonic()
         if trace_file is not None and now - state['trace_wall'] >= 0.5:
             state['trace_wall'] = now
@@ -79,4 +92,9 @@ def configure(node, *, max_age_s=1.0):
             }) + '\n')
         return out, outv, tick
 
+    def corridor_admitted():
+        result, _, _ = apply(original(), CORRIDOR_MAX_TRANSLATION_M, CORRIDOR_MAX_ROTATION_RAD)
+        return result
+
     node.admitted = corrected
+    node.corridor_admitted = corridor_admitted

@@ -79,7 +79,12 @@ def main(*, setup_position=None):
                 raw_state = self.raw_admitted()
             except AttributeError:
                 raw_state = None
-            corridor_state = raw_state if raw_state is not None else state
+            # Prefer the map-frame pose (map->odom applied, e.g. verified Echo
+            # relocalization) for the corridor check; fall back to raw SVIn2.
+            corridor_fn = getattr(self, 'corridor_admitted', None)
+            corridor_state = corridor_fn() if corridor_fn is not None else None
+            if corridor_state is None:
+                corridor_state = raw_state if raw_state is not None else state
             if self.finished is None and self.anchor is not None and corridor_state is not None and not within_corridor(self.anchor, corridor_state[0]):
                 self.abort('survey_corridor_exceeded', position_local=corridor_state[0][:3].tolist())
                 return

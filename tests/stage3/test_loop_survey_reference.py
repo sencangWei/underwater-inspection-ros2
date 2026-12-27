@@ -39,16 +39,29 @@ def test_stable_revisit_repeats_the_approach_and_holds_within_the_same_corridor(
         assert within_corridor(anchor, reference(anchor,t,STABLE_KNOTS))
 
 
-def test_texture_control_changes_only_crate_look(tmp_path):
+def test_texture_control_gives_each_crate_face_its_own_texture(tmp_path):
     scene = tmp_path/'world.scn'
     scene.write_text("<scenario><looks><look name='crate_brown' rgb='1 1 1' roughness='0.85'/>"
-                     "</looks><static name='storage_crate'><dimensions xyz='1 1 4'/></static></scenario>")
-    original = ET.tostring(ET.parse(scene).getroot())
+                     "</looks><static name='storage_crate'><dimensions xyz='1 1 4'/>"
+                     "<world_transform xyz='-3 -2.6 3.9' rpy='0 0 0'/></static></scenario>")
+    crate_before = ET.tostring(ET.parse(scene).getroot().find("./static[@name='storage_crate']"))
     add_crate_texture(scene, tmp_path)
-    altered = ET.parse(scene).getroot()
-    target = altered.find('./looks/look').attrib.pop('texture')
-    assert Path(target).is_file()
-    assert ET.tostring(altered) == original
+    root = ET.parse(scene).getroot()
+    base = root.find("./looks/look[@name='crate_brown']")
+    assert 'texture' not in base.attrib
+    faces = [e for e in root.findall('./static') if e.get('name', '').startswith('crate_face_')]
+    assert len(faces) == 4
+    textures = []
+    for face in faces:
+        look_name = face.find('look').get('name')
+        look = root.find(f"./looks/look[@name='{look_name}']")
+        texture = look.get('texture')
+        assert texture and Path(texture).is_file()
+        textures.append(Path(texture).read_bytes())
+        dims = [float(v) for v in face.find('dimensions').get('xyz').split()]
+        assert abs(dims[0] * dims[1] * dims[2] - 0.004 * 1.0 * 4.0) < 1e-9
+    assert len(set(textures)) == 4
+    assert ET.tostring(root.find("./static[@name='storage_crate']")) == crate_before
 
 
 def test_early_return_reallocates_dwell_without_changing_motion_or_corridor():

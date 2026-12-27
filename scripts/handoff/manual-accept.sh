@@ -58,6 +58,7 @@ docker run -d --rm --init --ipc=shareable --name b0-echo-short \
   -v "$PWD:$work" -w "$work" -e HOME=/tmp -e ROS_HOME=/tmp/ros \
   -e B0_ZUPT="${B0_ZUPT:-1}" \
   -e B0_MIN_RECORD="${B0_MIN_RECORD:-0}" \
+  -e STAGE2_VIO_STATE_TRACE -e STAGE2_VIO_SOLVER_TRACE \
   -e DISPLAY="$DISPLAY" -e SDL_VIDEODRIVER=x11 \
   -v /mnt/wslg/.X11-unix:/tmp/.X11-unix:ro \
   --device /dev/dxg -v /usr/lib/wsl:/usr/lib/wsl:ro \

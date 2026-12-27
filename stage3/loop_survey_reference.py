@@ -46,25 +46,156 @@ LOOP_ROUTES = {
 
 
 def add_crate_texture(scene, snapshot):
-    """Positive control with fixed visual detail, without a geometry change."""
+    """Give each vertical crate face its own fixed texture.
+
+    A Stonefish box maps one texture identically onto every face, so the same
+    pattern on all sides lets visual odometry match features of one crate face
+    onto another around the corner (and drift).  Each vertical face is covered
+    by a 4 mm overlay with its own texture; the collision geometry only grows
+    by 2 mm.
+    """
     from PIL import Image, ImageDraw
 
-    image = Image.new('RGB', (512, 512), (142, 113, 83))
-    draw = ImageDraw.Draw(image)
-    rng = np.random.default_rng(921)
-    for _ in range(260):
-        x, y = rng.integers(0, 512, size=2)
-        w, h = rng.integers(5, 26, size=2)
-        polygon = [(x, y+h//3), (x+w//3, y), (x+w, y+h//5),
-                   (x+w*3//4, y+h), (x+w//3, y+h*3//4)]
-        draw.polygon(polygon, fill=((58, 46, 39) if rng.integers(0, 2) else (192, 169, 132)))
-    texture = snapshot/'crate-wear.png'
-    image.save(texture)
+    def face_image(seed, face_w, face_h, theme):
+        """Aspect-correct multi-scale high-contrast texture for one crate face.
+
+        Large blocks keep contrast at grazing views, dense small blocks give
+        enough corners up close; every face also gets its own big disc+band.
+        """
+        rng = np.random.default_rng(seed)
+        w = 512
+        h = max(128, int(round(w * face_h / face_w)))
+        base = theme['base']
+        image = Image.new('RGB', (w, h), base)
+        draw = ImageDraw.Draw(image)
+        for _ in range(260):
+            x = int(rng.integers(0, w))
+            y = int(rng.integers(0, h))
+            bw = int(rng.integers(24, 90))
+            bh = int(rng.integers(24, 90))
+            color = theme['dark'] if rng.integers(0, 2) else theme['light']
+            draw.rectangle([x, y, min(w - 1, x + bw), min(h - 1, y + bh)], fill=color)
+        for _ in range(2200):
+            x = int(rng.integers(0, w))
+            y = int(rng.integers(0, h))
+            bw = int(rng.integers(4, 14))
+            bh = int(rng.integers(4, 14))
+            color = theme['dark'] if rng.integers(0, 2) else theme['light']
+            draw.rectangle([x, y, min(w - 1, x + bw), min(h - 1, y + bh)], fill=color)
+        # per-face landmark: one large dark disc and one full-width band
+        cx = int(rng.integers(w // 5, 4 * w // 5))
+        cy = int(rng.integers(h // 6, 5 * h // 6))
+        r = int(rng.integers(w // 8, w // 4))
+        draw.ellipse([cx - r, cy - r, cx + r, cy + r], fill=theme['dark'])
+        band = int(rng.integers(h // 8, h - h // 8))
+        half = int(theme['band'])
+        draw.rectangle([0, band - half, w, band + half], fill=theme['band_color'])
+        return image
+
     doc = ET.parse(scene)
-    look = doc.find("./looks/look[@name='crate_brown']")
+    root = doc.getroot()
+    crate = root.find("./static[@name='storage_crate']")
+    if crate is None:
+        raise ValueError('expected storage_crate in scene')
+    look = root.find("./looks/look[@name='crate_brown']")
     if look is None or 'texture' in look.attrib:
         raise ValueError('expected original smooth crate look')
-    look.set('texture', str(texture.resolve()))
+    looks = root.find('./looks')
+    dims = [float(v) for v in crate.find('dimensions').get('xyz').split()]
+    transform = crate.find('world_transform')
+    xyz = [float(v) for v in transform.get('xyz').split()] if transform is not None else [0.0, 0.0, 0.0]
+    rpy_text = transform.get('rpy', '0 0 0') if transform is not None else '0 0 0'
+    if any(abs(float(v)) > 1e-9 for v in rpy_text.split()):
+        raise ValueError('expected axis aligned storage crate')
+    faces = (
+        ('east', (xyz[0] + dims[0] / 2, xyz[1], xyz[2]), (0.004, dims[1], dims[2]),
+         11, {'base': (205, 208, 200), 'dark': (28, 32, 34), 'light': (238, 238, 232),
+              'band': 10, 'band_color': (26, 30, 32)}),
+        ('west', (xyz[0] - dims[0] / 2, xyz[1], xyz[2]), (0.004, dims[1], dims[2]),
+         23, {'base': (188, 196, 190), 'dark': (25, 30, 32), 'light': (232, 234, 228),
+              'band': 18, 'band_color': (250, 250, 245)}),
+        ('north', (xyz[0], xyz[1] + dims[1] / 2, xyz[2]), (dims[0], 0.004, dims[2]),
+         37, {'base': (212, 210, 196), 'dark': (22, 26, 30), 'light': (242, 240, 230),
+              'band': 8, 'band_color': (250, 250, 245)}),
+        ('south', (xyz[0], xyz[1] - dims[1] / 2, xyz[2]), (dims[0], 0.004, dims[2]),
+         53, {'base': (196, 200, 192), 'dark': (26, 30, 34), 'light': (236, 236, 228),
+              'band': 14, 'band_color': (26, 30, 32)}),
+    )
+    index = list(root).index(crate)
+    for offset, (name, center, size, seed, theme) in enumerate(faces, 1):
+        if name in ('east', 'west'):
+            face_w, face_h = dims[1], dims[2]
+        else:
+            face_w, face_h = dims[0], dims[2]
+        texture = snapshot / f'crate-face-{name}.png'
+        face_image(seed, face_w, face_h, theme).save(texture)
+        look_name = f'crate_face_{name}'
+        ET.SubElement(looks, 'look', {
+            'name': look_name, 'rgb': '1 1 1', 'roughness': '0.85',
+            'texture': str(texture.resolve())})
+        decal = ET.Element('static', {'name': f'crate_face_{name}', 'type': 'box'})
+        ET.SubElement(decal, 'dimensions', {'xyz': ' '.join(f'{v:g}' for v in size)})
+        ET.SubElement(decal, 'material', {'name': 'Concrete'})
+        ET.SubElement(decal, 'look', {'name': look_name})
+        ET.SubElement(decal, 'world_transform', {
+            'xyz': ' '.join(f'{v:g}' for v in center), 'rpy': '0 0 0'})
+        root.insert(index + offset, decal)
+    pad = root.find("./static[@name='home_pad']")
+    if pad is not None and pad.find('world_transform') is not None:
+        pdims = [float(v) for v in pad.find('dimensions').get('xyz').split()]
+        pxyz = [float(v) for v in pad.find('world_transform').get('xyz').split()]
+        top_z = pxyz[2] - pdims[2] / 2
+        theme = {'base': (205, 208, 200), 'dark': (24, 28, 30),
+                 'light': (242, 242, 236), 'band': 10, 'band_color': (24, 28, 30)}
+        texture = snapshot / 'pad-top.png'
+        face_image(61, pdims[0], pdims[1], theme).save(texture)
+        ET.SubElement(looks, 'look', {
+            'name': 'pad_top', 'rgb': '1 1 1', 'roughness': '0.7',
+            'texture': str(texture.resolve())})
+        decal = ET.Element('static', {'name': 'home_pad_top', 'type': 'box'})
+        ET.SubElement(decal, 'dimensions', {'xyz': f'{pdims[0]:g} {pdims[1]:g} 0.004'})
+        ET.SubElement(decal, 'material', {'name': 'Concrete'})
+        ET.SubElement(decal, 'look', {'name': 'pad_top'})
+        ET.SubElement(decal, 'world_transform', {
+            'xyz': f'{pxyz[0]:g} {pxyz[1]:g} {top_z:g}', 'rpy': '0 0 0'})
+        root.insert(list(root).index(pad) + 1, decal)
+
+    pipe = root.find("./static[@name='pipeline']")
+    if pipe is not None and pipe.find('world_transform') is not None:
+        dims_el = pipe.find('dimensions')
+        radius = float(dims_el.get('radius'))
+        height = float(dims_el.get('height'))
+        skin = ET.Element('static', {'name': 'pipeline_skin', 'type': 'cylinder'})
+        ET.SubElement(skin, 'dimensions', {
+            'radius': f'{radius + 0.002:g}', 'height': f'{height:g}'})
+        ET.SubElement(skin, 'material', {'name': 'Concrete'})
+        ET.SubElement(skin, 'look', {'name': 'rust_pipe'})
+        ET.SubElement(skin, 'world_transform', dict(pipe.find('world_transform').attrib))
+        root.insert(list(root).index(pipe) + 1, skin)
+
+    for name, seed, face_w_index in (('panel_frame', 71, 1), ('inspection_panel', 83, 1)):
+        obj = root.find(f"./static[@name='{name}']")
+        if obj is None or obj.find('world_transform') is None:
+            continue
+        odims = [float(v) for v in obj.find('dimensions').get('xyz').split()]
+        oxyz = [float(v) for v in obj.find('world_transform').get('xyz').split()]
+        theme = {'base': (196, 200, 192), 'dark': (24, 28, 30), 'light': (240, 240, 234),
+                 'band': 8, 'band_color': (24, 28, 30)}
+        texture = snapshot / f'{name}-front.png'
+        face_image(seed, odims[face_w_index], odims[2], theme).save(texture)
+        look_name = f'{name}_front'
+        ET.SubElement(looks, 'look', {
+            'name': look_name, 'rgb': '1 1 1', 'roughness': '0.7',
+            'texture': str(texture.resolve())})
+        decal = ET.Element('static', {'name': f'{name}_front', 'type': 'box'})
+        ET.SubElement(decal, 'dimensions', {
+            'xyz': f'0.004 {odims[1]:g} {odims[2]:g}'})
+        ET.SubElement(decal, 'material', {'name': 'Concrete'})
+        ET.SubElement(decal, 'look', {'name': look_name})
+        ET.SubElement(decal, 'world_transform', {
+            'xyz': f'{oxyz[0] - odims[0] / 2:g} {oxyz[1]:g} {oxyz[2]:g}', 'rpy': '0 0 0'})
+        root.insert(list(root).index(obj) + 1, decal)
+
     doc.write(scene, encoding='utf-8', xml_declaration=True)
 
 

@@ -631,9 +631,14 @@ def main():
         sonar_native = bringup.estimator('svini2_sonar_factors')
         optimized_native = bringup.estimator('svini2_optimized')
         if (sonar_hardware.profile_capabilities(options.sonar_profile).get('svini2_sonar_factors')
-                and options.sonar_factors != 'off' and sonar_native is not None):
+                and sonar_native is not None):
+            # Use the patched Echo-capable SVIn2 binary even with
+            # --sonar-factors off: it is the only build with the 100 Hz
+            # IMU-propagated state (needed for the 250 ms feedback age
+            # contract); the sonar factors themselves are switched by the
+            # snapshot YAML (isSonarUsed) and the B0_SVIN2_ECHO_SONAR env.
             runner.NATIVE = sonar_native
-            print(f'native SVIn2 sonar-factors: {sonar_native}', flush=True)
+            print(f'native SVIn2 Echo binary: {sonar_native}', flush=True)
         elif optimized_native is not None:
             runner.NATIVE = optimized_native
             print(f'native SVIn2 optimized: {optimized_native}', flush=True)
@@ -877,8 +882,10 @@ def main():
         apply_water_jerlov(directory, options.water_jerlov)
         if options.no_water_particles:
             disable_water_particles(directory)
-        if (options.svin2_imu_propagated_state and sonar_factors_supported
-                and options.sonar_factors != 'off'):
+        # IMU-propagated 100 Hz state is what keeps the feedback age far below
+        # the 250 ms contract; it must not depend on the in-estimator sonar
+        # factors (--sonar-factors off used to disable it as a side effect).
+        if options.svin2_imu_propagated_state and sonar_factors_supported:
             enable_imu_propagated_state(directory)
         if options.native_fls_orbit:
             app = directory/'svin2-application.yaml'
@@ -1126,7 +1133,7 @@ def main():
             shutil.copy2(options.x_hold_replay_build,directory/'x-hold-replay-build.json')
             (directory/'x-hold-replay-settings.json').write_text(json.dumps(X_HOLD_REPLAY_SETTINGS,indent=2)+'\n')
 
-    cpu_groups = {'pilot':'0,1', 'router':'0,1', 'svin2':'2-11', 'rtabmap':'14-19', 'bag':'12,13', 'stonefish':'12,13', 'graph':'12,13', 'opti_acoustic':'12,13', 'probability_map':'18,19', 'echo_pose_graph':'12,13', 'unified_map_tf':'12,13', 'stage3_inputs':'12,13', 'stage3_observer':'12,13', 'allocator':'12,13', 'clock':'12,13', 'nav2_planner':'12,13', 'nav2_lifecycle':'12,13', 'nav2_replanner':'12,13'}
+    cpu_groups = {'pilot':'0,1', 'router':'0,1', 'svin2':'2-11', 'rtabmap':'14-19', 'bag':'12,13', 'stonefish':'12,13', 'graph':'12,13', 'opti_acoustic':'12,13', 'probability_map':'18,19', 'echo_pose_graph':'16,17', 'unified_map_tf':'12,13', 'stage3_inputs':'12,13', 'stage3_observer':'12,13', 'allocator':'12,13', 'clock':'12,13', 'nav2_planner':'12,13', 'nav2_lifecycle':'12,13', 'nav2_replanner':'12,13'}
 
     def pin_cpus(label, argv):
         if not options.cpu_isolate:

@@ -722,7 +722,8 @@ def main(argv: list[str] | None = None) -> int:
         config = replace(
             base, relocalization_enabled=True,
             correction_max_translation_m=max(
-                base.correction_max_translation_m, base.reloc_max_translation_m + 0.5),
+                base.correction_max_translation_m,
+                max(base.reloc_max_translation_m, base.reloc_max_global_translation_m) + 0.5),
             correction_max_rotation_rad=max(
                 base.correction_max_rotation_rad, base.reloc_max_rotation_rad + 0.1),
         )
