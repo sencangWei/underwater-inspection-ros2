@@ -94,14 +94,14 @@ class EchoPoseGraphConfig:
     reloc_icp_max_step_m: float = 0.50
     reloc_icp_max_yaw_step_rad: float = 0.10
     reloc_verify_gate_m: float = 0.12
-    reloc_min_inlier_fraction: float = 0.50
-    reloc_max_median_residual_m: float = 0.05
+    reloc_min_inlier_fraction: float = 0.62
+    reloc_max_median_residual_m: float = 0.035
     reloc_min_translation_m: float = 0.25
-    reloc_min_improvement: float = 0.15
+    reloc_min_improvement: float = 0.25
     reloc_max_translation_m: float = 4.5
     # Fallback when the local/wide search finds nothing (very large drift):
     # exhaustive absolute-pose search over the whole Echo map extent.
-    reloc_global_fallback: bool = True
+    reloc_global_fallback: bool = False
     reloc_global_step_m: float = 0.50
     reloc_global_yaw_step_rad: float = radians(10.0)
     reloc_global_refine_radius_m: float = 0.45

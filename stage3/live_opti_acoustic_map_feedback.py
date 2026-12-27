@@ -21,7 +21,7 @@ MAX_TRANSLATION_M = float(os.environ.get('STAGE3_MAP_FEEDBACK_MAX_TRANSLATION_M'
 MAX_ROTATION_RAD = float(os.environ.get('STAGE3_MAP_FEEDBACK_MAX_ROTATION_RAD', '0.10'))
 # Corridor safety is evaluated in the map frame: accept larger verified
 # map->odom corrections (e.g. Echo relocalization) than control does.
-CORRIDOR_MAX_TRANSLATION_M = float(os.environ.get('STAGE3_CORRIDOR_MAX_TRANSLATION_M', '8.0'))
+CORRIDOR_MAX_TRANSLATION_M = float(os.environ.get('STAGE3_CORRIDOR_MAX_TRANSLATION_M', '3.0'))
 CORRIDOR_MAX_ROTATION_RAD = float(os.environ.get('STAGE3_CORRIDOR_MAX_ROTATION_RAD', '0.25'))
 
 
