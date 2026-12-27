@@ -207,8 +207,9 @@ def patch_pilot_feedback(source):
                         r"2"
                         r"(\*NS or self\.tick-self\.started>)"
                         r"(\d+\*NS:)")
-    recovery_new = (r"\1(8 if (globals().get('NAV_ROUTE') is not None and "
-                    r"getattr(globals().get('NAV_ROUTE'),'GOAL_HOLD_LOCAL',None) is not None) "
+    recovery_new = (r"\1(8 if (os.environ.get('STAGE3_LIVE_MANUAL')=='1' or "
+                    r"(globals().get('NAV_ROUTE') is not None and "
+                    r"getattr(globals().get('NAV_ROUTE'),'GOAL_HOLD_LOCAL',None) is not None)) "
                     r"else 2)\2\3")
     source, count = re.subn(recovery_pattern, recovery_new, source, count=1)
     if count != 1:

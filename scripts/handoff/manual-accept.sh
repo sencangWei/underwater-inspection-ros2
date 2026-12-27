@@ -57,6 +57,7 @@ docker run -d --rm --init --ipc=shareable --name b0-echo-short \
   --shm-size=1g --user "$(id -u):$(id -g)" \
   -v "$PWD:$work" -w "$work" -e HOME=/tmp -e ROS_HOME=/tmp/ros \
   -e B0_ZUPT="${B0_ZUPT:-1}" \
+  -e B0_MIN_RECORD="${B0_MIN_RECORD:-0}" \
   -e DISPLAY="$DISPLAY" -e SDL_VIDEODRIVER=x11 \
   -v /mnt/wslg/.X11-unix:/tmp/.X11-unix:ro \
   --device /dev/dxg -v /usr/lib/wsl:/usr/lib/wsl:ro \
@@ -75,7 +76,7 @@ P=\"\$PWD/.local/stage3-humble/root\"
 export PYTHONPATH=\"\$P/opt/ros/humble/lib/python3.10/site-packages:\$P/opt/ros/humble/local/lib/python3.10/dist-packages:\${PYTHONPATH:-}\"
 export LD_LIBRARY_PATH=\"\$P/opt/ros/humble/lib:\$P/opt/ros/humble/lib/x86_64-linux-gnu:\$P/usr/lib/x86_64-linux-gnu:\$PWD/.local/stage2-svin2-acceptance/build:\$LD_LIBRARY_PATH\"
 export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONUNBUFFERED=1
-python3 stage3/run_b0_live_opti_acoustic.py $out --domain $domain --sonar-profile echo_omniscan3d --octomap-raytracing --record-truth --manual --manual-seconds ${B0_MANUAL_SECONDS:-600} --blind-goal 7.0 0.2 --nav-volume $vol --global-map-backend sonar_graph --water-jerlov 0.10 --rtabmap-memory-thr 0 --rtabmap-time-thr 0 ${extra[*]:-}" >/dev/null
+python3 stage3/run_b0_live_opti_acoustic.py $out --domain $domain --sonar-profile echo_omniscan3d --octomap-raytracing --record-truth --manual --manual-seconds ${B0_MANUAL_SECONDS:-600} --blind-goal 7.0 0.2 --nav-volume $vol --global-map-backend sonar_graph --water-jerlov 0.10 --cpu-isolate ${extra[*]:-}" >/dev/null
 if [ "${B0_KEEP_RAW:-0}" != 1 ]; then
   ( docker wait b0-echo-short >/dev/null 2>&1 || true; rm -rf "$PWD/$out/raw" ) >/dev/null 2>&1 &
 fi
