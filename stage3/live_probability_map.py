@@ -120,7 +120,7 @@ class ProbabilityMapNode(Node):
         self.grid_pub = self.create_publisher(OccupancyGrid, '/b0/probability_grid', 1)
 
         self.cloud_buf = deque()
-        self.seen = {}                # accumulated display voxels (map frame)
+        self.seen = {}                # accumulated display voxels (odom frame)
         self.last_cloud = 0.0
         self.last_snap = 0.0
         self.period = float(period)
@@ -181,12 +181,6 @@ class ProbabilityMapNode(Node):
         f = (stamp - lo) / float(hi - lo)
         rot = Slerp([0., 1.], Rotation.from_quat([r0.as_quat(), r1.as_quat()]))(f)
         return p0 + (p1 - p0) * f, rot
-
-    def _map_frame(self):
-        # stage3_odom -> stage3_map correction (identity until the first TF)
-        if self.map_tf is None:
-            return np.eye(3), np.zeros(3)
-        return self.map_tf
 
     def on_stereo(self, side, kind, msg):
         stamp = int(msg.header.stamp.sec) * 1_000_000_000 + int(msg.header.stamp.nanosec)
@@ -284,10 +278,6 @@ class ProbabilityMapNode(Node):
             center = p + q.apply(FLIP.apply(self.mount.position))
             rotation = q * FLIP * self.mount.rotation
             xyz = rotation.apply(xyz_sensor) + center
-            R, t = self._map_frame()
-            xyz = xyz @ R.T + t
-            center = R @ center + t
-            rotation = Rotation.from_matrix(R @ rotation.as_matrix())
             inside = self._inside(xyz)
             xyz = xyz[inside]
             colors = left[v[inside], u[inside]]
@@ -325,14 +315,8 @@ class ProbabilityMapNode(Node):
                 max_range=min(spec.range_max, FLS_FREE_MAX_RANGE))
             if len(ends):
                 ends = self._clip_to_volume(center, ends)
-            R, t = self._map_frame()
-            center = R @ center + t
-            if len(hits):
-                hits = hits @ R.T + t
-            if len(ends):
-                ends = ends @ R.T + t
             self.volume.observe(stamp, self.epoch, center, hits, ends, sonar=True)
-            self.volume.record_center(stamp, self.epoch, R @ p + t)
+            self.volume.record_center(stamp, self.epoch, p)
             self.counts['fls_frames'] += 1
             if len(hits):
                 self.cloud_buf.append((stamp, hits.astype('<f4'),
@@ -352,9 +336,6 @@ class ProbabilityMapNode(Node):
 
     def snapshot(self):
         _, p, q = self.last_body
-        R, t = self._map_frame()
-        p = R @ p + t
-        q = Rotation.from_matrix(R) * q
         try:
             grid = local_grid(self.volume, p, p + q.apply(np.array([1., 0., 0.])))
         except Exception:
@@ -400,7 +381,7 @@ class ProbabilityMapNode(Node):
 
     def _publish_occupied(self, centers, res):
         marker = Marker()
-        marker.header.frame_id = MAP
+        marker.header.frame_id = ODOM
         marker.header.stamp = self.get_clock().now().to_msg()
         marker.ns = 'probability_map'
         marker.id = 0
@@ -419,7 +400,11 @@ class ProbabilityMapNode(Node):
     def _publish_nav_grid(self, centers, body_z):
         res = 0.1
         slab = centers[np.abs(centers[:, 2] - body_z) <= SLAB_HALF] if len(centers) else centers
-        pts = slab  # ProbabilityMap is stored in the stage3_map frame
+        if self.map_tf is not None:
+            R, t = self.map_tf
+            pts = slab @ R.T + t if len(slab) else slab
+        else:
+            pts = slab
         msg = OccupancyGrid()
         msg.header.frame_id = MAP
         msg.header.stamp = self.get_clock().now().to_msg()
@@ -461,7 +446,7 @@ class ProbabilityMapNode(Node):
         pts.view('u4')[:, 3] = rgb[idx]
         msg = PointCloud2()
         h = Header()
-        h.frame_id = MAP
+        h.frame_id = ODOM
         h.stamp = self.get_clock().now().to_msg()
         msg.header = h
         msg.height = 1
