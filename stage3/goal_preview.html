@@ -255,9 +255,10 @@ function draw(){
   if(!scene)return
   const w=view.width,h=view.height
   const side=planning?document.querySelector('aside').offsetWidth+35:0
+  const span=Math.max(scene.limit[0]-scene.origin[0],scene.limit[1]-scene.origin[1])
   cx=(w-side)/2
   cy=planning?h*.5:h*.5+15
-  scale=planning?Math.min((w-side)/7.8,(h-125)/7.2)*zoom:Math.min(w/5.65,(h-36)/6.5)
+  scale=planning?Math.min((w-side)/(span+1.4),(h-125)/(span+1.4))*zoom:Math.min(w/(span+0.6),(h-36)/(span+0.6))
   ctx.clearRect(0,0,w,h)
   const z=planning?-($('depth').valueAsNumber||-scene.body[2]):scene.body[2]
   cellsAt(z)
