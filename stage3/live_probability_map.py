@@ -219,8 +219,10 @@ class ProbabilityMapNode(Node):
                 if img.encoding != 'rgb8' or (img.width, img.height) != (info.width, info.height):
                     raise ValueError('unexpected stereo image')
             if self.matcher_pool is not None:
-                # Bound queued image pairs to the same depth as the ROS input.
-                if sum(channel for _, channel in self.pending) >= 30:
+                # Full-resolution matching can take longer than one camera period.
+                # Keep only one in flight so old images cannot starve sonar and planning.
+                if any(channel and not payload[0].done()
+                       for (_, channel), payload in self.pending.items()):
                     self.counts['stereo_dropped'] += 1
                     return
                 packet = self.matcher_pool.submit(self._match_pair, packet, k)

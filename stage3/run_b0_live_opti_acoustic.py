@@ -22,7 +22,7 @@ from contour_survey_reference import CONTACTS, ROOT
 from live_opti_acoustic_survey_reference import RECOVERY_DEADLINE_S
 from run_b0_contour_survey import PROFILE, SOURCE
 from run_b0_live_rtabmap import DERIVED, PRIVATE_TF, RUNTIME, map_config_for, mapping_jobs, runtime_environment
-from run_b0_multiview_survey import verified_paced_simulator
+from run_b0_multiview_survey import apply_demo_stereo, verified_paced_simulator
 
 
 HERE = Path(__file__).resolve().parent
@@ -268,6 +268,12 @@ def disable_water_particles(conf):
     tree.write(world, encoding='utf-8', xml_declaration=True)
 
 
+def configure_live_sensors(conf):
+    # Keep the simulated cameras and SVIn2 intrinsics at the same native raster.
+    apply_demo_stereo(conf, budget=False)
+    industrial_imu.configure(conf)
+
+
 def enable_imu_propagated_state(conf):
     """Publish IMU-propagated SVIn2 state at IMU rate with covariance snapshot."""
     app = Path(conf) / 'svin2-application.yaml'
@@ -502,6 +508,7 @@ def main():
     corner_anchor_enabled = options.box_entry_corner_anchor or corner_transfer_enabled
     entry_trace = options.box_entry_trace or entry_dither or entry_overlap or corner_anchor_enabled
     raw_only = options.box_focus_revisit or options.box_two_face_revisit or entry_trace
+    industrial_live = options.imu_profile == 'industrial' and not raw_only
     resolve_global_map_backend(options)
     unknown = options.unknown_goal
     if options.checked_launch and (unknown is None or options.moving_obstacle):
@@ -652,7 +659,7 @@ def main():
         if (sonar_hardware.profile_capabilities(options.sonar_profile).get('svini2_sonar_factors')
                 and sonar_native is not None):
             # Use the patched Echo-capable SVIn2 binary even with
-            # --sonar-factors off: it is the only build with the 100 Hz
+            # --sonar-factors off: it is the only build with the high-rate
             # IMU-propagated state (needed for the 250 ms feedback age
             # contract); the sonar factors themselves are switched by the
             # snapshot YAML (isSonarUsed) and the B0_SVIN2_ECHO_SONAR env.
@@ -904,7 +911,7 @@ def main():
         apply_water_jerlov(directory, options.water_jerlov)
         if options.no_water_particles:
             disable_water_particles(directory)
-        # IMU-propagated 100 Hz state is what keeps the feedback age far below
+        # IMU-propagated state is what keeps the feedback age far below
         # the 250 ms contract; it must not depend on the in-estimator sonar
         # factors (--sonar-factors off used to disable it as a side effect).
         if options.svin2_imu_propagated_state and sonar_factors_supported:
@@ -932,8 +939,8 @@ def main():
     association_range_gate_m: 0.11573146292585171
 '''
             app.write_text(text)
-        if options.imu_profile == 'industrial' and not raw_only:
-            industrial_imu.configure(directory)
+        if industrial_live:
+            configure_live_sensors(directory)
         if options.crate_texture_control:
             from loop_survey_reference import add_crate_texture
             add_crate_texture(directory/'world.scn', directory)
@@ -1282,6 +1289,8 @@ def main():
         if label=='allocator':
             env['B0_ROBOT_SCENE']=str(output/'config_snapshot/robot.scn')
         if label=='stonefish':
+            if industrial_live:
+                argv = [*argv[:3], str(float(industrial_imu.PROFILE['physics_hz'])), *argv[4:]]
             # The phase-2 main sets STAGE1_CAPTURE_ONLY=1 in os.environ for
             # bag-only trials; live runs with operators need the Stonefish
             # spectator window actually rendered.

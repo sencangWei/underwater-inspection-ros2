@@ -266,16 +266,24 @@ def test_stereo_worker_preserves_source_stamp_and_rejects_failed_match():
             volume=SimpleNamespace(stereo=lambda stamp, *a, **kw: calls.append(stamp)))
         m._queue = lambda *a: ProbabilityMapNode._queue(m, *a)
         m._apply_stereo = lambda *a: ProbabilityMapNode._apply_stereo(m, *a)
-        for sec in (1, 2):
+        from concurrent.futures import Future, wait
+        for sec in (1, 2, 3):
+            # A saturated matcher must not queue seconds of stale images.
+            if sec == 3:
+                busy = Future()
+                m.pending[(2_900_000_000, 1)] = (busy, ())
             stamp = SimpleNamespace(sec=sec, nanosec=123)
             msg = SimpleNamespace(header=SimpleNamespace(stamp=stamp), bad=sec==2,
                                   width=12, height=12, encoding='rgb8', p=[12,0,6,0,0,12,6])
             for side in ('left', 'right'):
                 for kind in ('info', 'image'):
                     ProbabilityMapNode.on_stereo(m, side, kind, msg)
+            if sec < 3:
+                wait([m.pending[(sec*10**9+123, 1)][0]])
+        assert (3_000_000_123, 1) not in m.pending
         assert not calls
         m.latest_stamp = 2_500_000_000
         ProbabilityMapNode.flush_pending(m)
         assert calls == [1_000_000_123]
         assert m.stereo_stamp == calls[0]
-        assert m.counts['stereo_dropped'] == 1
+        assert m.counts['stereo_dropped'] == 2

@@ -2,7 +2,7 @@
 
 This is a simulation profile, not a hardware calibration.  It replaces the
 legacy generic white-noise Stonefish IMU with an ADIS16495-class reference:
-100 Hz, low gyro/accelerometer noise density and tight initial bias priors.
+200 Hz, low gyro/accelerometer noise density and tight initial bias priors.
 """
 
 import json
@@ -14,8 +14,8 @@ from xml.etree import ElementTree as ET
 PROFILE = dict(
     name='industrial_adis16495_class',
     description='ADIS16495-class industrial IMU simulation profile (not hardware calibration)',
-    rate_hz=100,
-    physics_hz=100,
+    rate_hz=200,
+    physics_hz=200,
     # Continuous noise densities: 0.0022 deg/s/sqrt(Hz) and ~4 ug/sqrt(Hz).
     sigma_g_c=0.0022 * math.pi / 180.0,
     sigma_a_c=4.0e-5,

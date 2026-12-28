@@ -355,3 +355,30 @@ def test_pillar_orientation_probe_is_isolated(monkeypatch, capsys, extra, reason
         main()
     assert error.value.code == 2
     assert reason in capsys.readouterr().err
+
+
+def test_industrial_navigation_uses_720p_and_200hz(tmp_path):
+    import industrial_imu
+    import run_b0_live_opti_acoustic as live
+    (tmp_path/'condition.yaml').write_text('camera_profile: 480p\n')
+    (tmp_path/'sensor-profile.json').write_text('{}')
+    robot = tmp_path/'robot.scn'
+    robot.write_text('<robot><sensor type="imu" rate="50"><noise/></sensor>'+''.join(
+        f'<sensor name="camera_{side}"><specs resolution_x="640" resolution_y="480" '
+        'horizontal_fov="75" /></sensor>' for side in ('left', 'right'))+'</robot>')
+    app = tmp_path/'svin2-application.yaml'
+    app.write_text((PHASE2/'sim-intended-imu-density.yaml').read_text())
+    live.configure_live_sensors(tmp_path)
+    manifest = json.loads((tmp_path/'sensor-profile.json').read_text())
+    assert manifest['imu_hz'] == manifest['physics_hz'] == 200
+    imu = ET.parse(robot).find('.//sensor[@type="imu"]')
+    assert float(imu.get('rate')) == 200
+    for field, key in [('angular_velocity','sigma_g_c'), ('linear_acceleration','sigma_a_c')]:
+        sample = np.fromstring(imu.find('noise').get(field), sep=' ')
+        assert sample.shape == (3,)
+        assert np.allclose(sample, industrial_imu.PROFILE[key]*np.sqrt(200))
+    data = app.read_text()
+    assert 'imu_rate: 200\n' in data
+    assert data.count('image_dimension: [1280, 720]') == 2
+    assert 'resizeFactor: 1.0' in data
+    assert not (tmp_path/'demo_estimator_budget.json').exists()
