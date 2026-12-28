@@ -2,9 +2,8 @@
 """Build an isolated SVIn2 binary with Echo/Omniscan3D native sonar factors.
 
 The binary is built from the verified acceptance source tree plus the
-optimized build objects, replacing only Subscriber.cpp.o (new sonar image
-subscriptions) and Estimator.cpp.o (native sonar map-plane factors).  The
-original source/build tree is not modified.
+optimized build objects. Rebuild Map and its consumers with a shared
+residual index layout, leaving the acceptance tree unchanged.
 """
 
 import hashlib
@@ -57,9 +56,26 @@ def flags(path):
     return opts
 
 
+def prepare_map_header(ceres, out):
+    # Some acceptance trees have the fast index in Map.hpp only. Preserve
+    # the implementation in Map.cpp, including its residual iteration order.
+    header = Path('okvis/ceres/Map.hpp')
+    text = (ceres / 'include' / header).read_text()
+    source = (ceres / 'src/Map.cpp').read_text()
+    legacy = 'std::unordered_multimap<uint64_t, ResidualBlockSpec>'
+    indexed = 'std::unordered_map<uint64_t, std::unordered_map<::ceres::ResidualBlockId, ResidualBlockSpec> >'
+    if 'id2ResidualBlock_Multimap_.equal_range(' in source:
+        text = text.replace(indexed + ' Id2ResidualBlock_Multimap;',
+                            legacy + ' Id2ResidualBlock_Multimap;')
+    local = out / 'include' / header
+    local.parent.mkdir(parents=True, exist_ok=True)
+    local.write_text(text)
+    return local
+
+
 def compile_cpp(cpp, obj, flags_path, out, defs=()):
     opts = flags(flags_path)
-    extra = [ROOT / '.local/sched-deps/root/usr/include',
+    extra = [out / 'include', ROOT / '.local/sched-deps/root/usr/include',
              ROOT / '.local/stage3-humble/root/usr/include',
              ROOT / '.local/stage3-humble/root/usr/include/pcl-1.12',
              ROOT / 'install/include/b0_msgs']
@@ -268,6 +284,8 @@ def build():
     obuild = ROOT / '.local/okvis-optimized/build'
     if not (obuild / 'CMakeFiles/okvis_node.dir/link.txt').is_file():
         raise SystemExit('missing optimized SVIn2 build tree')
+    ceres = accept / 'src/okvis_ros/okvis/okvis_ceres'
+    map_header = prepare_map_header(ceres, out)
     (out / 'sonar_geometry.hpp').write_text(geometry_header())
 
     cpp = out / 'Subscriber.cpp'
@@ -282,10 +300,12 @@ def build():
     subprocess.run(['patch', '--batch', '-o', str(out / 'stage2_square_root_covariance.hpp'),
                     str(accept / 'src/okvis_ros/okvis/okvis_ceres/src/stage2_square_root_covariance.hpp')],
                    input=(ROOT / 'patches/okvis_dense_marginal_qr.patch').read_bytes(), check=True)
-    compile_cpp(cpp, out / 'Estimator.cpp.o',
-                obuild / 'okvis/okvis_ceres/CMakeFiles/okvis_ceres.dir/flags.make', out)
+    ceres_flags = obuild / 'okvis/okvis_ceres/CMakeFiles/okvis_ceres.dir/flags.make'
+    compile_cpp(ceres / 'src/Map.cpp', out / 'Map.cpp.o', ceres_flags, out)
+    compile_cpp(cpp, out / 'Estimator.cpp.o', ceres_flags, out)
     shutil.copyfile(obuild / 'okvis/okvis_ceres/libokvis_ceres.a', out / 'libokvis_ceres.a')
-    subprocess.run(['ar', 'rs', str(out / 'libokvis_ceres.a'), str(out / 'Estimator.cpp.o')], check=True)
+    subprocess.run(['ar', 'rs', str(out / 'libokvis_ceres.a'),
+                    str(out / 'Map.cpp.o'), str(out / 'Estimator.cpp.o')], check=True)
 
     cpp = out / 'ThreadedKFVio.cpp'
     cpp.write_text(patch_threaded(
@@ -359,6 +379,8 @@ def build():
     subprocess.run(mapped, cwd=obuild, check=True)
     meta = dict(binary=str(target), sha256=sha(target),
                 subscriber_sha256=sha(out / 'Subscriber.cpp'),
+                map_header_sha256=sha(map_header),
+                map_source_sha256=sha(ceres / 'src/Map.cpp'),
                 estimator_sha256=sha(out / 'Estimator.cpp'),
                 threaded_kfvio_sha256=sha(out / 'ThreadedKFVio.cpp'),
                 okvis_node_sha256=sha(out / 'okvis_node.cpp'),
