@@ -362,6 +362,26 @@ class ProbabilityMapNode(Node):
             self.last_dump = time.monotonic()
             self.dump_full()
 
+    def _map_frame_grid(self, full):
+        """Measured 3-D navigation state (-1 unknown, 0 free, 1 occupied) in
+        stage3_map: the odometry-frame volume moved by the live map correction."""
+        origin = np.asarray(self.volume.origin, dtype=float)
+        idx = np.argwhere(full != -1)
+        if not len(idx):
+            return None, None
+        states = full[idx[:, 0], idx[:, 1], idx[:, 2]].astype(np.int8)
+        pts = origin + (idx + 0.5) * 0.1
+        if self.map_tf is not None:
+            R, t = self.map_tf
+            pts = pts @ R.T + t
+        lo = np.floor(pts.min(axis=0) / 0.1) * 0.1
+        hi = np.floor(pts.max(axis=0) / 0.1) * 0.1
+        shape = tuple(int(v) for v in (np.round((hi - lo) / 0.1) + 1))
+        ijk = np.floor((pts - lo) / 0.1).astype(int)
+        grid = np.full(shape, -1, dtype=np.int8)
+        np.maximum.at(grid, (ijk[:, 0], ijk[:, 1], ijk[:, 2]), states)
+        return grid, lo
+
     def dump_full(self):
         """Whole-volume ProbabilityMap snapshot + truth/odometry samples."""
         try:
@@ -369,11 +389,18 @@ class ProbabilityMapNode(Node):
             occ = np.argwhere(full == 1)
             centers = np.asarray(self.volume.origin) + (occ + 0.5) * 0.1
             arr = np.asarray(self.truth_samples, dtype=np.float64).reshape(-1, 7)
+            grid, grid_origin = None, None
+            try:
+                grid, grid_origin = self._map_frame_grid(full)
+            except Exception:
+                pass
             self.dump.parent.mkdir(parents=True, exist_ok=True)
             tmp = self.dump.with_suffix('.tmp.npz')
+            extra = ({'grid_state': grid, 'grid_origin': grid_origin, 'grid_step': 0.1}
+                     if grid is not None else {})
             np.savez_compressed(tmp, centers=centers.astype('<f4'),
                                 origin=np.asarray(self.volume.origin),
-                                step=0.1, truth=arr)
+                                step=0.1, truth=arr, **extra)
             tmp.replace(self.dump)
             self.counts['full_occupied'] = int(len(centers))
         except Exception:

@@ -16,38 +16,80 @@ track = []
 host = '127.0.0.1:18753'
 
 
+GOAL_CLEARANCE_M = 0.60   # Nav2 lethal radius (robot_radius 0.55) plus margin
+
+
 def live_route(grid, parts):
-    """Straight-line preview on the live stage3_map grid (manual web chain)."""
+    """Straight-line preview on the live ProbabilityMap grid (stage3_map)."""
     x, y, d = (float(v) for v in parts)
     step = float(grid['resolution'])
     origin = np.asarray(grid['origin'], dtype=float)
-    state = grid['state']
+    state = np.asarray(grid['state'])
     body = np.asarray(grid['body'], dtype=float)
-    shape = state.shape
+    nx, ny, nz = state.shape
+    k = int(np.floor((-d - origin[2]) / step))
 
-    def free(px, py):
+    def slice_state(px, py):
         ix = int((px - origin[0]) // step)
         iy = int((py - origin[1]) // step)
-        return 0 <= ix < shape[0] and 0 <= iy < shape[1] and int(state[ix, iy, 0]) == 0
+        if not (0 <= ix < nx and 0 <= iy < ny):
+            return None
+        return int(state[ix, iy, k]) if 0 <= k < nz else -1
 
-    inside = (origin[0] <= x < origin[0] + shape[0] * step
-              and origin[1] <= y < origin[1] + shape[1] * step and d > 0)
+    nav = grid.get('nav')
+    nav_origin = grid.get('nav_origin')
+    nav_res = float(grid['nav_res']) if 'nav_res' in grid else 0.0
+
+    def nav_blocked(px, py):
+        if nav is None:
+            return False
+        ix = int((px - nav_origin[0]) // nav_res)
+        iy = int((py - nav_origin[1]) // nav_res)
+        if not (0 <= iy < nav.shape[0] and 0 <= ix < nav.shape[1]):
+            return True
+        return bool(nav[iy, ix])
+
+    def nav_clear(px, py):
+        if nav is None:
+            return True
+        rc = int(np.ceil(GOAL_CLEARANCE_M / nav_res))
+        ix = int((px - nav_origin[0]) // nav_res)
+        iy = int((py - nav_origin[1]) // nav_res)
+        if not (rc <= ix < nav.shape[1] - rc and rc <= iy < nav.shape[0] - rc):
+            return False
+        yy, xx = np.mgrid[-rc:rc + 1, -rc:rc + 1]
+        win = nav[iy - rc:iy + rc + 1, ix - rc:ix + rc + 1]
+        return not bool(np.any(win[(xx * nav_res) ** 2 + (yy * nav_res) ** 2
+                                   <= GOAL_CLEARANCE_M ** 2]))
+
+    inside = (origin[0] <= x < origin[0] + nx * step
+              and origin[1] <= y < origin[1] + ny * step
+              and 0 <= k < nz and d > 0)
     target = [x, y, -d]
     start = [float(body[0]), float(body[1]), -d]
-    blocked = [False, not (inside and free(x, y))]
+    cell = slice_state(x, y) if inside else None
+    target_bad = (not inside or cell == 1 or nav_blocked(x, y) or not nav_clear(x, y))
+    blocked = [False, target_bad]
     path = []
     length = None
-    if not blocked[1]:
+    if not target_bad:
         dist = float(np.hypot(x - body[0], y - body[1]))
-        n = max(2, int(dist / step) + 1)
-        pts = [[body[0] + (x - body[0]) * k / n, body[1] + (y - body[1]) * k / n, -d]
-               for k in range(n + 1)]
+        n = max(2, int(dist / (step * 0.5)) + 1)
+        pts = [[body[0] + (x - body[0]) * i / n, body[1] + (y - body[1]) * i / n, -d]
+               for i in range(n + 1)]
         # The robot's own cell is often still unknown; ignore the 0.25 m around it.
-        if all(free(p[0], p[1]) for p in pts
-               if np.hypot(p[0] - body[0], p[1] - body[1]) >= 0.25):
+        samples = [pt for pt in pts if np.hypot(pt[0] - body[0], pt[1] - body[1]) >= 0.25]
+        cells = [slice_state(pt[0], pt[1]) for pt in samples]
+        if not any(c == 1 or nav_blocked(pt[0], pt[1]) for c, pt in zip(cells, samples)):
             path = pts
             length = dist
-    return dict(path=path, endpoints=[start, target], strict_path=bool(path),
+            strict = all(c == 0 and nav_clear(pt[0], pt[1])
+                         for c, pt in zip(cells, samples))
+        else:
+            strict = False
+    else:
+        strict = False
+    return dict(path=path, endpoints=[start, target], strict_path=bool(path and strict),
                 length_m=length, blocked_endpoints=blocked, stamp=int(grid['stamp']))
 
 
@@ -63,10 +105,15 @@ def snapshot():
         body = f['body'].tolist()
         if not track or np.linalg.norm(np.subtract(track[-1],body))>.015:
             track.append(body)
-        return dict(body=body,front=f['front'].tolist(),origin=origin.tolist(),
-                    limit=(origin+step*np.array(grid.shape)).tolist(),step=step,
-                    shape=grid.shape,track=track[-500:],stamp=str(f['stamp']),
-                    data=base64.b64encode(grid.tobytes()).decode())
+        out = dict(body=body,front=f['front'].tolist(),origin=origin.tolist(),
+                   limit=(origin+step*np.array(grid.shape)).tolist(),step=step,
+                   shape=grid.shape,track=track[-500:],stamp=str(f['stamp']),
+                   data=base64.b64encode(grid.tobytes()).decode())
+        if 'plan' in f:
+            out['plan'] = f['plan'].tolist()
+        if 'goal' in f:
+            out['goal'] = f['goal'].tolist()
+        return out
 
 
 class Web(BaseHTTPRequestHandler):

@@ -264,12 +264,14 @@ function draw(){
   if(!topView)volume()
   line(scene.track,'#f2fbff',planning?2.6:1.6)
   if(result?.path.length)line([scene.body,...result.path],result.strict_path?mint:amber,3,[8,5])
-  if(target){
-    if(planning)mark(target,'目标 A',amber)
+  if(scene.plan?.length>1)line(scene.plan,'#4cf0de',2.4)
+  const goal=target||(scene.goal&&[scene.goal[0],scene.goal[1],scene.body[2]])
+  if(goal){
+    if(planning)mark(goal,'目标 A',amber)
     else{
       ctx.fillStyle=amber
       ctx.beginPath()
-      ctx.arc(...project(target),4,0,Math.PI*2)
+      ctx.arc(...project(goal),4,0,Math.PI*2)
       ctx.fill()
     }
   }
@@ -389,16 +391,19 @@ async function preview(){
     if(!res.ok)throw Error()
     const data=await res.json()
     if(token!==revision)return
-    result=data
-    target=data.endpoints[1]
-    const found=data.path.length>0
-    if(found)$('length').textContent=data.length_m.toFixed(2)+' m'
-    $('status').textContent=!found?'无可用路线':data.strict_path?'间隙检查通过':'仅候选路线'
-    $('message').textContent=!found?(data.blocked_endpoints[1]?'目标靠近障碍物或地图边缘，请重新选点。':'当前地图无法连通起点和目标。'):data.strict_path?'已通过归档地图间隙检查，需实时定位与控制器复核。':'机身周围的空间未确认可通行。黄色虚线仅供预览。'
-    draw()
+    applyRoute(data)
   }catch{
     if(token===revision)$('status').textContent='规划服务不可用'
   }
+}
+function applyRoute(data){
+  result=data
+  target=data.endpoints[1]
+  const found=data.path.length>0
+  $('length').textContent=found?data.length_m.toFixed(2)+' m':'—'
+  $('status').textContent=!found?'无可用路线':data.strict_path?'间隙检查通过':'仅候选路线'
+  $('message').textContent=!found?(data.blocked_endpoints[1]?'目标靠近障碍物或地图边缘，请重新选点。':'当前地图无法连通起点和目标。'):data.strict_path?'已通过归档地图间隙检查，需实时定位与控制器复核。':'机身周围的空间未确认可通行。黄色虚线仅供预览。'
+  draw()
 }
 let drag
 view.onpointerdown=e=>{

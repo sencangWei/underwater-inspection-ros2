@@ -129,6 +129,15 @@ async function video(){
   }catch{$('title').textContent='前视相机　·　信号中断'}
   setTimeout(video,150)
 }
+async function syncRoute(){
+  if(!result||!target)return
+  const v=['x','y','depth'].map(id=>$(id).valueAsNumber)
+  if(!(v[2]>0)||!v.every(Number.isFinite))return
+  try{
+    const r=await fetch('/route?'+v.join(','))
+    if(r.ok)applyRoute(await r.json())
+  }catch{}
+}
 async function refreshMap(){
   try{
     const s=await (await fetch('/map')).json()
@@ -136,12 +145,6 @@ async function refreshMap(){
     if(scene?.stamp!==s.stamp)lastMap=Date.now()
     $('plan').disabled=Date.now()-lastMap>2500||!ready
     $('mapTitle').firstChild.textContent=Date.now()-lastMap>2500?'地图暂停':'实时地图'
-    if(result && Math.abs(Number(result.stamp)-Number(s.stamp))>1e9){
-      $('status').textContent='地图已更新'
-      $('message').textContent='上次结果已过期，请重新预览路线。'
-      $('length').textContent='—'
-      result=null
-    }
     scene=s
     center=s.origin.map((n,i)=>(n+s.limit[i])/2)
     states=Int8Array.from(atob(s.data),c=>c.charCodeAt(0))
@@ -152,6 +155,7 @@ async function refreshMap(){
       obstacles.push(ijk.map((n,j)=>s.origin[j]+n*s.step))
     }
     resize()
+    syncRoute()
   }catch{$('plan').disabled=true;$('mapTitle').firstChild.textContent='等待建图'}
   setTimeout(refreshMap,650)
 }
