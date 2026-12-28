@@ -209,7 +209,8 @@ class ProbabilityMap:
             return np.unique(np.concatenate(parts)) if parts else np.empty(0,int)
         return merged(traversed), merged(near)
 
-    def observe(self, stamp, epoch, center, hits, ends, *, sonar, tentative=None, weak_ends=None, isolated=None):
+    def observe(self, stamp, epoch, center, hits, ends, *, sonar, tentative=None, weak_ends=None,
+                isolated=None, blind=.30, extra_rays=()):
         """FLS first on a timestamp tie. Evidence is deduplicated within each scan."""
         order = (int(stamp), int(not sonar))
         if not epoch or self.epoch not in (None,epoch) or stamp<=0 or order<=self.last:
@@ -248,7 +249,12 @@ class ProbabilityMap:
             self.weak_rays[clear] += 1
             self._views(clear,center,stamp,weak=True)
             self.weak_near[close[~self.blocked[close]]] += 1
-        miss, near = self.trace(center,ends,.30,1.5)
+        miss, near = self.trace(center,ends,blind,1.5)
+        # Synchronous fans share blockers and contribute at most one vote per cell.
+        for origin, rays, minimum in extra_rays:
+            other, close = self.trace(origin, rays, minimum, 1.5)
+            miss = np.union1d(miss, other)
+            near = np.union1d(near, close)
         if tentative is not None:
             self.blocked[transient] = False
             miss = np.setdiff1d(miss, transient, assume_unique=True)
@@ -279,7 +285,7 @@ class ProbabilityMap:
         self.blocked[keys] = self.sonar[keys] | self.repeated[keys]
         name = 'fls' if sonar else 'stereo'
         self.stats[name+'_frames'] += 1
-        self.stats[name+'_rays'] += len(ends)
+        self.stats[name+'_rays'] += len(ends) + sum(len(rays) for _, rays, _ in extra_rays)
         self.stats[name+'_miss_votes'] += len(miss)
 
     def soft_conflicts(self):

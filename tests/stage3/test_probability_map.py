@@ -256,3 +256,73 @@ def test_tiny_bright_patch_requires_independent_free_history(case):
     assert bool(m.soft_conflicts()[key])==(case=='spot')
     if case=='spot':
         assert m.pending_weak[key] and m.weak_streak[key]==2 and m.odds[key]==-8
+
+
+def test_live_sonar_native_scale_before_cap_and_no_return():
+    from scipy.spatial.transform import Rotation
+    from b0.mapping.fls_free import MARGIN_M, projected_free_ends
+    image = np.zeros((256, 9), np.uint8)
+    image[255-30, :3] = 25
+    image[255-90, 4:7] = 25
+    r = Rotation.identity()
+    ends = projected_free_ends(image, START, r, r, np.tile([1.,0.,0.], (9,1)),
+                               shape=image.shape, min_range=.2, max_range=30., limit_m=6.)
+    np.testing.assert_allclose(ends-START, [[.2+30*29.8/256-MARGIN_M,0,0], [6,0,0]])
+
+
+def test_same_stamp_sonar_origins_blind_zones_and_blockers():
+    m = small()
+    side = np.array([.45,.05,.05])
+    hit = np.array([[1.85,.05,.05]])
+    m.observe(1, 'a', START, hit, EMPTY, sonar=True,
+              extra_rays=[(side, END, .5), (side, END, .5)])
+    odds = m.odds.reshape(m.shape)[:,0,0]
+    assert not odds[:9].any()
+    assert np.all(odds[9:18] == -1)
+    assert odds[18] == 2 and not odds[19:].any()
+    m.observe(1, 'a', START, EMPTY, EMPTY, sonar=False)
+    with pytest.raises(ValueError):
+        m.observe(1, 'a', START, EMPTY, END, sonar=True)
+
+
+def test_live_fans_keep_individual_stamps_and_use_native_bins():
+    from collections import Counter
+    from types import SimpleNamespace
+    from scipy.spatial.transform import Rotation
+    import sonar_hardware
+    from live_probability_map import ProbabilityMapNode
+    from b0.mapping.sonar_cloud import fan_directions
+
+    node = ProbabilityMapNode.__new__(ProbabilityMapNode)
+    node.epoch, node.pending, node.latest_stamp = 'live', {}, 0
+    node.counts, node.cloud_buf = Counter(), []
+    node._pose_at = lambda stamp: (np.zeros(3), Rotation.identity())
+    node.lo, node.hi = np.full(3, -12.), np.full(3, 12.)
+    node.fans, node.sonar_stats, node.sonar_stamps = {}, {}, {}
+    samples = []
+    node.volume = SimpleNamespace(observe=lambda *a, **kw: samples.append((a, kw)),
+                                  record_center=lambda *a: None)
+    layout = sonar_hardware.layout_for('echo_omniscan3d')
+    for spec in layout.sensors:
+        node.fans[spec.name] = (spec, fan_directions(spec.beams, spec.horizontal_fov),
+                                *sonar_hardware.mount(spec))
+        node.sonar_stats[spec.name] = Counter()
+        image = np.zeros((spec.bins, spec.beams), np.uint8)
+        image[255-90, 5:8] = 25
+        header = SimpleNamespace(stamp=SimpleNamespace(sec=1, nanosec=0), frame_id=spec.frame)
+        msg = SimpleNamespace(header=header, data=image.tobytes(), encoding='mono8',
+                              width=spec.beams, height=spec.bins, step=spec.beams)
+        node.on_fls(spec.name, msg)
+    assert len(node.pending) == 1
+    stamp = 10**9
+    node._apply_fls(stamp, node.pending.pop((stamp, 0)))
+    args, kw = samples.pop()
+    assert len(args[3]) == 9
+    assert [r[2] for r in kw['extra_rays']] == [.5, .5]
+    for center, ends, _ in [(args[2],args[4],kw['blind']), *kw['extra_rays']]:
+        np.testing.assert_allclose(np.linalg.norm(ends-center, axis=1), [6.])
+    msg.header.stamp.nanosec = 1
+    node.on_fls(spec.name, msg)
+    node._apply_fls(stamp+1, node.pending.pop((stamp+1, 0)))
+    assert node.sonar_stamps[layout.fls.name] == stamp
+    assert node.sonar_stamps[spec.name] == stamp+1

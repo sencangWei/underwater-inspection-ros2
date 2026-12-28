@@ -50,7 +50,20 @@ class CertifiedSpace:
         # EDT is center-to-center. Two half diagonals bound the distances
         # from the traversed and blocked cell centers to arbitrary points.
         distances = distance_transform_edt(np.pad(free, 1), sampling=volume.step)
-        self.safe = free & (distances[1:-1, 1:-1, 1:-1] > clearance + math.sqrt(3.) * volume.step)
+        self.limit = clearance + math.sqrt(3.) * volume.step
+        self.safe = free & (distances[1:-1, 1:-1, 1:-1] > self.limit)
+
+    def clearance_counts(self, point):
+        """Explain contains() using the same cell centres, including unknown exterior."""
+        v = self.volume
+        n = math.ceil(self.limit / v.step)
+        offsets = np.indices((2*n+1,)*3).reshape(3,-1).T - n
+        indices = offsets[np.linalg.norm(offsets * v.step, axis=1) <= self.limit] + v.index(point)
+        inside = np.all((indices >= 0) & (indices < v.voxels.shape), axis=1)
+        cells = v.voxels[tuple(indices[inside].T)]
+        free, occupied = int((cells == FREE).sum()), int((cells == OCCUPIED).sum())
+        return dict(total=len(indices), free=free, occupied=occupied,
+                    unknown=len(indices)-free-occupied)
 
     def contains(self, point):
         i = self.volume.index(point)

@@ -55,7 +55,6 @@ from reconstruct_stereo_surface import cloud_xyz, read_stereo_rig, rgb_decode, s
 ODOM = 'stage3_odom'
 MAP = 'stage3_map'
 STEREO = '/stage3/stereo'
-FLS_TOPIC = '/bluerov2/optical_acoustic_fls/image'
 ODOM_TOPIC = '/stage3/provisional/odometry'
 LIVE_TF = '/stage3/live_tf'
 MIN_PEAK = 18
@@ -79,13 +78,15 @@ class ProbabilityMapNode(Node):
             from b0.navigation.unknown_goal import UnknownGoal
             self.explorer = UnknownGoal((unknown_goal[0], -unknown_goal[1]), tracking_margin=.10)
             self.explore_pub = self.create_publisher(NavPath, '/b0/unknown_goal/path', 1)
-            self.stereo_stamp = self.fls_stamp = 0
+            self.stereo_stamp = 0
         self.last_truth = 0.0
         self.truth_samples = []
         self.layout = sonar_hardware.read_layout(str(scene))
-        self.fls = self.layout.fls
-        self.directions = fan_directions(self.fls.beams, self.fls.horizontal_fov)
-        self.sonar_p, self.sonar_r = sonar_hardware.mount(self.fls)
+        sensors = self.layout.sensors if self.explorer is not None else (self.layout.fls,)
+        self.fans = {s.name: (s, fan_directions(s.beams, s.horizontal_fov),
+                              *sonar_hardware.mount(s)) for s in sensors}
+        self.sonar_stamps = dict.fromkeys(self.fans, 0)
+        self.sonar_stats = {name: dict(frames=0, hits=0, rays=0) for name in self.fans}
         mounts, self.baseline = read_stereo_rig(scene)
         self.mount = mounts['left']
         self.volume = ProbabilityMap(check_isolation=True)
@@ -116,7 +117,9 @@ class ProbabilityMapNode(Node):
                                      lambda m, s=side: self.on_stereo(s, 'image', m), qos(30))
             self.create_subscription(CameraInfo, f'{STEREO}/{side}/camera_info',
                                      lambda m, s=side: self.on_stereo(s, 'info', m), qos(30))
-        self.create_subscription(Image, FLS_TOPIC, self.on_fls, qos(30))
+        for spec in sensors:
+            self.create_subscription(Image, spec.topic,
+                                     lambda m, name=spec.name: self.on_fls(name, m), qos(30))
         self.create_subscription(Odometry, ODOM_TOPIC, self.on_odom, qos(1000))
         # Simulator truth, recorded only for the offline map-vs-truth comparison.
         if self.explorer is None:
@@ -212,11 +215,13 @@ class ProbabilityMapNode(Node):
         except (ValueError, KeyError):
             self.counts['stereo_dropped'] += 1
 
-    def on_fls(self, msg):
+    def on_fls(self, name, msg):
         stamp = int(msg.header.stamp.sec) * 1_000_000_000 + int(msg.header.stamp.nanosec)
         if stamp <= 0:
             return
-        self._queue(stamp, 0, msg)
+        scans = self.pending.get((stamp, 0), {})
+        scans[name] = msg
+        self._queue(stamp, 0, scans)
 
     def _queue(self, stamp, channel, payload):
         self.pending[(stamp, channel)] = payload
@@ -303,36 +308,45 @@ class ProbabilityMapNode(Node):
         except Exception:
             self.counts['stereo_dropped'] += 1
 
-    def _apply_fls(self, stamp, msg):
+    def _apply_fls(self, stamp, scans):
         pose = self._pose_at(stamp)
         if pose is None:
             self.counts['fls_dropped'] += 1
             return
         p, q = pose
+        rays, returns = [], []
         try:
-            spec = self.fls
-            points = decode_fls(msg, spec, self.directions, min_peak=MIN_PEAK)
-            body = self.sonar_p + self.sonar_r.apply(points) if len(points) else points
-            center = p + q.apply(self.sonar_p)
-            hits = p + q.apply(body) if len(body) else body
-            if len(hits):
-                hits = hits[self._inside(hits)]
-            image = np.frombuffer(msg.data, dtype=np.uint8).reshape(msg.height, msg.step)[:, :msg.width]
-            ends = projected_free_ends(
-                image, center, q, self.sonar_r, self.directions,
-                shape=(spec.bins, spec.beams), min_range=spec.range_min,
-                max_range=min(spec.range_max, FLS_FREE_MAX_RANGE))
-            if len(ends):
-                ends = self._clip_to_volume(center, ends)
-            self.volume.observe(stamp, self.epoch, center, hits, ends, sonar=True)
+            for name, msg in scans.items():
+                spec, directions, offset, mount = self.fans[name]
+                points = decode_fls(msg, spec, directions, min_peak=MIN_PEAK)
+                center = p + q.apply(offset)
+                hits = center + q.apply(mount.apply(points)) if len(points) else points
+                returns.append(hits[self._inside(hits)])
+                image = np.frombuffer(msg.data, dtype=np.uint8).reshape(msg.height, msg.step)[:, :msg.width]
+                ends = projected_free_ends(
+                    image, center, q, mount, directions, shape=(spec.bins, spec.beams),
+                    min_range=spec.range_min, max_range=spec.range_max,
+                    neighbor_bins=spec.neighbor_bins, limit_m=FLS_FREE_MAX_RANGE)
+                rays.append((center, self._clip_to_volume(center, ends), max(.30, spec.range_min)))
+            hits = np.vstack(returns)
+            center, ends, blind = rays[0]
+            self.volume.observe(stamp, self.epoch, center, hits, ends, sonar=True,
+                                blind=blind, extra_rays=rays[1:])
             self.volume.record_center(stamp, self.epoch, p)
-            self.fls_stamp = stamp
+            for name, (center, ends, blind), points in zip(scans, rays, returns):
+                self.sonar_stamps[name] = stamp
+                stats = self.sonar_stats[name]
+                stats['frames'] += 1
+                stats['hits'] += len(points)
+                stats['rays'] += int((np.linalg.norm(ends - center, axis=1) > blind).sum())
             self.counts['fls_frames'] += 1
             if len(hits):
                 self.cloud_buf.append((stamp, hits.astype('<f4'),
                                        np.full(len(hits), 0xFFAD35, dtype=np.uint32)))
-        except Exception:
+        except (ValueError, IndexError) as exc:
             self.counts['fls_dropped'] += 1
+            if self.counts['fls_dropped'] == 1:
+                self.get_logger().warning(f'Dropped sonar scan: {exc}')
 
     # -------------------------------------------------------------- outputs
     def tick(self):
@@ -387,7 +401,8 @@ class ProbabilityMapNode(Node):
         if goal != self.explorer.goal:
             self.explorer = UnknownGoal(goal, tracking_margin=.10)
         stamp, p, _ = self.last_body
-        observed = min(self.stereo_stamp, self.fls_stamp)
+        observed = min(self.stereo_stamp, *self.sonar_stamps.values())
+        coverage = None
         msg = NavPath()
         msg.header.frame_id = ODOM
         msg.header.stamp.sec, msg.header.stamp.nanosec = divmod(observed, 10**9)
@@ -404,6 +419,7 @@ class ProbabilityMapNode(Node):
             origin[1:] += np.array(full.shape[1:]) * .1
             vol = Volume(full[:, ::-1, ::-1], origin * [1,-1,-1], .1, 'local_ned')
             status, path = self.explorer.plan(vol, p * [1,-1,-1])
+            coverage = self.explorer.coverage
         for x, y, z in path:
             pose = PoseStamped()
             pose.header = msg.header
@@ -418,12 +434,14 @@ class ProbabilityMapNode(Node):
             out = self.dump.with_name('unknown_state.json')
             tmp = out.with_suffix('.tmp')
             tmp.write_text(json.dumps(dict(stamp=stamp, status=status, body=p.tolist(),
+                coverage=coverage, sonar=self.sonar_stats,
                 goal=[goal[0], -goal[1]], path=[[x, -y] for x,y,_ in path],
                 origin=grid['origin'][:2].tolist(), step=grid['resolution'],
                 free=np.argwhere(cells == 0).tolist(), occupied=np.argwhere(cells == 1).tolist())))
             tmp.replace(out)
         print(json.dumps(dict(event='unknown_goal_plan', status=status, points=len(path),
-                              source_ns=observed, pose_ns=stamp, free=int((grid['state'] == 0).sum()))), flush=True)
+                              source_ns=observed, pose_ns=stamp,
+                              launch_free=coverage['free'] if coverage else None, free=int((grid['state'] == 0).sum()))), flush=True)
 
     def _map_frame_grid(self, full):
         """Measured 3-D navigation state (-1 unknown, 0 free, 1 occupied) in

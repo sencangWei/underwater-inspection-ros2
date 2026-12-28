@@ -155,10 +155,13 @@ def test_observation_to_pilot_closed_loop_and_retarget(monkeypatch, tmp_path):
         explorer=UnknownGoal(click[0], tracking_margin=.10),
         explore_pub=SimpleNamespace(publish=subs['path']), dump=tmp_path/'map.npz')
 
-    def update(free):
+    def update(free, missing=None):
         pilot.tick += 300_000_000
         pilot.pressure = (pilot.tick, pose[2], time.monotonic())
-        mapper.stereo_stamp = mapper.fls_stamp = pilot.tick - 100_000_000
+        mapper.stereo_stamp = pilot.tick - 100_000_000
+        mapper.sonar_stats = {}
+        mapper.sonar_stamps = {s: 0 if s == missing else mapper.stereo_stamp
+                               for s in ('echo', 'port', 'starboard')}
         odom = pose[:3] * [1, -1, -1]
         mapper.last_body = (pilot.tick, odom, None)
         grid = dict(resolution=.1, origin=odom-2.55,
@@ -166,6 +169,8 @@ def test_observation_to_pilot_closed_loop_and_retarget(monkeypatch, tmp_path):
         ProbabilityMapNode.publish_unknown_goal(mapper, grid)
         return route.reference(anchor, 0.)
 
+    for sensor in ('echo', 'port', 'starboard'):
+        assert np.allclose(update(True, missing=sensor), anchor)
     assert np.allclose(update(False), anchor)
     for _ in range(22):
         target = update(True)
@@ -182,3 +187,20 @@ def test_observation_to_pilot_closed_loop_and_retarget(monkeypatch, tmp_path):
     assert update(True)[0] < pose[0]
     assert np.allclose(update(False)[:3], pose[:3])
     assert route._last_reason == 'no_certificate'
+
+
+def test_launch_counts_include_exterior_and_match_certificate():
+    grid = np.zeros((21,21,21), dtype='i1')
+    v = Volume(grid, (0.,0.,0.), .1, 'local_ned')
+    planner = UnknownGoal((1., 1.), tracking_margin=.10)
+    p = v.center((10,10,10))
+    v.voxels[2,10,10] = -1
+    v.voxels[10,18,10] = 1
+    v.voxels[19,10,10] = 1  # beyond the inflated clearance
+    assert planner.plan(v, p) == ('start_uncertified', [])
+    assert planner.coverage['occupied'] == planner.coverage['unknown'] == 1
+    v.voxels[2,10,10] = v.voxels[10,18,10] = 0
+    assert planner.plan(v, p)[0] == 'goal'
+    assert planner.coverage['free'] == planner.coverage['total']
+    assert planner.plan(v, v.center((0,0,0)))[0] == 'start_uncertified'
+    assert planner.coverage['unknown'] > 0

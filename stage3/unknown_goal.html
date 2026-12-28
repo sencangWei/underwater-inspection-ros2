@@ -20,6 +20,7 @@ button:disabled{opacity:.45}#msg{min-height:30px;font-size:14px;margin:6px 0}
 <canvas width="850" height="850" aria-label="局部里程计坐标，半径 8 米"></canvas>
 <aside>
 <small>规划状态</small><h3><strong id="status">等待读取实时地图</strong></h3>
+<div id="coverage"></div>
 <p>当前目标 · 米<output id="goal">—</output></p>
 <p>待发送 · 米<output id="choice">—</output></p>
 <button disabled>发送目标</button><p id="msg" role="status"></p>
@@ -37,6 +38,8 @@ function draw(){
   send.disabled=!fresh||!choice;
   $('status').textContent=fresh?labels[data.status]:'数据中断，暂停发送';
   if(!data)return;
+  const c=data.coverage;
+  $('coverage').textContent=fresh&&c ? `艇周三维净空 · 已确认自由 ${c.free}/${c.total} 格，未知 ${c.unknown} 格，占据 ${c.occupied} 格` : '';
   $('goal').textContent=fmt(data.goal);
   ctx.fillStyle='#112939';ctx.fillRect(0,0,850,850);
   ctx.strokeStyle='#214155';ctx.beginPath();

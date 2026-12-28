@@ -41,6 +41,7 @@ class UnknownGoal:
     def plan(self, volume, start):
         start = tuple(start)
         space = CertifiedSpace(volume, self.clearance)
+        self.coverage = space.clearance_counts(start)
         if not space.contains(start):
             return 'start_uncertified', []
         source = volume.index(start)

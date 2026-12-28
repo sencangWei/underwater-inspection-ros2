@@ -48,8 +48,11 @@ def free_ranges(image, *, shape=(BINS, BEAMS), min_range=MIN_RANGE_M,
     return limits
 
 
-def projected_free_ends(image, center, rotation, mount, directions, **kwargs):
+def projected_free_ends(image, center, rotation, mount, directions, *, limit_m=None, **kwargs):
+    # Decode at the native bin scale before limiting the usable distance.
     limits = free_ranges(image, **kwargs)
+    if limit_m is not None:
+        limits = np.minimum(limits, limit_m)
     keep = limits > 0
     if not keep.any():
         return np.empty((0, 3))
