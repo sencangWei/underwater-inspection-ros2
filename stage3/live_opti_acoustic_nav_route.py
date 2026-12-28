@@ -114,7 +114,7 @@ def configure(node):
                        round(pts[-1][0], 3), round(pts[-1][1], 3),
                        round(pts[len(pts)//2][0], 3), round(pts[len(pts)//2][1], 3),
                        round(min(zs), 3) if has_z else 0.0, round(max(zs), 3) if has_z else 0.0)
-                if sig != last_sig['sig']:
+                if NO_PATH or sig != last_sig['sig']:
                     last_sig['sig'] = sig
                     PLAN_STAGE = pts
                     PLAN_Z_STAGE = zs if has_z else None

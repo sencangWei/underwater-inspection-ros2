@@ -97,9 +97,12 @@ def test_empty_nav2_path_keeps_last_geometry_while_holding(monkeypatch, tmp_path
         def __init__(self, pts):
             self.poses = [_Point(*p) for p in pts]
 
+    captured['/stage3/nav/plan_path'](_Msg(old_plan))
     captured['/stage3/nav/plan_path'](_Msg([]))
     assert route.NO_PATH is True
     assert route.PLAN_STAGE == old_plan
+    captured['/stage3/nav/plan_path'](_Msg(old_plan))
+    assert route.NO_PATH is False
     captured['/stage3/nav/plan_path'](_Msg([(0.0, 0.0), (1.0, 0.0)]))
     assert route.NO_PATH is False
     assert route.PLAN_STAGE == [(0.0, 0.0), (1.0, 0.0)]

@@ -97,8 +97,9 @@ async function pollState(){
     lastState=Date.now()
     ready=!!s.pose&&s.video
     $('manual').disabled=!ready||s.blocked
-    $('source').textContent='仿真 '+s.run+' · '+(!ready?'等待定位或视频':s.blocked?'近场保护':s.axes.some(Boolean)?'驾驶中':mode==='auto'?'自动巡检中':mode==='manual'?'手动就绪':'定点保持')
-    $('source').style.color=ready&&!s.blocked?'#52edce':'#ffbd57'
+    const wait={goal:'等待目标匹配 · 悬停',path:'等待可用路径 · 悬停',depth:'路径未通过三维净空认证 · 悬停，请重新选点'}[s.plan_wait]
+    $('source').textContent='仿真 '+s.run+' · '+(!ready?'等待定位或视频':s.blocked?'近场保护':wait?wait:s.axes.some(Boolean)?'驾驶中':s.auto?'自动巡检中':mode==='manual'?'手动就绪':'定点保持')
+    $('source').style.color=ready&&!s.blocked&&!wait?'#52edce':'#ffbd57'
     if(!ready||s.blocked){if(mode==='manual')halt()}
     if(!s.pose){
       for(const k of ['depthRead','heading','speed','vertical','pitch','roll','current'])$(k).textContent='—'

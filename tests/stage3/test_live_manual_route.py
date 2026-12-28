@@ -63,7 +63,8 @@ def test_manual_reference_ignores_stale_command(monkeypatch, tmp_path):
 def test_manual_handover_to_auto_route(monkeypatch, tmp_path):
     node = _fresh(monkeypatch, tmp_path)
     sentinel = np.array([9.0, 8.0, 7.0, 6.0])
-    manual._nav = SimpleNamespace(reference=lambda anchor, elapsed: sentinel)
+    manual._nav = SimpleNamespace(reference=lambda anchor, elapsed: sentinel, NO_PATH=False,
+                                  GOAL_HOLD_LOCAL=None, PLAN_Z_STAGE=[-2.1, -2.1])
     (tmp_path / 'auto').write_text('')
     out = manual.reference(np.array([0.0, 0.0, 2.5, 0.0]), 1.0)
     assert out is sentinel
@@ -80,3 +81,29 @@ def test_manual_target_is_bounded_around_anchor(monkeypatch, tmp_path):
     assert out[0] <= anchor[0] + manual.HI[0] + 1e-9
     assert manual.within_corridor(anchor, [0.0, 0.0, 2.5, 0.0])
     assert not manual.within_corridor(anchor, [30.0, 0.0, 2.5, 0.0])
+
+
+def test_web_goal_waits_for_matching_certified_path(monkeypatch, tmp_path):
+    _fresh(monkeypatch, tmp_path)
+    anchor = np.array([0., 0., 2.5, 0.])
+    follow = np.array([.1, .25, 2.13, 1.])
+    nav = SimpleNamespace(reference=lambda a, e: follow, NO_PATH=False, GOAL_HOLD_LOCAL=None,
+                          PLAN_STAGE=[(0., 0.), (6.99, .21)], PLAN_Z_STAGE=[-2.13, -2.13])
+    manual._nav = nav
+    (tmp_path / 'goal').write_text('[4, -2.5]')
+    (tmp_path / 'auto').write_text('{}')
+    hold = manual.reference(anchor, 0.)
+    np.testing.assert_allclose(hold, [0., 0., 2.1, 0.])
+    nav.PLAN_STAGE[-1] = (3.99, -2.49)
+    nav.PLAN_Z_STAGE = None
+    np.testing.assert_allclose(manual.reference(anchor, 1.), hold)
+    nav.PLAN_Z_STAGE = [-2.13, -2.13]
+    assert manual.reference(anchor, 2.) is follow
+    (tmp_path / 'goal').write_text('[1.2, 0]')
+    np.testing.assert_allclose(manual.reference(anchor, 3.), hold)
+    nav.PLAN_STAGE[-1] = (1.23, .03)
+    assert manual.reference(anchor, 4.) is follow
+    nav.NO_PATH = True
+    np.testing.assert_allclose(manual.reference(anchor, 5.), hold)
+    nav.NO_PATH = False
+    assert manual.reference(anchor, 6.) is follow

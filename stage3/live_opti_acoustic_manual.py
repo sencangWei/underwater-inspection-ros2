@@ -31,6 +31,7 @@ _last_tick = 0
 _active = False
 _last_write = 0.0
 _auto = False
+_wait_hold = None
 _nav = None
 _axes = [0, 0, 0, 0]
 _hold_xy = None
@@ -71,9 +72,10 @@ def within_corridor(anchor, pose):
 
 
 def configure(node):
-    global _node, _nav, _target, _last_tick, _active, _last_write, _auto, _hold_xy, _last_depth
+    global _node, _nav, _target, _last_tick, _active, _last_write, _auto, _hold_xy, _last_depth, _wait_hold
     if _node is not None:
         return
+    _wait_hold = None
     _node = node
     _last_depth = None
     _target = None
@@ -134,6 +136,8 @@ def configure(node):
             return tau, info
 
         def auto_hold(target, pose, vel, tau, info):
+            if _wait_hold is not None:
+                return hold_force(pose, vel, _wait_hold, tau, info)
             hold = None
             if _nav is not None:
                 hold = getattr(_nav, 'GOAL_HOLD_LOCAL', None)
@@ -201,7 +205,29 @@ def configure(node):
         node.position.compute_control = manual_control
 
 
+def _web_plan_wait():
+    try:
+        x, y = json.loads((BUS / 'goal').read_text())
+        goal = (float(x), float(y))
+    except FileNotFoundError:
+        goal = None  # Use the configured blind goal.
+    except (OSError, ValueError, TypeError):
+        return 'goal'
+    # Nav2 snaps endpoints to 6 cm cell centres (half diagonal < 5 cm).
+    if goal is not None and (not _nav.PLAN_STAGE or not math.dist(_nav.PLAN_STAGE[-1], goal) <= .05):
+        return 'goal'
+    if _nav.GOAL_HOLD_LOCAL is not None:
+        return None
+    if _nav.NO_PATH:
+        return 'path'
+    # The replanner emits zero Z (decoded as None) on uncertified 2-D fallback.
+    if not _nav.PLAN_Z_STAGE:
+        return 'depth'
+    return None
+
+
 def reference(anchor, elapsed):
+    global _wait_hold
     global _target, _last_tick, _active, _last_write, _auto, _axes, _hold_xy, _anchor, _last_depth
     node = _node
     if node is None:
@@ -214,7 +240,22 @@ def reference(anchor, elapsed):
         if hasattr(node, 'report'):
             node.report('manual_auto_handover')
     if _auto and _nav is not None:
-        out = _nav.reference(anchor, elapsed)
+        wait = _web_plan_wait()
+        if wait:
+            if _wait_hold is None:
+                sample = node.admitted()
+                if sample is None:
+                    return anchor.copy()
+                state = sample[0]
+                depth = _last_depth if _last_depth is not None else state[2]
+                _wait_hold = np.array([state[0], state[1], depth, state[5]])
+                node.report('manual_plan_wait', reason=wait, target=_wait_hold.tolist())
+            out = _wait_hold.copy()
+        else:
+            if _wait_hold is not None:
+                node.report('manual_plan_ready')
+                _wait_hold = None
+            out = _nav.reference(anchor, elapsed)
         now = time.monotonic()
         if now - _last_write > .10:
             _last_write = now
@@ -228,7 +269,7 @@ def reference(anchor, elapsed):
                 speed = float(np.hypot(*vel[:2]))
             data = dict(time=now, pose=pose, target=[float(v) for v in out], axes=[0, 0, 0, 0],
                         blocked=False, speed=speed, vertical=0.0, pitch=0.0, roll=0.0,
-                        elapsed=float(elapsed), auto=True)
+                        elapsed=float(elapsed), auto=True, plan_wait=wait)
             try:
                 (BUS / 'temp').write_text(json.dumps(data))
                 (BUS / 'temp').replace(BUS / 'state')
