@@ -107,3 +107,20 @@ def test_web_goal_waits_for_matching_certified_path(monkeypatch, tmp_path):
     np.testing.assert_allclose(manual.reference(anchor, 5.), hold)
     nav.NO_PATH = False
     assert manual.reference(anchor, 6.) is follow
+
+
+def test_auto_lookahead_does_not_accumulate_xy_integral(monkeypatch, tmp_path):
+    node = FakeNode()
+    integral = np.array([2., 1., 0., .25])
+    node.position = SimpleNamespace(
+        integral=integral,
+        compute_control=lambda *args: (np.r_[integral[:2], np.zeros(4)], {}))
+    monkeypatch.setattr(manual, 'BUS', tmp_path)
+    monkeypatch.setattr(manual, '_node', None)
+    monkeypatch.setattr(manual, '_nav', None)
+    monkeypatch.delenv('STAGE3_LIVE_NAV_REPLAN', raising=False)
+    manual.configure(node)
+    monkeypatch.setattr(manual, '_auto', True)
+    tau, _ = node.position.compute_control(np.zeros(4), np.zeros(6), np.zeros(6), .01)
+    np.testing.assert_allclose(tau[:2], [0., 0.])
+    assert integral[3] == .25

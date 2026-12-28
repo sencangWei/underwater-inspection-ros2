@@ -111,7 +111,7 @@ def configure(node):
     # deadband: inside the deadband force is zero (no windup / no slow push
     # that ZUPT would hide), outside it force is >= min-force so the motion is
     # fast enough to leave the native ZUPT stationary gate and be tracked.
-    # Auto handover passes straight through to the frozen pilot controller,
+    # Auto follows the pilot without accumulated XY lookahead error,
     # except during a latched goal/hold where the same assertive XY lock is
     # used (a few-newton creep is invisible to ZUPT and runs away while the
     # estimate stays put).
@@ -148,6 +148,10 @@ def configure(node):
             return hold_force(pose, vel, hold, tau, info)
 
         def manual_control(target, pose, vel, dt):
+            # A moving lookahead creates a persistent XY error. Carrying its
+            # integral into turns and the final approach drives overshoot.
+            if _auto:
+                node.position.integral[:2] = 0.
             tau, info = original(target, pose, vel, dt)
             # FLS proximity guard keeps authority over both stick thrust and
             # hold locks: when it is backing off, use the guard's command.

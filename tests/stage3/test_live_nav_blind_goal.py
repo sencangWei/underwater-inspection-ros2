@@ -126,6 +126,7 @@ def test_depth_profile_segments_must_stay_in_certified_space():
 
 def test_depth_profile_uses_only_certified_transitions():
     import types
+    from scipy.ndimage import distance_transform_edt
     from live_nav2_replanner import LiveNav2Replanner, certify_depth_profile
     from volume_planner import CertifiedSpace, OCCUPIED, Volume
 
@@ -136,6 +137,7 @@ def test_depth_profile_uses_only_certified_transitions():
     res = volume.step
     stub = types.SimpleNamespace(
         volume=volume, cert=cert, cert_safe=cert.safe,
+        cert_margin=distance_transform_edt(cert.safe, sampling=res),
         zlo=int(round(1.5 / res)), zhi=int(round(3.5 / res)),
         args=types.SimpleNamespace(preferred_depth=2.1, max_depth_slope=1.0))
     stub.zvals = volume.origin[2] + (np.arange(stub.zlo, stub.zhi) + .5) * res
@@ -144,3 +146,11 @@ def test_depth_profile_uses_only_certified_transitions():
     assert zs is not None
     assert max(zs) > 2.5
     assert certify_depth_profile(cert, path_ned, zs)[0]
+
+    # In open water prefer an interior layer over skimming the certified edge.
+    stub.args.preferred_depth = 2.99
+    short = [(1., -1.5), (1.1, -1.5)]
+    stub.cert_safe[:, :, 50:] = False
+    stub.cert_margin = distance_transform_edt(stub.cert_safe, sampling=res)
+    profile = LiveNav2Replanner.depth_profile(stub, short)
+    assert max(profile) <= 2.8

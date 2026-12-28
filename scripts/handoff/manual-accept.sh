@@ -24,7 +24,10 @@ if [ "$#" -ge 2 ]; then shift 2; else shift "$#"; fi
 extra=("$@")
 out="evidence/phase3/$run"
 work=/home/awei/underwater-inspection-ros2
-vol="evidence/phase3/B0_live_opti_echo_omniscan3d_blind_survey_05_measured_volume_01/planning_volume_measured.npz"
+vol="evidence/phase3/B0_live_opti_echo_omniscan3d_south_sweep_01_merged/planning_volume_measured.npz"
+if [ ! -f "$vol" ]; then
+  vol="evidence/phase3/B0_live_opti_echo_omniscan3d_blind_survey_05_measured_volume_01/planning_volume_measured.npz"
+fi
 if [ ! -f "$vol" ]; then echo "missing volume: $vol" >&2; exit 1; fi
 if ! docker image inspect rov-b0:175 >/dev/null 2>&1 || ! docker image inspect rov-b0:rviz-humble >/dev/null 2>&1; then
   echo "missing docker images rov-b0:175 / rov-b0:rviz-humble" >&2; exit 1

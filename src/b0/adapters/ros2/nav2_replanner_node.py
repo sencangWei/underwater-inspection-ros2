@@ -90,6 +90,7 @@ class LiveNav2Replanner(Node):
             self.volume = Volume.read(Path(args.volume))
             self.cert = CertifiedSpace(self.volume, args.clearance_3d)
             self.cert_safe = self.cert.safe
+            self.cert_margin = distance_transform_edt(self.cert_safe, sampling=self.volume.step).astype(np.float32)
             res = self.volume.step
             self.zlo = max(0, int(round((args.min_depth - self.volume.origin[2]) / res)))
             self.zhi = min(self.volume.voxels.shape[2], int(round((args.max_depth - self.volume.origin[2]) / res)))
@@ -413,6 +414,7 @@ class LiveNav2Replanner(Node):
             return None
         zvals = self.zvals
         cells = []
+        penalties = []
         for x, y in path:
             ix = int(math.floor((x - org[0]) / res))
             iy = int(math.floor((-y - org[1]) / res))
@@ -422,6 +424,10 @@ class LiveNav2Replanner(Node):
             if not srow.any():
                 return None
             cells.append(srow)
+            # Allow tracking error over one lookahead (0.25 m). Prefer interior
+            # layers without removing narrow but certified passages.
+            margin = self.cert_margin[ix, iy, self.zlo:self.zhi]
+            penalties.append(3.0 * np.maximum(0., .25 - margin))
         n = len(path)
         INF = 1e9
         pref = float(self.args.preferred_depth)
@@ -429,7 +435,7 @@ class LiveNav2Replanner(Node):
             cost = np.full((n, L), INF); par = np.full((n, L), -1, dtype=int)
             for j in range(L):
                 if cells[0][j]:
-                    cost[0, j] = abs(zvals[j] - pref)
+                    cost[0, j] = abs(zvals[j] - pref) + penalties[0][j]
             for i in range(1, n):
                 dist = math.hypot(path[i][0] - path[i-1][0], path[i][1] - path[i-1][1])
                 maxdz = slope * dist + 1e-9
@@ -449,7 +455,7 @@ class LiveNav2Replanner(Node):
                         if self.cert.edge_free(
                                 (path[i-1][0], -path[i-1][1], zvals[k]),
                                 (path[i][0], -path[i][1], zvals[j])):
-                            cost[i, j] = prev[k] + abs(zvals[j] - pref)
+                            cost[i, j] = prev[k] + abs(zvals[j] - pref) + penalties[i][j]
                             par[i, j] = k
                             break
             if cost[-1].min() < INF:
