@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>B0 · 未知环境导航</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#081824;color:#e3f1f6;font:16px/1.55 system-ui,sans-serif}
+main{max-width:1020px;margin:auto;padding:4vh 4vw}header,section{display:flex;gap:22px;align-items:center;justify-content:space-between}
+h1{font-size:24px;margin:6px 0}small,p{color:#acc4cf}small{letter-spacing:.08em}
+canvas{width:min(62vh,58vw);border:1px solid #335265;border-radius:14px;cursor:crosshair;touch-action:none}
+aside{flex:1}strong{color:#ffcf80}output{font-size:22px;display:block;font-variant-numeric:tabular-nums}
+button{border:0;border-radius:9px;width:100%;background:#67e4cf;color:#052824;font-weight:bold;padding:13px;font-size:16px}
+button:disabled{opacity:.45}#msg{min-height:30px;font-size:14px;margin:6px 0}
+@media(max-width:740px){section{display:block}canvas{width:100%}main{padding:16px}}
+</style>
+<main>
+<header><h1>未知环境导航</h1><small>B0　/　1× 仿真</small></header>
+<p>在圆内点选目标，再确认发送。每格 1 米，向右为 X 正向，向上为 Y 正向。</p>
+<section>
+<canvas width="850" height="850" aria-label="局部里程计坐标，半径 8 米"></canvas>
+<aside>
+<small>规划状态</small><h3><strong id="status">等待读取实时地图</strong></h3>
+<p>当前目标 · 米<output id="goal">—</output></p>
+<p>待发送 · 米<output id="choice">—</output></p>
+<button disabled>发送目标</button><p id="msg" role="status"></p>
+<p><span style="color:#60dacb">● 艇位</span>　<span style="color:#ffcf80">◎ 目标</span>　<span style="color:#fa847b">■ 占据</span></p>
+<p>蓝绿色格表示当前深度切片的自由观测。深色区域未知。只有通过三维净空检查后才会给出航线。</p>
+</aside></section>
+</main>
+<script>
+const $=id=>document.getElementById(id), canvas=document.querySelector('canvas'), ctx=canvas.getContext('2d'), send=document.querySelector('button');
+const labels={awaiting_sensors:'等待传感器更新',start_uncertified:'等待起点净空确认',frontier:'前往观测边界',goal:'已有通往目标的路径',no_reachable_frontier:'暂无可达的观测点',uncertified_edge:'等待航段通过认证'};
+let data, choice, stamp, last=-Infinity;
+const coord=([x,y])=>[425+x*50,425-y*50], fmt=p=>p.map(v=>v.toFixed(2)).join(' , ');
+function draw(){
+  const fresh=performance.now()-last<2000;
+  send.disabled=!fresh||!choice;
+  $('status').textContent=fresh?labels[data.status]:'数据中断，暂停发送';
+  if(!data)return;
+  $('goal').textContent=fmt(data.goal);
+  ctx.fillStyle='#112939';ctx.fillRect(0,0,850,850);
+  ctx.strokeStyle='#214155';ctx.beginPath();
+  for(let i=25;i<=825;i+=50){ctx.moveTo(i,25);ctx.lineTo(i,825);ctx.moveTo(25,i);ctx.lineTo(825,i)}
+  ctx.stroke();ctx.strokeStyle='#567687';ctx.beginPath();ctx.arc(425,425,400,0,Math.PI*2);ctx.stroke();
+  for(const [cells,color] of [[data.free,'#288d8b'],[data.occupied,'#fa847b']]){
+    ctx.fillStyle=color;
+    for(const [i,j] of cells)ctx.fillRect(...coord([data.origin[0]+i*data.step,data.origin[1]+j*data.step]),data.step*50,-data.step*50);
+  }
+  ctx.lineWidth=3;ctx.beginPath();ctx.strokeStyle='#75e8ff';
+  if(fresh)for(const p of data.path)ctx.lineTo(...coord(p));
+  ctx.stroke();
+  for(const [p,color,r] of [[data.body,'#60dacb',7],[data.goal,'#ffcf80',12],[choice,'white',16]]){
+    if(!p)continue;
+    ctx.beginPath();ctx.arc(...coord(p),r,0,Math.PI*2);ctx.strokeStyle=color;ctx.stroke();
+  }
+  ctx.lineWidth=1;
+}
+canvas.onclick=e=>{
+  const box=canvas.getBoundingClientRect();
+  const p=[(e.clientX-box.left)/box.width-.5,.5-(e.clientY-box.top)/box.height].map(v=>Math.round(v*1700)/100);
+  choice=Math.hypot(...p)<=8?p:null;
+  $('choice').textContent=choice?fmt(choice):'—';
+  $('msg').textContent=choice?'':'超出 8 米范围';draw();
+};
+send.onclick=async()=>{
+  send.disabled=true;
+  try{
+    const r=await fetch('/auto',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({goal:choice})});
+    if(!r.ok)throw Error();
+    choice=null;$('choice').textContent='—';$('msg').textContent='已发送，请核对当前目标和规划状态';
+  }catch{$('msg').textContent='发送失败，请检查仿真状态'}
+  draw();
+};
+async function poll(){
+  try{
+    data=await (await fetch('/unknown',{cache:'no-store'})).json();
+    if(stamp!==data.stamp){stamp=data.stamp;last=performance.now()}
+  }catch{last=-Infinity}
+  draw();setTimeout(poll,350);
+}
+poll();
+</script>
+</html>

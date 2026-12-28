@@ -392,6 +392,8 @@ def main():
     ap.add_argument('--long-loop-facing', choices=('in','diag','tan','outdiag','out'), default=None, help='long loop camera facing: in/diag/tan/outdiag/out')
     ap.add_argument('--long-loop-pillar', action='store_true', help='long loop orbit around textured main pillar instead of box')
     ap.add_argument('--nav-path', type=Path, default=None, help='follow a saved Nav2 path_xy JSON on the live map')
+    routes.add_argument('--unknown-goal', nargs=2, type=float, metavar=('X', 'Y'),
+                        help='simulation only: local stage3_odom XY, current observations only')
     ap.add_argument('--blind-goal', nargs=2, type=float, metavar=('X', 'Y'), default=None,
                     help='one-command online mapping navigation goal in stage3_map (m): '
                          'maps while navigating, routes online with Nav2, then latches and holds at arrival')
@@ -499,6 +501,19 @@ def main():
     entry_trace = options.box_entry_trace or entry_dither or entry_overlap or corner_anchor_enabled
     raw_only = options.box_focus_revisit or options.box_two_face_revisit or entry_trace
     resolve_global_map_backend(options)
+    unknown = options.unknown_goal
+    if unknown is not None:
+        if (raw_only or options.manual or options.blind_goal or options.nav_path
+                or options.nav_base_map or options.nav_volume or options.nav_online
+                or options.nav_planner_3d or options.wide_survey or options.box_corner_revisit
+                or options.rtab_pose_feedback or options.echo_pose_graph_feedback):
+            ap.error('--unknown-goal requires an independent odometry-frame run without prior maps or routes')
+        if not all(isfinite(x) for x in unknown) or sum(x*x for x in unknown) > 8.**2:
+            ap.error('--unknown-goal must be finite and inside the 8 m operating radius')
+        if options.nav_seconds is not None and not 0 < options.nav_seconds < float('inf'):
+            ap.error('--nav-seconds must be positive and finite')
+        options.nav_replan = True
+        options.fls_safety = True
     blind_goal_enabled = options.blind_goal is not None
     if blind_goal_enabled:
         if raw_only:
@@ -705,6 +720,8 @@ def main():
         os.environ['STAGE3_LIVE_NAV_BASE_MAP'] = str(options.nav_base_map.resolve())
     if options.nav_seconds is not None:
         os.environ['STAGE3_LIVE_NAV_SECONDS'] = str(options.nav_seconds)
+    if unknown is not None:
+        import live_unknown_goal as nav_route
     if options.nav_path is not None:
         os.environ['STAGE3_LIVE_NAV_PATH'] = str(options.nav_path.resolve())
         import live_opti_acoustic_nav_route as nav_route
@@ -751,6 +768,7 @@ def main():
             sys.executable, str(HERE/'live_probability_map.py'),
             '--scene', str(snapshot/'robot.scn'),
             '--dump', str(result/'probability_map_full.npz'),
+            *(['--unknown-goal', *map(str, unknown)] if unknown is not None else []),
             '--ros-args', '-p', 'use_sim_time:=true', *PRIVATE_TF]
         if options.rtab_stereo_median_kernel > 1:
             jobs_out['stage3_inputs'] += ['--stereo-median-kernel',
@@ -1112,7 +1130,12 @@ def main():
             shutil.copy2(HERE/'live_opti_acoustic_long_loop.py',directory/'live_opti_acoustic_long_loop.py')
         if wide_route is not None:
             shutil.copy2(HERE/'live_opti_acoustic_wide_survey.py',directory/'live_opti_acoustic_wide_survey.py')
-        if nav_route is not None:
+        if unknown is not None:
+            mode.update(route='unknown goal', unknown_goal_odom=unknown, task_seconds=route.TASK_SECONDS)
+            for file in (HERE/'live_unknown_goal.py', HERE/'live_probability_map.py',
+                         ROOT/'src/b0/navigation/unknown_goal.py'):
+                shutil.copy2(file, directory/file.name)
+        elif nav_route is not None:
             shutil.copy2(HERE/'live_opti_acoustic_nav_route.py',directory/'live_opti_acoustic_nav_route.py')
         if manual_route is not None:
             shutil.copy2(HERE/'live_opti_acoustic_manual.py',directory/'live_opti_acoustic_manual.py')
@@ -1185,6 +1208,7 @@ def main():
             if options.wide_depth_sweep is not None:
                 env['STAGE3_WIDE_DEPTH_SWEEP']=str(options.wide_depth_sweep)
             env['STAGE3_LIVE_NAV_ROUTE']='1' if nav_route is not None else '0'
+            env['STAGE3_UNKNOWN_GOAL']=' '.join(map(str, unknown)) if unknown is not None else ''
             env['STAGE3_LIVE_MANUAL']='1' if options.manual else '0'
             if options.manual_seconds is not None:
                 env['STAGE3_MANUAL_SECONDS']=str(options.manual_seconds)

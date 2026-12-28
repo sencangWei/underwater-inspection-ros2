@@ -194,7 +194,7 @@ def patch_pilot_feedback(source):
             if (nav_route is not None and getattr(nav_route,'WAIT_FOR_PLAN',False)
                     and getattr(nav_route,'GOAL_HOLD_LOCAL',None) is None):
                 self.send()
-                self.report('run_failed',reason='blind_goal_not_reached')
+                self.report('run_failed',reason=getattr(nav_route,'NOT_REACHED','blind_goal_not_reached'))
                 self.exit_code=2
                 return
             self.finished=self.tick
@@ -244,7 +244,9 @@ if __name__=='__main__':
     pilot.__file__=str(source)
     route=None
     settled_reference=None
-    if os.environ.get('STAGE3_LIVE_MANUAL')=='1':
+    if os.environ.get('STAGE3_UNKNOWN_GOAL'):
+        import live_unknown_goal as route
+    elif os.environ.get('STAGE3_LIVE_MANUAL')=='1':
         import live_opti_acoustic_manual as route
     elif os.environ.get('STAGE3_LIVE_WIDE_SURVEY')=='1':
         import live_opti_acoustic_wide_survey as route

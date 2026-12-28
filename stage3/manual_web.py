@@ -14,6 +14,7 @@ folder = Path(sys.argv[1])
 lock = Lock()
 track = []
 host = '127.0.0.1:18753'
+unknown_state = folder/'unknown_state.json'
 
 
 GOAL_CLEARANCE_M = 0.60   # Nav2 lethal radius (robot_radius 0.55) plus margin
@@ -150,6 +151,16 @@ class Web(BaseHTTPRequestHandler):
                         goal = [float(g[0]), float(g[1])]
             except (ValueError, OSError):
                 goal = None
+            if unknown_state.exists():
+                if goal is None or not np.hypot(*goal) <= 8.0:
+                    return self.send_error(400)
+                if time.time() - unknown_state.stat().st_mtime > 2.0:
+                    return self.send_error(409)
+                with lock:
+                    pending = bus / 'pending'
+                    pending.write_text(json.dumps(goal))
+                    pending.replace(bus / 'goal')
+                return self.reply({'goal': goal})
             with lock:
                 if goal is not None:
                     (bus / 'goal').write_text(json.dumps(goal))
@@ -178,6 +189,10 @@ class Web(BaseHTTPRequestHandler):
         if self.headers.get('Host')!=host:
             return self.send_error(403)
         path,_,query=self.path.partition('?')
+        if path=='/unknown' and unknown_state.exists():
+            return self.reply(unknown_state.read_bytes())
+        if path=='/' and unknown_state.exists():
+            return self.reply(Path('unknown_goal.html').read_bytes(),'text/html;charset=utf-8')
         if path=='/':
             html=Path('goal_preview.html').read_text().replace('</script>', '</script><script src="/live.js"></script>')
             html=html.replace("init().catch(()=>$('source').textContent='归档加载失败')",'')

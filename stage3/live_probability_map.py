@@ -67,12 +67,19 @@ FLS_FREE_MAX_RANGE = 6.0
 
 
 class ProbabilityMapNode(Node):
-    def __init__(self, scene: Path, *, period=0.30, dump: Path | None = None, dump_period=5.0):
+    def __init__(self, scene: Path, *, period=0.30, dump: Path | None = None, dump_period=5.0, unknown_goal=None):
         super().__init__('b0_live_probability_map')
         cv2.setNumThreads(1)
         self.dump = Path(dump) if dump is not None else None
         self.dump_period = float(dump_period)
         self.last_dump = 0.0
+        self.explorer = None
+        if unknown_goal is not None:
+            from nav_msgs.msg import Path as NavPath
+            from b0.navigation.unknown_goal import UnknownGoal
+            self.explorer = UnknownGoal((unknown_goal[0], -unknown_goal[1]), tracking_margin=.10)
+            self.explore_pub = self.create_publisher(NavPath, '/b0/unknown_goal/path', 1)
+            self.stereo_stamp = self.fls_stamp = 0
         self.last_truth = 0.0
         self.truth_samples = []
         self.layout = sonar_hardware.read_layout(str(scene))
@@ -112,7 +119,8 @@ class ProbabilityMapNode(Node):
         self.create_subscription(Image, FLS_TOPIC, self.on_fls, qos(30))
         self.create_subscription(Odometry, ODOM_TOPIC, self.on_odom, qos(1000))
         # Simulator truth, recorded only for the offline map-vs-truth comparison.
-        self.create_subscription(Odometry, '/bluerov2/odometry', self.on_truth, qos(50))
+        if self.explorer is None:
+            self.create_subscription(Odometry, '/bluerov2/odometry', self.on_truth, qos(50))
         self.create_subscription(TFMessage, LIVE_TF, self.on_tf, qos(20))
 
         self.occ_pub = self.create_publisher(Marker, '/b0/occupied', 1)
@@ -285,6 +293,7 @@ class ProbabilityMapNode(Node):
             if len(xyz):
                 self.volume.stereo(stamp, self.epoch, center, xyz, rotation.as_quat(),
                                    fb, intrinsics=np.asarray(k), gray=gray)
+                self.stereo_stamp = stamp
                 self.counts['stereo_frames'] += 1
                 stride = max(1, len(xyz) // CLOUD_STRIDE)
                 disp = xyz[::stride]
@@ -317,6 +326,7 @@ class ProbabilityMapNode(Node):
                 ends = self._clip_to_volume(center, ends)
             self.volume.observe(stamp, self.epoch, center, hits, ends, sonar=True)
             self.volume.record_center(stamp, self.epoch, p)
+            self.fls_stamp = stamp
             self.counts['fls_frames'] += 1
             if len(hits):
                 self.cloud_buf.append((stamp, hits.astype('<f4'),
@@ -358,9 +368,62 @@ class ProbabilityMapNode(Node):
         self.counts['cube_points'] = int(len(display))
         self._publish_occupied(display, res)
         self._publish_nav_grid(centers, p[2])
+        if self.explorer is not None:
+            self.publish_unknown_goal(grid)
         if self.dump is not None and time.monotonic() - self.last_dump >= self.dump_period:
             self.last_dump = time.monotonic()
             self.dump_full()
+
+    def publish_unknown_goal(self, grid):
+        """Use this run's odometry-frame sensor evidence only, never the display grid."""
+        from geometry_msgs.msg import PoseStamped
+        from nav_msgs.msg import Path as NavPath
+        from b0.mapping.volume import Volume
+
+        from live_unknown_goal import requested_goal
+        from b0.navigation.unknown_goal import UnknownGoal
+
+        goal = requested_goal(self.explorer.goal)
+        if goal != self.explorer.goal:
+            self.explorer = UnknownGoal(goal, tracking_margin=.10)
+        stamp, p, _ = self.last_body
+        observed = min(self.stereo_stamp, self.fls_stamp)
+        msg = NavPath()
+        msg.header.frame_id = ODOM
+        msg.header.stamp.sec, msg.header.stamp.nanosec = divmod(observed, 10**9)
+        status, path = 'awaiting_sensors', []
+        if observed and 0 <= stamp - observed <= 1_500_000_000:
+            # local_grid includes five cells of convolution support. Exclude
+            # that rim and treat the exterior as unknown in CertifiedSpace.
+            full = grid['state'][5:-5, 5:-5, 5:-5]
+            # A rolling crop can be entirely observed while the goal is
+            # beyond its edge. Its exterior is unknown, not a sealed wall.
+            full = np.pad(full, 1, constant_values=-1)
+            origin = grid['origin'] + .4
+            # Reversing Y and Z moves the low corner to minus the high corner.
+            origin[1:] += np.array(full.shape[1:]) * .1
+            vol = Volume(full[:, ::-1, ::-1], origin * [1,-1,-1], .1, 'local_ned')
+            status, path = self.explorer.plan(vol, p * [1,-1,-1])
+        for x, y, z in path:
+            pose = PoseStamped()
+            pose.header = msg.header
+            pose.pose.position.x, pose.pose.position.y, pose.pose.position.z = float(x), -float(y), -float(z)
+            pose.pose.orientation.w = 1.
+            msg.poses.append(pose)
+        self.explore_pub.publish(msg)
+        if self.dump is not None:
+            # Display a measured slice only. Never treat it as a collision check.
+            z = int(np.floor((p[2] - grid['origin'][2]) / grid['resolution']))
+            cells = grid['state'][:, :, z]
+            out = self.dump.with_name('unknown_state.json')
+            tmp = out.with_suffix('.tmp')
+            tmp.write_text(json.dumps(dict(stamp=stamp, status=status, body=p.tolist(),
+                goal=[goal[0], -goal[1]], path=[[x, -y] for x,y,_ in path],
+                origin=grid['origin'][:2].tolist(), step=grid['resolution'],
+                free=np.argwhere(cells == 0).tolist(), occupied=np.argwhere(cells == 1).tolist())))
+            tmp.replace(out)
+        print(json.dumps(dict(event='unknown_goal_plan', status=status, points=len(path),
+                              source_ns=observed, pose_ns=stamp, free=int((grid['state'] == 0).sum()))), flush=True)
 
     def _map_frame_grid(self, full):
         """Measured 3-D navigation state (-1 unknown, 0 free, 1 occupied) in
@@ -493,10 +556,11 @@ def main():
     ap.add_argument('--dump', type=Path, default=None,
                     help='periodically write the whole-volume snapshot + truth samples here')
     ap.add_argument('--dump-period', type=float, default=5.0)
+    ap.add_argument('--unknown-goal', nargs=2, type=float)
     opts, ros_args = ap.parse_known_args()
     rclpy.init(args=ros_args)
     node = ProbabilityMapNode(opts.scene, period=opts.period,
-                              dump=opts.dump, dump_period=opts.dump_period)
+                              dump=opts.dump, dump_period=opts.dump_period, unknown_goal=opts.unknown_goal)
     try:
         rclpy.spin(node)
     except (KeyboardInterrupt, rclpy.executors.ExternalShutdownException):
