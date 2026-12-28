@@ -16,7 +16,12 @@ import math
 import sys
 from pathlib import Path
 
+import cv2
 import numpy as np
+from sensor_msgs.msg import CameraInfo, Image
+
+from manual_hold import anchor, corroborated, displacement, gray
+from stereo_rig import read_stereo_rig
 import rclpy
 from nav_msgs.msg import OccupancyGrid, Path as NavPath
 from rclpy.node import Node
@@ -31,6 +36,18 @@ class Bridge(Node):
     def __init__(self, run_dir):
         super().__init__('manual_live_map_bridge')
         self.run_dir = Path(run_dir)
+        cv2.setNumThreads(1)
+        mounts, self.baseline = read_stereo_rig(self.run_dir/'config_snapshot/robot.scn')
+        self.mount = mounts['left']
+        self.intrinsics = self.keyframe = self.release = None
+        self.last_check = 0
+        self.pairs = {}
+        self.create_subscription(CameraInfo, '/stage3/stereo/left/camera_info',
+                                 self.on_camera, qos_profile_sensor_data)
+        for side in ('left', 'right'):
+            self.create_subscription(Image, f'/stage3/stereo/{side}/image_rect',
+                                     lambda msg, s=side: self.on_hold_image(msg, s),
+                                     qos_profile_sensor_data)
         self.tf_mo = None
         self.tf_ob = None
         self.pose = None
@@ -47,6 +64,47 @@ class Bridge(Node):
         self.create_subscription(NavPath, '/stage3/nav/plan_path', self.on_plan, 10)
         self.create_timer(0.25, self.read_bus)
         self.create_timer(0.5, self.write)
+
+    def on_camera(self, info):
+        self.intrinsics = np.array(info.p).reshape(3, 4)[:, :3].copy()
+
+    def on_hold_image(self, msg, side):
+        stamp = msg.header.stamp.sec*10**9 + msg.header.stamp.nanosec
+        if self.intrinsics is None or stamp - self.last_check < 80_000_000:
+            return
+        pair = self.pairs.setdefault(stamp, {})
+        pair[side] = msg
+        if len(self.pairs) > 4:
+            del self.pairs[min(self.pairs)]
+        if len(pair) != 2:
+            return
+        self.last_check = stamp
+        self.pairs.clear()
+        try:
+            release = json.loads((BUS/'state').read_text()).get('hold_since_ns')
+            if release is None or stamp < release:
+                return
+            if self.release != release:
+                self.release, self.keyframe = release, None
+                self.previous_delta = None
+            if self.keyframe is None and stamp-release > 700_000_000:
+                return
+            left = gray(pair['left'])
+            if self.keyframe is None:
+                self.keyframe = anchor(left, gray(pair['right']), self.intrinsics, self.baseline)
+            if self.keyframe is None:
+                return
+            delta = displacement(self.keyframe, left, self.intrinsics, self.mount)
+            if delta is not None:
+                previous = self.previous_delta
+                self.previous_delta = (stamp, delta)
+                if not corroborated(previous, stamp, delta):
+                    return
+                tmp = BUS/'hold_delta.tmp'
+                tmp.write_text(json.dumps([release, stamp, *delta]))
+                tmp.replace(BUS/'hold_delta')
+        except (OSError, ValueError, KeyError, cv2.error, np.linalg.LinAlgError):
+            return  # Invalid observations expire at the controller.
 
     def on_tf(self, msg):
         for tf in msg.transforms:

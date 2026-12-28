@@ -34,13 +34,16 @@ _auto = False
 _wait_hold = None
 _nav = None
 _axes = [0, 0, 0, 0]
-_hold_xy = None
+_hold_since = None
+_progress = None
+_hold_status = 'idle'
 _anchor = None
 _last_depth = None
 # Manual center-return position lock (same pilot position gains, no integral).
 HOLD_KP = 45.0
 HOLD_KD = 40.0
 HOLD_DEADBAND_M = 0.12
+MANUAL_FORCE_LIMIT_N = 8.0
 HOLD_MIN_FORCE_N = 8.0
 HOLD_MAX_FORCE_N = 35.0
 
@@ -71,8 +74,46 @@ def within_corridor(anchor, pose):
     return bool(math.hypot(dx, dy) <= 8.0 and -1.2 <= down <= 3.0)
 
 
+def manual_correction(bus, release, now, vel, progress):
+    """No open-loop return on drifting odometry. Disarm if a push makes no progress."""
+    neutral = (0., 0.)
+    if release is None or progress == 'stopped':
+        return neutral, progress, 'idle' if release is None else 'stopped'
+    try:
+        token, stamp, x, y, count = json.loads((bus / 'hold_delta').read_text())
+        dist = math.hypot(x, y)
+        valid = (token == release and release <= stamp and 0 <= now-stamp <= 250_000_000
+                 and count >= 12 and dist <= .6)
+    except (OSError, TypeError, ValueError):
+        valid = False
+    if not valid:
+        return neutral, progress, 'unobserved'
+    # Dissipate release momentum before judging whether position error is shrinking.
+    if now-release < 1_000_000_000:
+        vx, vy = map(float, vel[:2])
+        speed = math.hypot(vx, vy)
+        if .025 < speed < 1.:
+            gain = min(HOLD_KD, MANUAL_FORCE_LIMIT_N/speed)
+            return (-gain*vx, -gain*vy), None, 'braking'
+    if dist <= HOLD_DEADBAND_M:
+        return neutral, None, 'inside'
+    ux, uy = x/dist, y/dist
+    along = ux*float(vel[0]) + uy*float(vel[1])
+    # Use the first observation after outward motion stops as the baseline.
+    # A faulty velocity must never defer the watchdog indefinitely.
+    if progress is None:
+        if along >= -.005 or now-release >= 5_000_000_000:
+            progress = (now, dist)
+    elif now-progress[0] >= 2_000_000_000:
+        if dist > progress[1] - .01:
+            return neutral, 'stopped', 'stopped'
+        progress = (now, dist)
+    mag = min(MANUAL_FORCE_LIMIT_N, max(0., HOLD_KP*dist - HOLD_KD*along))
+    return (ux*mag, uy*mag), progress, 'correcting'
+
+
 def configure(node):
-    global _node, _nav, _target, _last_tick, _active, _last_write, _auto, _hold_xy, _last_depth, _wait_hold
+    global _node, _nav, _target, _last_tick, _active, _last_write, _auto, _hold_since, _last_depth, _wait_hold
     if _node is not None:
         return
     _wait_hold = None
@@ -83,7 +124,7 @@ def configure(node):
     _active = False
     _last_write = 0.0
     _auto = False
-    _hold_xy = None
+    _hold_since = None
     if os.environ.get('STAGE3_LIVE_NAV_REPLAN') == '1':
         try:
             import live_opti_acoustic_nav_route as nav_route
@@ -105,14 +146,9 @@ def configure(node):
             return previous_admitted()
 
         node.admitted = manual_admitted
-    # Manual XY: stick = body-frame force (first-version mapping, stage3/
-    # manual_sim.direct); centered = active center-return lock at the release
-    # point using the pilot position P/D gains without integral and with a
-    # deadband: inside the deadband force is zero (no windup / no slow push
-    # that ZUPT would hide), outside it force is >= min-force so the motion is
-    # fast enough to leave the native ZUPT stationary gate and be tracked.
+    # Manual XY uses body thrust on stick input and a fixed stereo keyframe at release.
     # Auto follows the pilot without accumulated XY lookahead error,
-    # except during a latched goal/hold where the same assertive XY lock is
+    # except during a latched goal/hold where the original XY lock is
     # used (a few-newton creep is invisible to ZUPT and runs away while the
     # estimate stays put).
     if hasattr(node, 'position') and hasattr(node.position, 'compute_control'):
@@ -148,6 +184,7 @@ def configure(node):
             return hold_force(pose, vel, hold, tau, info)
 
         def manual_control(target, pose, vel, dt):
+            global _progress, _hold_status
             # A moving lookahead creates a persistent XY error. Carrying its
             # integral into turns and the final approach drives overshoot.
             if _auto:
@@ -201,10 +238,9 @@ def configure(node):
                 tau[1] = -s * wx + c * wy
                 return tau, info
             tau[5] = 0.
-            if _hold_xy is None:
-                tau[0] = tau[1] = 0.
-                return tau, info
-            return hold_force(pose, vel, _hold_xy, tau, info)
+            tau[:2], _progress, _hold_status = manual_correction(
+                BUS, _hold_since, node.tick, vel, _progress)
+            return tau, info
 
         node.position.compute_control = manual_control
 
@@ -231,8 +267,9 @@ def _web_plan_wait():
 
 
 def reference(anchor, elapsed):
+    global _progress, _hold_status
     global _wait_hold
-    global _target, _last_tick, _active, _last_write, _auto, _axes, _hold_xy, _anchor, _last_depth
+    global _target, _last_tick, _active, _last_write, _auto, _axes, _hold_since, _anchor, _last_depth
     node = _node
     if node is None:
         return anchor.copy()
@@ -306,9 +343,11 @@ def reference(anchor, elapsed):
     _axes = [float(a) for a in axes]
     moving = any(axes)
     if moving:
-        _hold_xy = None
-    elif _hold_xy is None:
-        _hold_xy = [float(pose[0]), float(pose[1])]
+        _hold_since = _progress = None
+        _hold_status = 'idle'
+    elif _hold_since is None:
+        _hold_since = int(node.tick)
+        _progress = None
     if moving or _active:
         _target = advance(_target, pose, axes, dt, not moving)
         _target[:3] = anchor[:3] + np.clip(_target[:3] - anchor[:3], LO, HI)
@@ -319,7 +358,8 @@ def reference(anchor, elapsed):
                     blocked=False, speed=float(np.hypot(*vel[:2])),
                     vertical=float(getattr(node, 'pressure_velocity', 0.0)),
                     pitch=float(np.degrees(state[4])), roll=float(np.degrees(state[3])),
-                    elapsed=float(elapsed), auto=_auto)
+                    elapsed=float(elapsed), auto=_auto,
+                    hold_since_ns=_hold_since, hold_status=_hold_status)
         try:
             (BUS / 'temp').write_text(json.dumps(data))
             (BUS / 'temp').replace(BUS / 'state')
