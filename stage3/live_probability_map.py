@@ -79,6 +79,8 @@ class ProbabilityMapNode(Node):
             self.explorer = UnknownGoal((unknown_goal[0], -unknown_goal[1]), tracking_margin=.10)
             self.explore_pub = self.create_publisher(NavPath, '/b0/unknown_goal/path', 1)
             self.stereo_stamp = 0
+            route = scene.with_name('live_route.json')
+            self.checked_launch = json.loads(route.read_text()).get('checked_launch') if route.exists() else None
         self.last_truth = 0.0
         self.truth_samples = []
         self.layout = sonar_hardware.read_layout(str(scene))
@@ -410,7 +412,14 @@ class ProbabilityMapNode(Node):
         if observed and 0 <= stamp - observed <= 1_500_000_000:
             # local_grid includes five cells of convolution support. Exclude
             # that rim and treat the exterior as unknown in CertifiedSpace.
-            full = grid['state'][5:-5, 5:-5, 5:-5]
+            state = grid['state']
+            if getattr(self, 'checked_launch', None):
+                from sim_checked_launch import overlay
+                conflicts = (grid['hit_count'] > 0) | grid['pending_weak'] | (grid['weak_hits'] > 0)
+                state = overlay(state, grid['origin'], conflicts)
+                print(json.dumps(dict(event='checked_launch', stamp=stamp, body=p.tolist(),
+                                      added=int((state != grid['state']).sum()))), flush=True)
+            full = state[5:-5, 5:-5, 5:-5]
             # A rolling crop can be entirely observed while the goal is
             # beyond its edge. Its exterior is unknown, not a sealed wall.
             full = np.pad(full, 1, constant_values=-1)

@@ -58,3 +58,17 @@ python3 experiments/audits/audit_launch_clearance.py "$run/launch_input.npz"
 ```
 
 输入摘要 SHA-256 为 `f8d21c063c7df1527926564b7d115e85f5f503275b1e52fd8de6db7627242bec`。本次临时采集脚本在 `.local/tmp/launch-initialization-20261228/launch.sh`，只在本地保留。重建采集时在 live_probability_map.py 计算 coverage 后保存 vol.voxels、vol.origin、vol.step、start、goal、stamp、observed、frame、status、free 和 total。frame 为 local_ned，start 是转换后的 NED 艇位。不能直接替换为全局地图快照，后者可能已应用地图位姿修正。
+
+## 2026-12-28 首次局部已检查区整艇试验
+
+```bash
+bash scripts/handoff/unknown-goal.sh --checked-launch 2 0 60
+```
+
+仅用于静态 Stonefish，省略 `--checked-launch` 保持原零先验流程。启动前 runner 在本轮 world.scn 上核对下水点朝向、深度、海床、障碍包围盒、固定支架和静止动画。半径 1 m，沿局部 +X 延伸 0.5 m，预检包围盒外加 0.2 m。只传递局部检查声明，规划器不加载场景障碍或真值。仅在固定体积内给完全包含的未知格提供先验。占据格、历史命中、弱命中及周围三格阻止先验填充。原测量图不改写，网页切片仍展示测量。预留的 0.2 m 是几何余量，尚无在线定位误差界保证。
+
+证据 `evidence/phase3/B0_live_opti_echo_omniscan3d_checked_launch_20261228_200843_failed`。目标 (2, 0) m 在区外。60 秒原速，90 条规划均为空路径。等待观测 2 次、起点认证失败 47 次、起点通过但没有可达观测点 41 次。未获准起步，未驶出下水区，超时 unknown_goal_not_reached，completed=false。取任务内 6001 个真值位姿，相对任务第一点最大位移 0.05357 m，终点平面误差 1.94649 m。接触话题 0 条消息。SVIn2 退出码仍为 -6。
+
+诊断对照使用同一批估计位姿在固定局部网格内仅保留初始检查区域，离线重新运行 UnknownGoal，不向艇发送指令。实际无可达观测点的 41 帧在对照中均可生成 frontier。在线保护包含原始命中和弱命中，比此前仅按最终占据格保护的离线假设更严格。没有保留逐帧冲突体素，无法将差异归因到具体传感器或判为误报。约 21.32 s 起，45 帧连只保留先验的对照也不再满足起点认证。用规划位姿源时间插值真值，21.32 s 时水平误差 0.131 m，30.70 s 首次超过 0.2 m，末次约 0.370 m。需要分别排查局部冲突来源和起步定位漂移。不可用禁用实时冲突保护、扩大先验或降低净空的办法放行。
+
+全量 tests/stage3 与 tests/b0 为 1006 通过、1 跳过，缺少 off-gate.json 和 svin2-application.yaml 的 2 个既有失败仍在。仅用于诊断的本地记录见 `.local/tmp/checked-launch-20261228/`。

@@ -1,9 +1,16 @@
 #!/bin/bash
-# WSL, Stonefish 1x. Usage: bash scripts/handoff/unknown-goal.sh X Y [seconds]
+# WSL, Stonefish 1x. Usage: bash scripts/handoff/unknown-goal.sh [--checked-launch] X Y [seconds]
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-if (( $# < 2 || $# > 3 )); then echo "usage: $0 X Y [seconds]" >&2; exit 2; fi
-run="B0_live_opti_echo_omniscan3d_unknown_goal_$(date +%Y%m%d_%H%M%S)"
+mode=unknown_goal
+extra=
+if [[ ${1:-} == --checked-launch ]]; then
+  mode=checked_launch
+  extra=--checked-launch
+  shift
+fi
+if (( $# < 2 || $# > 3 )); then echo "usage: $0 [--checked-launch] X Y [seconds]" >&2; exit 2; fi
+run="B0_live_opti_echo_omniscan3d_${mode}_$(date +%Y%m%d_%H%M%S)"
 out="evidence/phase3/$run"
 bus="$PWD/.local/$run"
 work=/home/awei/underwater-inspection-ros2
@@ -31,8 +38,8 @@ export PYTHONPATH="$P/opt/ros/humble/lib/python3.10/site-packages:$P/opt/ros/hum
 export LD_LIBRARY_PATH="$P/opt/ros/humble/lib:$P/opt/ros/humble/lib/x86_64-linux-gnu:$P/usr/lib/x86_64-linux-gnu:$PWD/.local/stage2-svin2-acceptance/build:$STAGE1_BRIDGE_BUILD_ROOT/core-install/lib:$LD_LIBRARY_PATH"
 export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONUNBUFFERED=1
 exec python3 stage3/run_b0_live_opti_acoustic.py "$1" --domain 226 --sonar-profile echo_omniscan3d \
-  --octomap-raytracing --record-truth --crate-texture-control --unknown-goal "$2" "$3" --nav-seconds "$4"
-' unknown "$out" "$1" "$2" "${3:-180}")
+  --octomap-raytracing --record-truth --crate-texture-control --unknown-goal "$2" "$3" --nav-seconds "$4" ${5:+"$5"}
+' unknown "$out" "$1" "$2" "${3:-180}" "$extra")
 web=
 cleanup() {
   if [[ -n "$web" ]]; then docker stop -t 1 "$web" >/dev/null 2>&1 || true; fi

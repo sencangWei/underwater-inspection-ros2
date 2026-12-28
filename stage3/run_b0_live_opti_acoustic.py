@@ -392,6 +392,8 @@ def main():
     ap.add_argument('--long-loop-facing', choices=('in','diag','tan','outdiag','out'), default=None, help='long loop camera facing: in/diag/tan/outdiag/out')
     ap.add_argument('--long-loop-pillar', action='store_true', help='long loop orbit around textured main pillar instead of box')
     ap.add_argument('--nav-path', type=Path, default=None, help='follow a saved Nav2 path_xy JSON on the live map')
+    ap.add_argument('--checked-launch', action='store_true',
+                    help='Stonefish only: verify a fixed local start region for --unknown-goal')
     routes.add_argument('--unknown-goal', nargs=2, type=float, metavar=('X', 'Y'),
                         help='simulation only: local stage3_odom XY, current observations only')
     ap.add_argument('--blind-goal', nargs=2, type=float, metavar=('X', 'Y'), default=None,
@@ -502,6 +504,8 @@ def main():
     raw_only = options.box_focus_revisit or options.box_two_face_revisit or entry_trace
     resolve_global_map_backend(options)
     unknown = options.unknown_goal
+    if options.checked_launch and (unknown is None or options.moving_obstacle):
+        ap.error('--checked-launch requires a static --unknown-goal run')
     if unknown is not None:
         if (raw_only or options.manual or options.blind_goal or options.nav_path
                 or options.nav_base_map or options.nav_volume or options.nav_online
@@ -1132,6 +1136,10 @@ def main():
             shutil.copy2(HERE/'live_opti_acoustic_wide_survey.py',directory/'live_opti_acoustic_wide_survey.py')
         if unknown is not None:
             mode.update(route='unknown goal', unknown_goal_odom=unknown, task_seconds=route.TASK_SECONDS)
+            if options.checked_launch:
+                from sim_checked_launch import check_launch
+                mode['checked_launch'] = check_launch(directory/'world.scn')
+                shutil.copy2(HERE/'sim_checked_launch.py', directory/'sim_checked_launch.py')
             for file in (HERE/'live_unknown_goal.py', HERE/'live_probability_map.py',
                          ROOT/'src/b0/navigation/unknown_goal.py'):
                 shutil.copy2(file, directory/file.name)
