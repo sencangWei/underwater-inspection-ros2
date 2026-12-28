@@ -37,6 +37,7 @@ class UnknownGoal:
         if len(self.goal) != 2 or not all(map(math.isfinite, self.goal)):
             raise ValueError('expected finite XY goal')
         self.visited = []
+        self.approach = None
 
     def plan(self, volume, start):
         start = tuple(start)
@@ -65,8 +66,15 @@ class UnknownGoal:
             frontier = unknown_distance[component] <= self.clearance + (math.sqrt(3) + 1) * volume.step
             if not self.visited or math.dist(start, self.visited[-1]) >= volume.step:
                 self.visited.append(start)
+            # During incremental execution, passing within the revisit radius
+            # does not mean the selected viewpoint has been reached. Keep only
+            # a still reachable frontier in this new map, never an old path.
+            approaching = np.zeros_like(frontier)
+            if self.approach is not None and math.dist(start, self.approach) > volume.step:
+                approaching = frontier & (np.linalg.norm(points - self.approach, axis=1) < volume.step/2)
             for seen in self.visited:
                 frontier &= np.linalg.norm(points - seen, axis=1) > max(.4, 2 * volume.step)
+            frontier |= approaching
             if not frontier.any():
                 return 'no_reachable_frontier', []
             # Rank by known travel plus estimated remaining travel. Allow a
@@ -94,4 +102,5 @@ class UnknownGoal:
                     break
             else:
                 return 'uncertified_edge', []
+        self.approach = result[-1] if status == 'frontier' else None
         return status, result

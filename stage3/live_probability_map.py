@@ -21,6 +21,7 @@ moves the local window with the corrected pose.
 """
 import argparse
 from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 import json
 from pathlib import Path
 import sys
@@ -95,6 +96,9 @@ class ProbabilityMapNode(Node):
         self.origin = np.asarray(self.volume.origin, dtype=float)
         self.hi = self.origin + np.asarray(self.volume.shape, dtype=float) * 0.1 - 0.02
         self.lo = self.origin + 0.02
+        if self.explorer is not None and self.checked_launch:
+            # Historical stereo classification per map cell: unseen, bright only, ordinary.
+            self.optical_support = np.zeros(self.volume.shape, dtype=np.uint8)
         self.epoch = 'live'
 
         self.poses = {}
@@ -139,6 +143,7 @@ class ProbabilityMapNode(Node):
         self.period = float(period)
         self.play_matcher = None
         self.play_k = None
+        self.matcher_pool = ThreadPoolExecutor(max_workers=1) if self.explorer is not None else None
         self.create_timer(0.05, self.flush_pending)
         self.create_timer(0.05, self.tick)
 
@@ -213,6 +218,12 @@ class ProbabilityMapNode(Node):
                 img = packet[key]
                 if img.encoding != 'rgb8' or (img.width, img.height) != (info.width, info.height):
                     raise ValueError('unexpected stereo image')
+            if self.matcher_pool is not None:
+                # Bound queued image pairs to the same depth as the ROS input.
+                if sum(channel for _, channel in self.pending) >= 30:
+                    self.counts['stereo_dropped'] += 1
+                    return
+                packet = self.matcher_pool.submit(self._match_pair, packet, k)
             self._queue(stamp, 1, (packet, k))
         except (ValueError, KeyError):
             self.counts['stereo_dropped'] += 1
@@ -271,6 +282,19 @@ class ProbabilityMapNode(Node):
     def _inside(self, xyz):
         return np.all((xyz >= self.lo) & (xyz <= self.hi), axis=1)
 
+    def _match_pair(self, packet, k):
+        # Only this worker owns the matcher. Integration stays in source order
+        # on the ROS thread, after the pose interpolation window.
+        left = rgb_decode(packet[('left', 'image')])
+        right = rgb_decode(packet[('right', 'image')])
+        fx, fy, cx, cy = k
+        fb = fx * self.baseline
+        if self.play_k != k:
+            self.play_matcher = stereo_matcher(fb)
+            self.play_k = k
+        depth, _, _ = stereo_depth(left, right, fb, self.play_matcher)
+        return left, right, depth
+
     def _apply_stereo(self, stamp, payload):
         packet, k = payload
         pose = self._pose_at(stamp)
@@ -279,14 +303,9 @@ class ProbabilityMapNode(Node):
             return
         p, q = pose
         try:
-            left = rgb_decode(packet[('left', 'image')])
-            right = rgb_decode(packet[('right', 'image')])
-            fx, fy, cx, cy = k
-            fb = fx * self.baseline
-            if self.play_k != k:
-                self.play_matcher = stereo_matcher(fb)
-                self.play_k = k
-            depth, _, _ = stereo_depth(left, right, fb, self.play_matcher)
+            left, right, depth = (packet.result() if self.matcher_pool is not None
+                                  else self._match_pair(packet, k))
+            fb = k[0] * self.baseline
             v, u = np.nonzero(depth[::6, ::6] > 0)
             v, u = v * 6, u * 6
             xyz_sensor = cloud_xyz(depth[v, u], u, v, k)
@@ -298,6 +317,13 @@ class ProbabilityMapNode(Node):
             colors = left[v[inside], u[inside]]
             gray = cv2.cvtColor(left, cv2.COLOR_RGB2GRAY)
             if len(xyz):
+                if self.explorer is not None and self.checked_launch:
+                    from sim_checked_launch import stereo_clutter
+                    right_gray = cv2.cvtColor(right, cv2.COLOR_RGB2GRAY)
+                    spots = stereo_clutter(gray, right_gray, u[inside], v[inside],
+                                           fb / depth[v[inside], u[inside]])
+                    np.maximum.at(self.optical_support.ravel(), self.volume.keys(xyz),
+                                  np.where(spots, 1, 2).astype(np.uint8))
                 self.volume.stereo(stamp, self.epoch, center, xyz, rotation.as_quat(),
                                    fb, intrinsics=np.asarray(k), gray=gray)
                 self.stereo_stamp = stamp
@@ -414,11 +440,14 @@ class ProbabilityMapNode(Node):
             # that rim and treat the exterior as unknown in CertifiedSpace.
             state = grid['state']
             if getattr(self, 'checked_launch', None):
-                from sim_checked_launch import overlay
-                conflicts = (grid['hit_count'] > 0) | grid['pending_weak'] | (grid['weak_hits'] > 0)
+                from sim_checked_launch import launch_conflicts, overlay
+                lo = np.rint((grid['origin'] - self.volume.origin) / grid['resolution']).astype(int)
+                box = tuple(slice(i, i+n) for i,n in zip(lo, state.shape))
+                conflicts = launch_conflicts(grid, self.optical_support[box] != 1)
                 state = overlay(state, grid['origin'], conflicts)
                 print(json.dumps(dict(event='checked_launch', stamp=stamp, body=p.tolist(),
-                                      added=int((state != grid['state']).sum()))), flush=True)
+                                      added=int((state != grid['state']).sum()),
+                                      weak_spots=int(((grid['weak_hits'] > 0) & ~conflicts).sum()))), flush=True)
             full = state[5:-5, 5:-5, 5:-5]
             # A rolling crop can be entirely observed while the goal is
             # beyond its edge. Its exterior is unknown, not a sealed wall.
@@ -594,6 +623,8 @@ def main():
         pass
     finally:
         print(json.dumps(node.counts, sort_keys=True), flush=True)
+        if node.matcher_pool is not None:
+            node.matcher_pool.shutdown(cancel_futures=True)
         node.destroy_node()
         rclpy.try_shutdown()
 

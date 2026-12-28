@@ -113,11 +113,28 @@ def test_step_gate_odom_frame_depth_freshness_and_empty_plan(monkeypatch):
     subs['path'](msg)
     out = route.reference(anchor, .3)
     assert out[0] > 0 and out[1] < 0 and out[2] == 2.
+    assert np.all(controls.compute_control(None, pose, None, .01)[0][:2] == 1.)
     assert np.linalg.norm(out[:2]) == pytest.approx(.1)
+    # Approach a frontier gently, without slowing down at an intermediate
+    # waypoint or stopping short of the actual goal.
+    msg.poses[-1].pose.position.x = .15
+    msg.poses[-1].pose.position.y = 0.
+    subs['path'](msg)
+    assert 0 < route.reference(anchor, .35)[0] < .05
+    admitted = node.admitted
+    node.admitted = lambda: None
+    node.last_xy_yaw = (1., 1., .1)
+    route.reference(anchor, .4)
+    assert node.last_xy_yaw == (0., 0., 0.)
+    assert not controls.compute_control(None, pose, None, .01)[0][:2].any()
+    node.admitted = admitted
+    route.reference(anchor, .45)
+    assert np.all(controls.compute_control(None, pose, None, .01)[0][:2] == 1.)
     node.tick += 1_500_000_001
     node.pressure = (node.tick, 2., time.monotonic())
     assert np.array_equal(route.reference(anchor, .5), anchor)
     assert route._last_reason == 'stale_map'
+    assert not controls.compute_control(None, pose, None, .01)[0][:2].any()
     msg.header.stamp.sec = 3
     pose[0] = .3
     subs['path'](msg)
@@ -126,6 +143,7 @@ def test_step_gate_odom_frame_depth_freshness_and_empty_plan(monkeypatch):
     msg.poses = []
     subs['path'](msg)
     route.reference(anchor, .7)
+    assert not controls.compute_control(None, pose, None, .01)[0][:2].any()
     assert route._last_reason == 'no_certificate'
     assert route.GOAL_HOLD_LOCAL is None
 
@@ -204,3 +222,60 @@ def test_launch_counts_include_exterior_and_match_certificate():
     assert planner.coverage['free'] == planner.coverage['total']
     assert planner.plan(v, v.center((0,0,0)))[0] == 'start_uncertified'
     assert planner.coverage['unknown'] > 0
+
+
+def test_frontier_remains_available_until_arrival_only_while_safe():
+    grid = np.full((50,40,40), -1, dtype='i1')
+    # A short inspected corridor, with the goal still outside it.
+    grid[5:30,10:31,10:31] = 0
+    planner = UnknownGoal((4.,2.05), tracking_margin=.1)
+    vol = Volume(grid, (0.,0.,0.), .1, 'local_ned')
+    start = (1.65,2.05,2.05)
+    status, path = planner.plan(vol, start)
+    assert status == 'frontier'
+    end = path[-1]
+    midway = (1.95,2.05,2.05)
+    assert .1 < np.linalg.norm(np.subtract(end, midway)) < .4
+    status, path = planner.plan(vol, midway)
+    assert status == 'frontier' and path[-1] == end
+    vol.voxels[vol.index(end)] = 1
+    assert not planner.plan(vol, midway)[1]
+
+
+def test_stereo_worker_preserves_source_stamp_and_rejects_failed_match():
+    from concurrent.futures import ThreadPoolExecutor
+    from types import SimpleNamespace
+    from scipy.spatial.transform import Rotation
+    from live_probability_map import ProbabilityMapNode
+
+    rgb = np.zeros((12,12,3), np.uint8)
+    calls = []
+    def match(packet, k):
+        if packet[('left', 'image')].bad:
+            raise ValueError('bad pair')
+        return rgb, rgb, np.ones((12,12))
+
+    rot = Rotation.identity()
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        m = SimpleNamespace(
+            matcher_pool=pool, _match_pair=match, packets={}, pending={}, latest_stamp=0,
+            counts=dict(stereo=0, stereo_frames=0, stereo_dropped=0), stereo_stamp=0,
+            _pose_at=lambda t: (np.zeros(3), rot), baseline=.12, epoch='live',
+            mount=SimpleNamespace(position=np.zeros(3), rotation=rot), cloud_buf=[],
+            _inside=lambda xyz: np.ones(len(xyz), bool), explorer=True, checked_launch=None,
+            volume=SimpleNamespace(stereo=lambda stamp, *a, **kw: calls.append(stamp)))
+        m._queue = lambda *a: ProbabilityMapNode._queue(m, *a)
+        m._apply_stereo = lambda *a: ProbabilityMapNode._apply_stereo(m, *a)
+        for sec in (1, 2):
+            stamp = SimpleNamespace(sec=sec, nanosec=123)
+            msg = SimpleNamespace(header=SimpleNamespace(stamp=stamp), bad=sec==2,
+                                  width=12, height=12, encoding='rgb8', p=[12,0,6,0,0,12,6])
+            for side in ('left', 'right'):
+                for kind in ('info', 'image'):
+                    ProbabilityMapNode.on_stereo(m, side, kind, msg)
+        assert not calls
+        m.latest_stamp = 2_500_000_000
+        ProbabilityMapNode.flush_pending(m)
+        assert calls == [1_000_000_123]
+        assert m.stereo_stamp == calls[0]
+        assert m.counts['stereo_dropped'] == 1

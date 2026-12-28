@@ -58,3 +58,31 @@ def overlay(state, origin, conflicts):
     result = state.copy()
     result[(state == -1) & ~guard & (d2 <= RADIUS**2)] = 0
     return result
+
+
+def bright_islands(gray):
+    """Compact, high-contrast backscatter candidates in a rectified image."""
+    import cv2
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (19, 19))
+    peaks = cv2.morphologyEx(gray, cv2.MORPH_TOPHAT, kernel)
+    _, ids, stats, _ = cv2.connectedComponentsWithStats((peaks >= 24).astype(np.uint8))
+    w, h, area = stats[:, 2:].T
+    isolated = ((np.maximum(w,h) <= 16) & (np.maximum(w,h) <= 2*np.minimum(w,h))
+                & (area >= .4*w*h))
+    isolated[0] = False
+    return cv2.dilate(isolated[ids].astype(np.uint8), np.ones((9,9), np.uint8)).astype(bool)
+
+
+def stereo_clutter(left, right, u, v, disparity):
+    """Flag weak stereo samples near compact bright blobs in BOTH eyes."""
+    xr = np.rint(u-disparity).astype(int)
+    valid = (xr >= 0) & (xr < right.shape[1])
+    return (valid & bright_islands(left)[v,u]
+            & bright_islands(right)[v,np.clip(xr, 0, right.shape[1]-1)])
+
+
+def launch_conflicts(grid, ordinary):
+    # Only independent preflight evidence can cover isolated optical clutter.
+    # A single regular match in the voxel, strong return or sonar hit wins.
+    weak = (grid['weak_hits'] > 0) | grid['pending_weak']
+    return (grid['hit_count'] > 0) | grid['raw_sonar'] | (weak & ordinary)

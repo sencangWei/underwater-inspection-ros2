@@ -18,7 +18,7 @@ _hold = None
 _goal = None
 _path = None
 _last_reason = None
-_started = False
+_authorized = False
 _goal_tick = 0
 
 
@@ -57,9 +57,9 @@ def configure(node):
     def guarded_control(target, pose, vel, dt):
         node.position.integral[:2] = 0.
         tau, info = original(target, pose, vel, dt)
-        # While waiting at launch, never chase integration drift with XY thrust.
+        # Never chase a drifting hold position after a path expires.
         # Depth, attitude and the independent FLS intervention retain authority.
-        if not _started and not getattr(node, 'fls_safety_active', False):
+        if not _authorized and not getattr(node, 'fls_safety_active', False):
             tau[:2] = 0.
         return tau, info
 
@@ -72,8 +72,9 @@ def within_corridor(anchor, pose):
 
 
 def reference(anchor, elapsed):
-    global GOAL_HOLD_LOCAL, _hold, _last_reason, _started
+    global GOAL_HOLD_LOCAL, _hold, _last_reason, _authorized
     global _goal, _goal_tick, _path
+    _authorized = False
     goal = requested_goal(_goal)
     if goal != _goal:
         _goal, _goal_tick = goal, _node.tick
@@ -81,6 +82,8 @@ def reference(anchor, elapsed):
         _node.report('unknown_goal_changed', goal_ned=list(goal))
     sample = _node.admitted()
     if sample is None:
+        # The pilot may otherwise reuse the last XY command during pair grace.
+        _node.last_xy_yaw = (0., 0., 0.)
         GOAL_HOLD_LOCAL = None
         return (_hold if _hold is not None else anchor).copy()
     pose, _, stamp = sample
@@ -101,7 +104,13 @@ def reference(anchor, elapsed):
         _, _, path = _path
         a, b = path[:2]
         delta = b-a
-        target = a + delta * min(1., .10 / max(1.e-9, np.linalg.norm(delta)))
+        distance = np.linalg.norm(delta)
+        step = .10
+        if len(path) == 2 and math.dist(b[:2], _goal) >= 1.e-6:
+            # A frontier loses authorization within one voxel. Ease off before
+            # reaching it, while the approach is still certified.
+            step = min(step, .5 * max(0., distance - .10))
+        target = a + delta * min(1., step / max(1.e-9, distance))
         if math.dist(a, pose[:3]) > .10:
             reason = 'outside_step'
         elif not within_corridor(anchor, target):
@@ -115,7 +124,7 @@ def reference(anchor, elapsed):
             _last_reason = reason
         return _hold.copy()
 
-    _started = True
+    _authorized = True
     _hold = None
     _last_reason = None
     if math.dist(b[:2], _goal) < 1.e-6 and math.dist(pose[:3], b) <= .10:
