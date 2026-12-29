@@ -1,0 +1,53 @@
+--- a/ThreadedKFVio.cpp
++++ b/ThreadedKFVio.cpp
+@@ -49,6 +49,7 @@
+ #include <map>
+ #include <memory>
+ #include <okvis/StationaryStartup.hpp>
++#include "depth.hpp"
+ #include <okvis/ceres/BenchFixtureConstraint.hpp>
+ #include <okvis/ThreadedKFVio.hpp>
+ #include <okvis/assert_macros.hpp>
+@@ -430,14 +431,6 @@
+ // Add depth measurement
+ bool ThreadedKFVio::addDepthMeasurement(const okvis::Time& stamp, double depth) {
+   okvis::DepthMeasurement depth_measurement;
+-
+-  // For storing the first depth data
+-  if (isFirstDepth_) {
+-    firstDepth_ = depth;
+-    isFirstDepth_ = false;
+-
+-    LOG(INFO) << "First depth: " << depth;
+-  }
+
+   depth_measurement.timeStamp = stamp;
+   depth_measurement.measurement.depth = depth;
+@@ -1084,8 +1077,27 @@
+     return time < measurement.timeStamp;
+   };
+   const auto first = std::upper_bound(depthMeasurements_.begin(), depthMeasurements_.end(), beginTime, compare);
+   const auto last = std::upper_bound(first, depthMeasurements_.end(), endTime, compare);
++  // The state insertion thread owns the reference. Never use samples
++  // later than this frame, even when an input queue runs ahead.
++  if (isFirstDepth_) {
++    std::array<double,11> initial;
++    if (static_cast<size_t>(std::distance(depthMeasurements_.begin(), last)) < initial.size()) return {};
++    for (size_t i = 0; i < initial.size(); ++i) initial[i] = depthMeasurements_[i].measurement.depth;
++    const double span = (depthMeasurements_[initial.size()-1].timeStamp -
++                         depthMeasurements_.front().timeStamp).toSec();
++    const auto ref = b0depth::reference(initial);
++    isFirstDepth_ = false;
++    if (!ref || span < 0.85 || span > 1.25) {
++      firstDepth_ = std::numeric_limits<double>::quiet_NaN();
++      LOG(ERROR) << "[B0_C_REFERENCE_INVALID] unsupported pressure startup";
++    } else {
++      firstDepth_ = *ref;
++      LOG(INFO) << "[B0_C_REFERENCE] depth_m=" << firstDepth_ << " span_s=" << span;
++    }
++  }
++  if (!std::isfinite(firstDepth_)) return {};
+   return okvis::DepthMeasurementDeque(first, last);
+ }
+
+ okvis::SonarMeasurementDeque ThreadedKFVio::getSonarMeasurements(const okvis::Time& beginTime,

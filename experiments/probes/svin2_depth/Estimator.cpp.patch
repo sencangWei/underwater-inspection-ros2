@@ -1,0 +1,108 @@
+--- a/Estimator.cpp
++++ b/Estimator.cpp
+@@ -55,7 +55,7 @@
+ #include <okvis/IdProvider.hpp>
+ #include <okvis/MultiFrame.hpp>
+ #include <okvis/assert_macros.hpp>
+-#include <okvis/ceres/DepthError.hpp>
++#include "depth.hpp"
+ #include <okvis/ceres/BenchFixtureConstraint.hpp>
+ #include <okvis/ceres/ImuError.hpp>
+ #include <okvis/ceres/PoseError.hpp>
+@@ -433,19 +433,29 @@
+
+   // @Sharmin
+   // Depth
+-  if (depthMeasurements.size() != 0) {
+-    // Though there should not be more than one depth data
+-    double mean_depth = 0.0;
+-    for (auto depthMeasurements_it = depthMeasurements.begin(); depthMeasurements_it != depthMeasurements.end();
+-         ++depthMeasurements_it) {
+-      mean_depth += depthMeasurements_it->measurement.depth;
+-    }
+-    mean_depth = mean_depth / depthMeasurements.size();
+-
+-    double information_depth = 5.0;  // TODO(Sharmin) doublre check with the manual
+-
+-    std::shared_ptr<ceres::DepthError> depthError(new ceres::DepthError(mean_depth, information_depth, firstDepth));
+-    const auto factor = mapPtr_->addResidualBlock(depthError, NULL, poseParameterBlock);
++  if (havePreviousState && !depthMeasurements.empty()) {
++    const auto& prev = std::next(statesMap_.rbegin())->second;
++    const double dt = (multiFrame->timestamp() - prev.timestamp).toSec();
++    if (!(dt > 0)) return false;
++    double mean_depth = 0.0, offset = 0.0;
++    for (const auto& sample : depthMeasurements) {
++      if (sample.timeStamp <= prev.timestamp || sample.timeStamp > multiFrame->timestamp()) return false;
++      mean_depth += sample.measurement.depth;
++      offset += (sample.timeStamp - prev.timestamp).toSec();
++    }
++    mean_depth /= depthMeasurements.size();
++    const double alpha = std::min(1.0, offset / (dt * depthMeasurements.size()));
++    auto error = std::make_shared<b0depth::DepthAtTime>(alpha, mean_depth - firstDepth, 5.0);
++    const auto factor = mapPtr_->addResidualBlock(error, nullptr,
++        mapPtr_->parameterBlockPtr(prev.id), poseParameterBlock);
++    if (!factor) return false;
++    // Carry the admission flag on this estimator's gauge across frame changes.
++    for (const auto& residual : mapPtr_->residuals(statesMap_.begin()->first)) {
++      if (auto gauge = std::dynamic_pointer_cast<b0depth::Gauge>(residual.errorInterfacePtr)) {
++        gauge->pressure = true;
++        break;
++      }
++    }
+     static const bool traceDepthFactor = [] {
+       const char* value = std::getenv("STAGE2_DEPTH_FACTOR_TRACE");
+       return value && std::string_view(value) == "1";
+@@ -454,9 +464,8 @@
+       LOG(INFO) << "[STAGE2_DEPTH_FACTOR] frame_ns=" << multiFrame->timestamp().toNSec()
+                 << " first_ns=" << depthMeasurements.front().timeStamp.toNSec()
+                 << " last_ns=" << depthMeasurements.back().timeStamp.toNSec()
+-                << " count=" << depthMeasurements.size() << " mean_m=" << mean_depth;
+-    }
+-    std::cout << "Residual block z: " << (*poseParameterBlock->parameters()) + 2 << std::endl;
++                << " count=" << depthMeasurements.size() << " mean_m=" << mean_depth << " alpha=" << alpha;
++    }
+   }
+
+   if (b0sonar::enabled()) {
+@@ -580,7 +589,7 @@
+       const auto pinned = std::make_shared<bench_fixture::BenchFixturePoseError>(T_WS, information);
+       if (!mapPtr_->addResidualBlock(pinned, nullptr, poseParameterBlock)) return false;
+     } else {
+-      const auto gauge = std::make_shared<ceres::PoseError>(T_WS, information);
++      const auto gauge = std::make_shared<b0depth::Gauge>(T_WS, information);
+       mapPtr_->addResidualBlock(gauge, nullptr, poseParameterBlock);
+     }
+     // mapPtr_->isJacobianCorrect(id2,1.0e-6);
+@@ -865,6 +874,7 @@
+   }
+   // marginalize ONLY pose now:
+   bool reDoFixation = false;
++  bool depthReferenced = false;
+   for (size_t k = 0; k < removeFrames.size(); ++k) {
+     std::map<uint64_t, States>::iterator it = statesMap_.find(removeFrames[k]);
+
+@@ -892,8 +902,8 @@
+                   << " pose_id=" << it->second.id;
+         continue;
+       }
+-      if (std::dynamic_pointer_cast<ceres::PoseError>(
+-              residuals[r].errorInterfacePtr)) {  // re-fix legacy gauge, not the fixture
++      if (auto gauge = std::dynamic_pointer_cast<b0depth::Gauge>(residuals[r].errorInterfacePtr)) {
++        depthReferenced = gauge->pressure;
+         mapPtr_->removeResidualBlock(residuals[r].residualBlockId);
+         reDoFixation = true;
+         continue;
+@@ -1081,9 +1091,10 @@
+     information(5, 5) = 1.0e14;
+     information(0, 0) = 1.0e14;
+     information(1, 1) = 1.0e14;
+-    information(2, 2) = 1.0e14;
+-    std::shared_ptr<ceres::PoseError> poseError(new ceres::PoseError(T_WS_0, information));
+-    mapPtr_->addResidualBlock(poseError, NULL, mapPtr_->parameterBlockPtr(statesMap_.begin()->first));
++    if (!depthReferenced) information(2, 2) = 1.0e14;
++    auto poseError = std::make_shared<b0depth::Gauge>(T_WS_0, information);
++    if (!mapPtr_->addResidualBlock(poseError, nullptr, mapPtr_->parameterBlockPtr(statesMap_.begin()->first)))
++      return false;
+   }
+
+   return true;
