@@ -163,8 +163,29 @@ Subscriber::~Subscriber() {
             + guarded.replace(marker, insert + marker))
 
 
+def patch_depth_gauge(est):
+    # Once a pressure factor enters the prior, z is observable. Carry that
+    # fact on the replacement gauge across gaps in pressure measurements.
+    old = '''      if (std::dynamic_pointer_cast<ceres::PoseError>(
+              residuals[r].errorInterfacePtr)) {  // re-fix legacy gauge, not the fixture'''
+    new = '''      if (auto gauge = std::dynamic_pointer_cast<ceres::PoseError>(residuals[r].errorInterfacePtr)) {
+        // Never turn a depth estimate into another independent depth observation.
+        depthReferenced = gauge->information()(2, 2) == 0.0 ||
+            std::any_of(residuals.begin(), residuals.end(), [](const auto& residual) {
+              return dynamic_cast<const ceres::DepthError*>(residual.errorInterfacePtr.get()) != nullptr;
+            });'''
+    for before, after in [
+            ('  bool reDoFixation = false;', '  bool reDoFixation = false;\n  bool depthReferenced = false;'),
+            (old, new),
+            ('    information(2, 2) = 1.0e14;', '    if (!depthReferenced) information(2, 2) = 1.0e14;')]:
+        if est.count(before) != 1:
+            raise ValueError('unexpected SVIn2 pose gauge source')
+        est = est.replace(before, after)
+    return est
+
+
 def patch_estimator(source):
-    est = source.read_text()
+    est = patch_depth_gauge(source.read_text())
     factor_line = '    trace(factor ? "factor" : "add_failed");'
     assert est.count(factor_line) == 1
     est = est.replace(factor_line, factor_line + '''
