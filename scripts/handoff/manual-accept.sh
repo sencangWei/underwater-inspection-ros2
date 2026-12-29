@@ -14,6 +14,7 @@
 #        B0_ACCEPT_NO_TELEOP=1 ...   # start windows only, skip keyboard teleop
 #        B0_KEEP_RAW=1 ...           # keep evidence/phase3/<run>/raw (default: discard after exit)
 #        B0_MANUAL_SECONDS=900 ...   # run length in sim seconds (default 600)
+#        B0_FLS_BINS=1 ...           # opt-in tiled sonar rendering for the 10 Hz stereo trial
 #        B0_ZUPT=0 ...               # disable native ZUPT (default 1: stationary VIO stability)
 set -euo pipefail
 cd ~/underwater-inspection-ros2
@@ -31,6 +32,11 @@ fi
 if [ ! -f "$vol" ]; then echo "missing volume: $vol" >&2; exit 1; fi
 if ! docker image inspect rov-b0:175 >/dev/null 2>&1 || ! docker image inspect rov-b0:rviz-humble >/dev/null 2>&1; then
   echo "missing docker images rov-b0:175 / rov-b0:rviz-humble" >&2; exit 1
+fi
+fls_args=()
+if [ "${B0_FLS_BINS:-0}" = 1 ]; then
+  shader=$(bash stage2/prepare_fls_bins.sh)
+  fls_args=(-e B0_FLS_BINS=1 -v "$shader:$work/.local/stage2-sample-clock-fls/core-install/share/Stonefish/shaders/flsOutput.comp:ro")
 fi
 bash .local/fix_wsl_clock.sh >/dev/null 2>&1 || true
 docker rm -f b0-echo-short b0-live-rviz b0-live-cam b0-manual-web >/dev/null 2>&1 || true
@@ -56,7 +62,7 @@ dds_env=(
 )
 
 # 1) Stonefish simulation with GUI presented (no STAGE1_SKIP_GL_SWAP/FLUSH)
-docker run -d --rm --init --ipc=shareable --name b0-echo-short \
+docker run -d --rm --init --ipc=shareable --name b0-echo-short "${fls_args[@]}" \
   --shm-size=1g --user "$(id -u):$(id -g)" \
   -v "$PWD:$work" -w "$work" -e HOME=/tmp -e ROS_HOME=/tmp/ros \
   -e B0_ZUPT="${B0_ZUPT:-1}" \

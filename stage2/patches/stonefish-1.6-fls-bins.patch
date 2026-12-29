@@ -1,0 +1,30 @@
+--- a/flsOutput.comp
++++ b/flsOutput.comp
+@@ -23 +23 @@
+-layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
++layout(local_size_x = 64, local_size_y = 1, local_size_z = 16) in;
+@@ -37 +37,3 @@
+-vec2 binHistogram[N_BINS];
++// One z lane owns a disjoint range of bins. Keep the original sample order.
++#define TILE_BINS ((N_BINS + 15) / 16)
++vec2 binHistogram[TILE_BINS];
+@@ -54 +56,2 @@
+-        for(uint i=0; i<N_BINS; ++i) //Initialize histogram buffer
++        uint firstBin = gl_LocalInvocationID.z * TILE_BINS;
++        for(uint i=0; i<TILE_BINS; ++i) //Initialize histogram buffer
+@@ -72,0 +76,3 @@
++            if(bin < firstBin || bin >= firstBin + TILE_BINS)
++                continue;
++            bin -= firstBin;
+@@ -83 +89 @@
+-        for(uint i=0; i<N_BINS; ++i)
++        for(uint i=0; i<TILE_BINS && firstBin+i<N_BINS; ++i)
+@@ -85 +91 @@
+-            noiseCoord.y = i/float(N_BINS-1);
++            noiseCoord.y = (firstBin+i)/float(N_BINS-1);
+@@ -88 +94 @@
+-                data += gain * (binHistogram[i].x/binHistogram[i].y) * mulNoise; //Signal + multiplicative noise (Gaussian beam gain noise)
++                data += (gain * mulNoise) * (binHistogram[i].x/binHistogram[i].y); //Signal + multiplicative noise (Gaussian beam gain noise)
+@@ -90 +96 @@
+-            imageStore(sonarOutput, ivec2(globalBeam, N_BINS-1-i), vec4(data));
++            imageStore(sonarOutput, ivec2(globalBeam, N_BINS-1-firstBin-i), vec4(data));

@@ -1173,6 +1173,9 @@ def main():
 
     cpu_groups = {'pilot':'0,1', 'router':'0,1', 'svin2':'2-11', 'rtabmap':'14-19', 'bag':'12,13', 'stonefish':'12,13', 'graph':'12,13', 'opti_acoustic':'12,13', 'probability_map':'18,19', 'echo_pose_graph':'16,17', 'unified_map_tf':'12,13', 'stage3_inputs':'12,13', 'stage3_observer':'12,13', 'allocator':'12,13', 'clock':'12,13', 'nav2_planner':'12,13', 'nav2_lifecycle':'12,13', 'nav2_replanner':'12,13'}
 
+    if os.environ.get('B0_FLS_BINS') == '1':
+        cpu_groups['stonefish'] = '12-19'
+
     def pin_cpus(label, argv):
         if not options.cpu_isolate:
             return argv
