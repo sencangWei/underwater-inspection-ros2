@@ -1,0 +1,148 @@
+--- a/Frontend.cpp
++++ b/Frontend.cpp
+@@ -53,6 +53,8 @@
+ #include <algorithm>
+ #include <cstdlib>
+ #include <memory>
++#include <functional>
++#include <random>
+ #include <set>
+ #include <string_view>
+ #include <okvis/Stage2VisualConsensus.hpp>
+@@ -70,6 +72,16 @@
+ /// \brief okvis Main namespace of this package.
+ namespace okvis {
+
++// OpenGV binds a copy of its engine into rng_gen_. Reset both before the first draw.
++template<class Problem>
++static void seedFrame(Problem& problem, uint64_t current, uint64_t reference,
++                      uint32_t kind, uint32_t camera, uint32_t phase) {
++  std::seed_seq seed{uint32_t(current), uint32_t(current >> 32),
++                     uint32_t(reference), uint32_t(reference >> 32), kind, camera, phase};
++  problem.rng_alg_.seed(seed);
++  *problem.rng_gen_ = std::bind(*problem.rng_dist_, problem.rng_alg_);
++}
++
+ // Constructor.
+ Frontend::Frontend(size_t numCameras)
+     : isInitialized_(false),
+@@ -659,6 +671,7 @@
+   std::shared_ptr<opengv::sac_problems::absolute_pose::FrameAbsolutePoseSacProblem> absposeproblem_ptr(
+       new opengv::sac_problems::absolute_pose::FrameAbsolutePoseSacProblem(
+           adapter, opengv::sac_problems::absolute_pose::FrameAbsolutePoseSacProblem::Algorithm::GP3P));
++  seedFrame(*absposeproblem_ptr, currentFrame->timestamp().toNSec(), 0, 1, 0, finalTemporalGate);
+   ransac.sac_model_ = absposeproblem_ptr;
+   ransac.threshold_ = 9;
+   ransac.max_iterations_ = 50;
+@@ -725,30 +738,51 @@
+               << " evaluated_coverage=" << evaluatedCoverage;
+     return numInliers;
+   }
+-  if (numInliers >= static_cast<int>(stage2_visual_consensus::inheritedInlierFloor)) {
+-    // kick out outliers:
+-    std::vector<bool> inliers(numCorrespondences, false);
+-    for (size_t k = 0; k < ransac.inliers_.size(); ++k) {
+-      inliers.at(ransac.inliers_.at(k)) = true;
+-    }
+-
+-    for (size_t k = 0; k < numCorrespondences; ++k) {
+-      if (!inliers[k]) {
+-        // get the landmark id:
+-        size_t camIdx = adapter.camIndex(k);
+-        size_t keypointIdx = adapter.keypointIndex(k);
+-        uint64_t lmId = currentFrame->landmarkId(camIdx, keypointIdx);
+-
+-        // reset ID:
+-        currentFrame->setLandmarkId(camIdx, keypointIdx, 0);
+-
+-        // remove observation
+-        if (removeOutliers) {
+-          estimator.removeObservation(lmId, currentFrame->id(), camIdx, keypointIdx);
+-        }
+-      }
+-    }
+-  }
++  // A weak 3D fit must not discard the correspondences needed by 2D tracking.
++  okvis::kinematics::Transformation prior;
++  if (!modelValid || !estimator.get_T_WS(currentFrame->id(), prior)) return numInliers;
++  opengv::transformation_t pose;
++  pose.leftCols<3>() = prior.C();
++  pose.col(3) = prior.r();
++  std::vector<bool> inlier(numCorrespondences, false);
++  for (const auto i : ransac.inliers_) inlier.at(i) = true;
++  std::vector<int> initialized;
++  for (size_t i = 0; i < numCorrespondences; ++i) {
++    const auto id = currentFrame->landmarkId(adapter.camIndex(i), adapter.keypointIndex(i));
++    if (estimator.isLandmarkInitialized(id)) initialized.push_back(i);
++  }
++  std::vector<double> scores;
++  absposeproblem_ptr->getSelectedDistancesToModel(pose, initialized, scores);
++  std::set<uint64_t> support;
++  std::vector<int> rejected;
++  for (size_t j = 0; j < initialized.size(); ++j) {
++    if (!std::isfinite(scores[j])) continue;
++    const int i = initialized[j];
++    if (inlier[i] && scores[j] < ransac.threshold_) {
++      support.insert(currentFrame->landmarkId(adapter.camIndex(i), adapter.keypointIndex(i)));
++    } else if (!inlier[i] && scores[j] >= ransac.threshold_) {
++      rejected.push_back(j);
++    }
++  }
++  // Each distinct landmark beyond the minimal sample licenses at most one
++  // rejection. Count both stereo views once and prefer the worst prior errors.
++  const size_t sample = absposeproblem_ptr->getSampleSize();
++  const size_t budget = support.size() > sample ? support.size() - sample : 0;
++  const size_t count = std::min(budget, rejected.size());
++  std::partial_sort(rejected.begin(), rejected.begin() + count, rejected.end(), [&](int a, int b) {
++    return scores[a] != scores[b] ? scores[a] > scores[b] : a < b;
++  });
++  for (size_t k = 0; k < count; ++k) {
++    const int i = initialized[rejected[k]];
++    const auto cam = adapter.camIndex(i), key = adapter.keypointIndex(i);
++    const auto id = currentFrame->landmarkId(cam, key);
++    if (!removeOutliers || estimator.removeObservation(id, currentFrame->id(), cam, key))
++      currentFrame->setLandmarkId(cam, key, 0);
++  }
++  if (traceSupport)
++    LOG(INFO) << "[GP3P_SUPPORT] frame_ns=" << currentFrame->timestamp().toNSec()
++              << " inliers=" << numInliers << " initialized=" << initialized.size()
++              << " support=" << support.size() << " sample=" << sample << " selected=" << count;
+   return numInliers;
+ }
+
+@@ -788,6 +822,8 @@
+   typedef opengv::sac_problems::relative_pose::FrameRotationOnlySacProblem FrameRotationOnlySacProblem;
+   opengv::sac::Ransac<FrameRotationOnlySacProblem> rotation_only_ransac;
+   std::shared_ptr<FrameRotationOnlySacProblem> rotation_only_problem_ptr(new FrameRotationOnlySacProblem(adapter));
++  seedFrame(*rotation_only_problem_ptr, estimator.multiFrame(currentFrameId)->timestamp().toNSec(),
++            estimator.multiFrame(olderFrameId)->timestamp().toNSec(), 2, 1, 2);
+   rotation_only_ransac.sac_model_ = rotation_only_problem_ptr;
+   rotation_only_ransac.threshold_ = 9;
+   rotation_only_ransac.max_iterations_ = 50;
+@@ -804,6 +840,8 @@
+   opengv::sac::Ransac<FrameRelativePoseSacProblem> rel_pose_ransac;
+   std::shared_ptr<FrameRelativePoseSacProblem> rel_pose_problem_ptr(
+       new FrameRelativePoseSacProblem(adapter, FrameRelativePoseSacProblem::STEWENIUS));
++  seedFrame(*rel_pose_problem_ptr, estimator.multiFrame(currentFrameId)->timestamp().toNSec(),
++            estimator.multiFrame(olderFrameId)->timestamp().toNSec(), 3, 1, 2);
+   rel_pose_ransac.sac_model_ = rel_pose_problem_ptr;
+   rel_pose_ransac.threshold_ = 9;  // (1.0 - cos(0.5/600));
+   rel_pose_ransac.max_iterations_ = 50;
+@@ -945,6 +983,8 @@
+     typedef opengv::sac_problems::relative_pose::FrameRotationOnlySacProblem FrameRotationOnlySacProblem;
+     opengv::sac::Ransac<FrameRotationOnlySacProblem> rotation_only_ransac;
+     std::shared_ptr<FrameRotationOnlySacProblem> rotation_only_problem_ptr(new FrameRotationOnlySacProblem(adapter));
++    seedFrame(*rotation_only_problem_ptr, estimator.multiFrame(currentFrameId)->timestamp().toNSec(),
++              estimator.multiFrame(olderFrameId)->timestamp().toNSec(), 2, im, initializePose);
+     rotation_only_ransac.sac_model_ = rotation_only_problem_ptr;
+     rotation_only_ransac.threshold_ = 9;
+     rotation_only_ransac.max_iterations_ = 50;
+@@ -961,6 +1001,8 @@
+     opengv::sac::Ransac<FrameRelativePoseSacProblem> rel_pose_ransac;
+     std::shared_ptr<FrameRelativePoseSacProblem> rel_pose_problem_ptr(
+         new FrameRelativePoseSacProblem(adapter, FrameRelativePoseSacProblem::STEWENIUS));
++    seedFrame(*rel_pose_problem_ptr, estimator.multiFrame(currentFrameId)->timestamp().toNSec(),
++              estimator.multiFrame(olderFrameId)->timestamp().toNSec(), 3, im, initializePose);
+     rel_pose_ransac.sac_model_ = rel_pose_problem_ptr;
+     rel_pose_ransac.threshold_ = 9;  // (1.0 - cos(0.5/600));
+     rel_pose_ransac.max_iterations_ = 50;
