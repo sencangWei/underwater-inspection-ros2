@@ -1,0 +1,27 @@
+--- a/sonar_queue.hpp
++++ b/sonar_queue.hpp
+@@ -59,16 +59,20 @@
+   while (queue.size() > kQueueLimit) queue.pop_front();
+ }
+
+-// Return the newest unconsumed ping per sensor. Older pending pings of the same
+-// sensor are discarded so a slow estimator never builds a stale backlog.
+-inline std::vector<Ping> take_latest_after(uint64_t after_ns) {
++// Select the newest ping per sensor in (after_ns, now_ns]. Interleaved
++// sensors can put a future ping ahead of a usable one in the queue.
++inline std::vector<Ping> take_latest_after(uint64_t after_ns, uint64_t now_ns) {
+   std::lock_guard<std::mutex> lock(mutex);
+   Ping latest[3];
+   bool have[3] = {false, false, false};
+-  while (!queue.empty()) {
++  for (size_t remaining = queue.size(); remaining > 0; --remaining) {
+     Ping p = std::move(queue.front());
+     queue.pop_front();
+     if (p.ns <= after_ns || p.sensor < 0 || p.sensor > 2) continue;
++    if (p.ns > now_ns) {
++      queue.push_back(std::move(p));
++      continue;
++    }
+     if (!have[p.sensor] || p.ns > latest[p.sensor].ns) {
+       latest[p.sensor] = std::move(p);
+       have[p.sensor] = true;
