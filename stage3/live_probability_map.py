@@ -23,6 +23,7 @@ import argparse
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 import json
+import os
 from pathlib import Path
 import sys
 import time
@@ -136,6 +137,10 @@ class ProbabilityMapNode(Node):
         self.cloud_pub = self.create_publisher(PointCloud2, '/b0/cloud', 1)
         self.grid_pub = self.create_publisher(OccupancyGrid, '/b0/probability_grid', 1)
 
+        self.sample_pub = None
+        if os.environ.get('B0_GLOBAL_RGB') == '1':
+            self.sample_pub = self.create_publisher(PointCloud2, '/b0/stereo_samples', qos_profile_sensor_data)
+            self.last_sample_ns = -1_000_000_000
         self.cloud_buf = deque()
         self.seen = {}                # accumulated display voxels (odom frame)
         self.last_cloud = 0.0
@@ -337,6 +342,16 @@ class ProbabilityMapNode(Node):
                 self.cloud_buf.append((stamp, disp, words))
         except Exception:
             self.counts['stereo_dropped'] += 1
+            return
+
+        # Optional display tap, after mapping. Reuse stereo points before display decimation.
+        if (self.sample_pub is not None and len(xyz) and stamp - self.last_sample_ns >= 500_000_000
+                and self.sample_pub.get_subscription_count()):
+            self.last_sample_ns = stamp
+            pts = np.zeros((len(xyz), 4), dtype='<f4')
+            pts[:, :3] = xyz
+            pts.view('u1')[:, 12:15] = colors[:, ::-1]
+            self.sample_pub.publish(self._cloud_message(pts, stamp))
 
     def _apply_fls(self, stamp, scans):
         pose = self._pose_at(stamp)
@@ -592,19 +607,25 @@ class ProbabilityMapNode(Node):
         pts = np.zeros((len(idx), 4), dtype='<f4')
         pts[:, :3] = xyz[idx]
         pts.view('u4')[:, 3] = rgb[idx]
+        self.cloud_pub.publish(self._cloud_message(pts))
+
+    def _cloud_message(self, pts, stamp=None):
         msg = PointCloud2()
         h = Header()
         h.frame_id = ODOM
-        h.stamp = self.get_clock().now().to_msg()
+        if stamp is None:
+            h.stamp = self.get_clock().now().to_msg()
+        else:
+            h.stamp.sec, h.stamp.nanosec = divmod(int(stamp), 1_000_000_000)
         msg.header = h
         msg.height = 1
-        msg.width = len(idx)
+        msg.width = len(pts)
         msg.fields = [PointField(name=name, offset=i * 4, datatype=PointField.FLOAT32, count=1)
                       for i, name in enumerate(('x', 'y', 'z', 'rgb'))]
         msg.point_step = 16
         msg.row_step = 16 * msg.width
         msg.data = pts.tobytes()
-        self.cloud_pub.publish(msg)
+        return msg
 
 
 def main():
