@@ -1,0 +1,15 @@
+--- a/DenseMatcher.cpp
++++ b/DenseMatcher.cpp
+@@ -78,8 +78,10 @@
+       return;
+     } else {
+       // already paired, so check the score of that pairing
+-      if (aiBest[index].distance < vPairsWithScore[pairIndexFromListB].distance) {
+-        // My distance is better!
++      // Equal Hamming scores must not depend on which worker acquired the lock first.
++      const auto& current = vPairsWithScore[pairIndexFromListB];
++      if (aiBest[index].distance < current.distance ||
++          (aiBest[index].distance == current.distance && indexToAssignFromListA < current.indexA)) {
+         // save vals of old pairing
+         const int oldPairIndexFromListA = vPairsWithScore[pairIndexFromListB].indexA;
+         // pair with me
