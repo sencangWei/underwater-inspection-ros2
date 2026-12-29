@@ -1,0 +1,14 @@
+--- a/FrameNoncentralAbsoluteAdapter.cpp
++++ b/FrameNoncentralAbsoluteAdapter.cpp
+@@ -79,8 +79,8 @@
+       okvis::MapPoint landmark;
+       estimator.getLandmark(lmId, landmark);
+-      if (landmark.observations.size() < 2) continue;
++      // A direction-only track has no reliable 3D position for GP3P.
++      if (landmark.observations.size() < 2 || !estimator.isLandmarkInitialized(lmId)) continue;
+       if (temporalOnly &&
+-          (!estimator.isLandmarkInitialized(lmId) ||
+-           !landmark.observations.count(okvis::KeypointIdentifier(frame->id(), im, k)) ||
++          (!landmark.observations.count(okvis::KeypointIdentifier(frame->id(), im, k)) ||
+            !okvis::stage2_visual_consensus::hasHistoricalObservation(landmark.observations, frame->id())))
+         continue;
