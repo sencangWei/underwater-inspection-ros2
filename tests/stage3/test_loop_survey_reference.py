@@ -54,6 +54,7 @@ def test_texture_control_gives_each_crate_face_its_own_texture(tmp_path):
     textures = []
     for face in faces:
         look_name = face.find('look').get('name')
+        assert face.find('look').get('uv_mode') == '1'
         look = root.find(f"./looks/look[@name='{look_name}']")
         texture = look.get('texture')
         assert texture and Path(texture).is_file()

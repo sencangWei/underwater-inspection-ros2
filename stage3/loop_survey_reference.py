@@ -136,7 +136,8 @@ def add_crate_texture(scene, snapshot):
         decal = ET.Element('static', {'name': f'crate_face_{name}', 'type': 'box'})
         ET.SubElement(decal, 'dimensions', {'xyz': ' '.join(f'{v:g}' for v in size)})
         ET.SubElement(decal, 'material', {'name': 'Concrete'})
-        ET.SubElement(decal, 'look', {'name': look_name})
+        # Each face has its own image. The default box UVs sample a 3x3 atlas.
+        ET.SubElement(decal, 'look', {'name': look_name, 'uv_mode': '1'})
         ET.SubElement(decal, 'world_transform', {
             'xyz': ' '.join(f'{v:g}' for v in center), 'rpy': '0 0 0'})
         root.insert(index + offset, decal)
