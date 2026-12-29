@@ -1,0 +1,192 @@
+--- a/MarginalizationError.cpp
++++ b/MarginalizationError.cpp
+@@ -151,7 +151,8 @@
+       }
+
+       // resize equation system
+-      const size_t origSize = H_.cols();
++      // b0_ tracks the active dimension. H_ can reserve extra landmark rows.
++      const size_t origSize = b0_.size();
+       size_t additionalSize = 0;
+       if (!parameterBlockSpec.second->fixed())  // DEBUG
+         additionalSize = parameterBlockSpec.second->minimalDimension();
+@@ -163,6 +164,7 @@
+
+       if (additionalSize > 0) {
+         if (!isLandmark) {
++          if (H_.cols() != b0_.size()) conservativeResize(H_, origSize, origSize);
+           // insert
+           // lhs
+           Eigen::MatrixXd H01 = H_.topRightCorner(denseSize, origSize - denseSize);
+@@ -184,13 +186,15 @@
+           b0_.tail(origSize - denseSize) = b1;
+           b0_.segment(denseSize, additionalSize).setZero();
+         } else {
+-          conservativeResize(H_, origSize + additionalSize,
+-                             origSize + additionalSize);       // lhs
+-          conservativeResize(b0_, origSize + additionalSize);  // rhs
+-          // just append
++          const size_t size = origSize + additionalSize;
++          if (size > static_cast<size_t>(H_.cols())) {
++            const size_t capacity = std::max(size, 2 * origSize);
++            Eigen::MatrixXd grown = Eigen::MatrixXd::Zero(capacity, capacity);
++            grown.topLeftCorner(origSize, origSize) = H_.topLeftCorner(origSize, origSize);
++            H_.swap(grown);
++          }
++          conservativeResize(b0_, size);
+           b0_.tail(additionalSize).setZero();
+-          H_.bottomRightCorner(H_.rows(), additionalSize).setZero();
+-          H_.bottomRightCorner(additionalSize, H_.rows()).setZero();
+         }
+       }
+
+@@ -237,7 +241,7 @@
+       parameterBlockInfos_[i].parameterBlockPtr->minus(parameterBlockInfos_[i].parameterBlockPtr->parameters(),
+                                                        parameterBlockInfos_[i].linearizationPoint.get(),
+                                                        Delta_Chi_i.data());
+-      b0_ -= H_.block(0, parameterBlockInfos_[i].orderingIdx, H_.rows(), parameterBlockInfos_[i].minimalDimension) *
++      b0_ -= H_.block(0, parameterBlockInfos_[i].orderingIdx, b0_.size(), parameterBlockInfos_[i].minimalDimension) *
+              Delta_Chi_i;
+       parameterBlockInfos_[i].resetLinearizationPoint(parameterBlockInfos_[i].parameterBlockPtr);
+ #endif
+@@ -246,7 +250,7 @@
+   }
+
+   // update base_t book-keeping on residuals
+-  base_t::set_num_residuals(H_.cols());
++  base_t::set_num_residuals(b0_.size());
+
+   double** parametersRaw = new double*[parameters.size()];
+   Eigen::VectorXd residualsEigen(errorInterfacePtr->residualDim());
+@@ -415,8 +419,8 @@
+       Exception, base_t::parameter_block_sizes().size() == parameterBlockInfos_.size(), "check failed");
+   OKVIS_ASSERT_TRUE_DBG(
+       Exception, parameterBlockId2parameterBlockInfoIdx_.size() == parameterBlockInfos_.size(), "check failed");
+-  OKVIS_ASSERT_TRUE_DBG(Exception, base_t::num_residuals() == H_.cols(), "check failed");
+-  OKVIS_ASSERT_TRUE_DBG(Exception, base_t::num_residuals() == H_.rows(), "check failed");
++  OKVIS_ASSERT_TRUE_DBG(Exception, base_t::num_residuals() <= H_.cols(), "check failed");
++  OKVIS_ASSERT_TRUE_DBG(Exception, H_.rows() == H_.cols(), "check failed");
+   OKVIS_ASSERT_TRUE_DBG(Exception, base_t::num_residuals() == b0_.rows(), "check failed");
+   OKVIS_ASSERT_TRUE_DBG(Exception, parameterBlockInfos_.size() >= denseIndices_, "check failed");
+   int totalsize = 0;
+@@ -555,68 +559,61 @@
+
+   /* landmark part (if existing) */
+   if (marginalizationStartIdxAndLengthPairslandmarks.size() > 0) {
+-    // preconditioner
+-    Eigen::VectorXd p = (H_.diagonal().array() > 1.0e-9).select(H_.diagonal().cwiseSqrt(), 1.0e-3);
+-    Eigen::VectorXd p_inv = p.cwiseInverse();
+-
+-    // scale H and b
+-    H_ = p_inv.asDiagonal() * H_ * p_inv.asDiagonal();
++    // The landmark Schur step uses only the diagonal 3-by-3 blocks of V.
++    // When all retiring landmarks form a suffix, never copy or scale the full V.
++    static const int sdim = ::okvis::ceres::HomogeneousPointParameterBlock::MinimalDimension;
++    const Eigen::Index size = b0_.size();
++    const Eigen::Index n = marginalizationParametersLandmarks;
++    const Eigen::Index kept = size - n;
++    auto active = H_.topLeftCorner(size, size);
++    Eigen::VectorXd p = (active.diagonal().array() > 1.0e-9).select(active.diagonal().cwiseSqrt(), 1.0e-3);
++    const Eigen::VectorXd p_inv = p.cwiseInverse();
+     b0_ = p_inv.asDiagonal() * b0_;
+-
+-    Eigen::MatrixXd U(H_.rows() - marginalizationParametersLandmarks, H_.rows() - marginalizationParametersLandmarks);
+-    Eigen::MatrixXd V(marginalizationParametersLandmarks, marginalizationParametersLandmarks);
+-    Eigen::MatrixXd W(H_.rows() - marginalizationParametersLandmarks, marginalizationParametersLandmarks);
+-    Eigen::VectorXd b_a(H_.rows() - marginalizationParametersLandmarks);
+-    Eigen::VectorXd b_b(marginalizationParametersLandmarks);
+-
+-    // split preconditioner
+-    Eigen::VectorXd p_a(H_.rows() - marginalizationParametersLandmarks);
+-    Eigen::VectorXd p_b(marginalizationParametersLandmarks);
+-    splitVector(marginalizationStartIdxAndLengthPairslandmarks, p, p_a, p_b);  // output
+-
+-    // split lhs
+-    splitSymmetricMatrix(marginalizationStartIdxAndLengthPairslandmarks, H_, U, W, V);  // output
+-
+-    // split rhs
+-    splitVector(marginalizationStartIdxAndLengthPairslandmarks, b0_, b_a, b_b);  // output
+-
+-    // invert the marginalization block
+-    static const int sdim = ::okvis::ceres::HomogeneousPointParameterBlock::MinimalDimension;
+-    b0_.resize(b_a.rows());
+-    b0_ = b_a;
+-    H_.resize(U.rows(), U.cols());
+-    H_ = U;
+-    const size_t numBlocks = V.cols() / sdim;
+-    std::vector<Eigen::MatrixXd, Eigen::aligned_allocator<Eigen::MatrixXd>> delta_H(numBlocks);
+-    std::vector<Eigen::VectorXd, Eigen::aligned_allocator<Eigen::VectorXd>> delta_b(numBlocks);
+-    Eigen::MatrixXd M1(W.rows(), W.cols());
+-    size_t idx = 0;
+-    for (size_t i = 0; static_cast<int>(i) < V.cols(); i += sdim) {
++    Eigen::VectorXd p_a(kept), p_b(n), b_a(kept), b_b(n);
++    splitVector(marginalizationStartIdxAndLengthPairslandmarks, p, p_a, p_b);
++    splitVector(marginalizationStartIdxAndLengthPairslandmarks, b0_, b_a, b_b);
++    const bool suffix = marginalizationStartIdxAndLengthPairslandmarks.size() == 1 &&
++                        marginalizationStartIdxAndLengthPairslandmarks.front().first == kept;
++    Eigen::MatrixXd U(kept, kept), W(kept, n), V(suffix ? sdim : n, n);
++    if (suffix) {
++      U = p_inv.head(kept).asDiagonal() * active.topLeftCorner(kept, kept) * p_inv.head(kept).asDiagonal();
++      W = p_inv.head(kept).asDiagonal() * active.topRightCorner(kept, n) * p_inv.tail(n).asDiagonal();
++      for (Eigen::Index i = 0; i < n; i += sdim) {
++        const auto d = p_inv.segment<sdim>(kept + i);
++        V.middleCols<sdim>(i) = d.asDiagonal() * active.block<sdim, sdim>(kept + i, kept + i) * d.asDiagonal();
++      }
++    } else {
++      active = p_inv.asDiagonal() * active * p_inv.asDiagonal();
++      splitSymmetricMatrix(marginalizationStartIdxAndLengthPairslandmarks, active, U, W, V);
++    }
++    H_.swap(U);
++    b0_.swap(b_a);
++    // Consume the partial sums in the original order, without retaining all prefixes.
++    Eigen::MatrixXd delta_H(kept, kept);
++    Eigen::VectorXd delta_b(kept);
++    for (Eigen::Index i = 0; i < n; i += sdim) {
+       Eigen::Matrix<double, sdim, sdim> V_inv_sqrt;
+-      Eigen::Matrix<double, sdim, sdim> V1 = V.block(i, i, sdim, sdim);
++      Eigen::Matrix<double, sdim, sdim> V1 = V.block(suffix ? 0 : i, i, sdim, sdim);
+       MarginalizationError::pseudoInverseSymmSqrt(V1, V_inv_sqrt);
+       Eigen::MatrixXd M = W.block(0, i, W.rows(), sdim) * V_inv_sqrt;
+-      Eigen::MatrixXd M1 = W.block(0, i, W.rows(), sdim) * V_inv_sqrt * V_inv_sqrt.transpose();
+-      // accumulate
+-      delta_H.at(idx).resize(U.rows(), U.cols());
+-      delta_b.at(idx).resize(b_a.rows());
++      Eigen::MatrixXd M1 = M * V_inv_sqrt.transpose();
+       if (i == 0) {
+-        delta_H.at(idx) = M * M.transpose();
+-        delta_b.at(idx) = M1 * b_b.segment<sdim>(i);
++        delta_H = M * M.transpose();
++        delta_b = M1 * b_b.segment<sdim>(i);
+       } else {
+-        delta_H.at(idx) = delta_H.at(idx - 1) + M * M.transpose();
+-        delta_b.at(idx) = delta_b.at(idx - 1) + M1 * b_b.segment<sdim>(i);
++        delta_H = delta_H + M * M.transpose();
++        delta_b = delta_b + M1 * b_b.segment<sdim>(i);
+       }
+-      ++idx;
+-    }
+-    // Schur
+-    b0_ -= delta_b.at(idx - 1);
+-    H_ -= delta_H.at(idx - 1);
++    }
++    b0_ -= delta_b;
++    H_ -= delta_H;
+
+     // unscale
+     H_ = p_a.asDiagonal() * H_ * p_a.asDiagonal();
+     b0_ = p_a.asDiagonal() * b0_;
+   }
++
++  if (H_.cols() != b0_.size()) conservativeResize(H_, b0_.size(), b0_.size());
+
+   /* dense part (if existing) */
+   if (marginalizationStartIdxAndLengthPairsDense.size() > 0) {
+@@ -725,7 +722,8 @@
+ void MarginalizationError::updateErrorComputation() {
+   if (errorComputationValid_) return;  // already done.
+
++  if (H_.cols() != b0_.size()) conservativeResize(H_, b0_.size(), b0_.size());
+   // now we also know the error dimension:
+   base_t::set_num_residuals(H_.cols());
+
+   // preconditioner

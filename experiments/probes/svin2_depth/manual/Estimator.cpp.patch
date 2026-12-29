@@ -1,0 +1,255 @@
+--- a/Estimator.cpp
++++ b/Estimator.cpp
+@@ -56,6 +56,8 @@
+ #include <okvis/MultiFrame.hpp>
+ #include <okvis/assert_macros.hpp>
+ #include "depth.hpp"
++#include "supported_start.hpp"
++#include <thread>
+ #include <okvis/ceres/BenchFixtureConstraint.hpp>
+ #include <okvis/ceres/ImuError.hpp>
+ #include <okvis/ceres/PoseError.hpp>
+@@ -311,6 +313,20 @@
+
+   const auto stampNs = multiFrame->timestamp().toNSec();
+   const bool fixturePinned = bench_fixture::applies(benchFixtureFirstImuNs_, benchFixtureCutoffNs_, stampNs);
++  std::optional<b0::SupportedStart> start;
++  if (!havePreviousState && !fixturePinned) {
++    const char* mode = std::getenv("STAGE2_VIO_STARTUP_MODE");
++    if (mode && std::string_view(mode) == "supported_stationary") {
++      const auto& imu = imuParametersVec_.at(0);
++      if (!(imu.sigma_bg > 0 && imu.sigma_g_c > 0 && imu.sigma_a_c > 0)) return false;
++      start.emplace(imuMeasurements, imu, std::getenv("SVIN2_PRECAMERA_IMU"));
++      speedAndBias.segment<3>(3) = start->bias;
++      LOG(INFO) << "[B0_SUPPORTED_START] samples=" << imuMeasurements.size()
++                << " bg=" << start->bias.transpose() << " sigma_bg=" << std::sqrt(start->gyroVariance)
++                << " warm_samples=" << start->warmSamples
++                << " mean_acc=" << start->acceleration.transpose() << " sigma_acc=" << start->accelSigma;
++    }
++  }
+   if (fixturePinned) {
+     if (!havePreviousState) benchFixtureAnchor_ = T_WS;
+     T_WS = benchFixtureAnchor_;
+@@ -396,6 +412,10 @@
+
+     if (!mapPtr_->addParameterBlock(speedAndBiasParameterBlock)) {
+       return false;
++    }
++    if (start) {
++      const auto acc = std::make_shared<b0::StaticAcceleration>(*start, imuParametersVec_.at(0).g);
++      if (!mapPtr_->addResidualBlock(acc, nullptr, poseParameterBlock, speedAndBiasParameterBlock)) return false;
+     }
+     if (fixturePinned && havePreviousState) {
+       const auto zeroVelocity = std::make_shared<bench_fixture::VelocityError>();
+@@ -476,6 +496,21 @@
+     const char* value = std::getenv("STAGE2_SONAR_FACTOR_TRACE");
+     return value && std::string_view(value) == "1";
+   }();
++  // Each beam has its own time and transform. The ordered set of eligible
++  // visual landmarks is constant until all beams in this frame are linked.
++  std::vector<std::pair<uint64_t, Eigen::Vector3d>> sonarLandmarks;
++  if (!sonarMeasurements.empty()) {
++    sonarLandmarks.reserve(landmarksMap_.size());
++    for (const auto& item : landmarksMap_) {
++      const auto& point = item.second;
++      if (!point.point.allFinite() || std::abs(point.point.w()) <= 1.0e-8 ||
++          point.observations.size() < 2 || !isLandmarkInitialized(item.first)) {
++        continue;
++      }
++      const Eigen::Vector3d landmark = point.point.head<3>() / point.point.w();
++      sonarLandmarks.emplace_back(item.first, landmark);
++    }
++  }
+   for (const auto& beam : sonarMeasurements) {
+     const Time frameStamp = multiFrame->timestamp();
+     const auto trace = [&](const char* status) {
+@@ -509,13 +544,7 @@
+     double secondScore = std::numeric_limits<double>::infinity();
+     Eigen::Vector3d bestPoint = Eigen::Vector3d::Zero();
+     uint64_t bestId = 0;
+-    for (const auto& item : landmarksMap_) {
+-      const auto& point = item.second;
+-      if (!point.point.allFinite() || std::abs(point.point.w()) <= 1.0e-8 ||
+-          point.observations.size() < 2 || !isLandmarkInitialized(item.first)) {
+-        continue;
+-      }
+-      const Eigen::Vector3d landmark = point.point.head<3>() / point.point.w();
++    for (const auto& [id, landmark] : sonarLandmarks) {
+       const Eigen::Vector3d local = T_SoW_beam.C() * landmark + T_SoW_beam.r();
+       const double radial = std::abs(local.norm() - range) / sonarParameters_.associationRangeGateM;
+       if (radial > 1.0) continue;
+@@ -530,7 +559,7 @@
+         secondScore = bestScore;
+         bestScore = score;
+         bestPoint = landmark;
+-        bestId = item.first;
++        bestId = id;
+       } else if (score < secondScore) {
+         secondScore = score;
+       }
+@@ -621,9 +650,10 @@
+       const double sigma_bg = imuParametersVec_.at(0).sigma_bg;
+       const double sigma_ba = imuParametersVec_.at(0).sigma_ba;
+       const double speedVariance =
+-          fixturePinned ? bench_fixture::velocitySigma * bench_fixture::velocitySigma : 1.0;
++          (fixturePinned || start) ? bench_fixture::velocitySigma * bench_fixture::velocitySigma : 1.0;
++      const double gyroVariance = start ? start->gyroVariance : sigma_bg * sigma_bg;
+       std::shared_ptr<ceres::SpeedAndBiasError> speedAndBiasError(
+-          new ceres::SpeedAndBiasError(speedAndBias, speedVariance, sigma_bg * sigma_bg, sigma_ba * sigma_ba));
++          new ceres::SpeedAndBiasError(speedAndBias, speedVariance, gyroVariance, sigma_ba * sigma_ba));
+       // add to map
+       mapPtr_->addResidualBlock(
+           speedAndBiasError,
+@@ -951,7 +981,7 @@
+
+     {
+       for (PointMap::iterator pit = landmarksMap_.begin(); pit != landmarksMap_.end();) {
+-        ceres::Map::ResidualBlockCollection residuals = mapPtr_->residuals(pit->first);
++        const auto& current = mapPtr_->residualView(pit->first);
+
+         // first check if we can skip
+         bool skipLandmark = true;
+@@ -959,13 +989,10 @@
+         bool justDelete = false;
+         bool marginalize = true;
+         bool errorTermAdded = false;
+-        std::map<uint64_t, bool> visibleInFrame;
+         size_t obsCount = 0;
+-        for (size_t r = 0; r < residuals.size(); ++r) {
+-          std::shared_ptr<ceres::ReprojectionErrorBase> reprojectionError =
+-              std::dynamic_pointer_cast<ceres::ReprojectionErrorBase>(residuals[r].errorInterfacePtr);
+-          if (reprojectionError) {
+-            uint64_t poseId = mapPtr_->parameters(residuals[r].residualBlockId).at(0).first;
++        for (const auto& obs : current) {
++          if (dynamic_cast<const ceres::ReprojectionErrorBase*>(obs.errorInterfacePtr.get())) {
++            uint64_t poseId = mapPtr_->stage2FirstParameterId(obs.residualBlockId);
+             // since we have implemented the linearisation to account for robustification,
+             // we don't kick out bad measurements here any more like
+             // if(vectorContains(allLinearizedFrames,poseId)){ ...
+@@ -979,13 +1006,12 @@
+               hasNewObservations = true;
+             }
+             if (vectorContains(allLinearizedFrames, poseId)) {
+-              visibleInFrame.insert(std::pair<uint64_t, bool>(poseId, true));
+               obsCount++;
+             }
+           }
+         }
+
+-        if (residuals.size() == 0) {
++        if (current.empty()) {
+           mapPtr_->removeParameterBlock(pit->first);
+           removedLandmarks.push_back(pit->second);
+           pit = landmarksMap_.erase(pit);
+@@ -997,12 +1023,13 @@
+           continue;
+         }
+
++        ceres::Map::ResidualBlockCollection residuals(current.begin(), current.end());
+         // so, we need to consider it.
+         for (size_t r = 0; r < residuals.size(); ++r) {
+           std::shared_ptr<ceres::ReprojectionErrorBase> reprojectionError =
+               std::dynamic_pointer_cast<ceres::ReprojectionErrorBase>(residuals[r].errorInterfacePtr);
+           if (reprojectionError) {
+-            uint64_t poseId = mapPtr_->parameters(residuals[r].residualBlockId).at(0).first;
++            uint64_t poseId = mapPtr_->stage2FirstParameterId(residuals[r].residualBlockId);
+             if ((vectorContains(removeFrames, poseId) && hasNewObservations) ||
+                 (!vectorContains(allLinearizedFrames, poseId) && marginalize)) {
+               // ok, let's ignore the observation.
+@@ -1011,7 +1038,7 @@
+               r--;
+             } else if (marginalize && vectorContains(allLinearizedFrames, poseId)) {
+               // TODO: consider only the sensible ones for marginalization
+-              if (obsCount < 2) {  // visibleInFrame.size()
++              if (obsCount < 2) {
+                 removeObservation(residuals[r].residualBlockId);
+                 residuals.erase(residuals.begin() + r);
+                 r--;
+@@ -1205,28 +1232,41 @@
+               << " residuals=" << summary.num_residuals_reduced << " message=" << summary.message;
+   }
+
+-  // update landmarks
++  // The solve has joined. Only the point being updated is writable.
++  // Preserve serial accumulation within each Hessian and join before pruning.
+   {
+-    for (auto it = landmarksMap_.begin(); it != landmarksMap_.end(); ++it) {
++    auto update = [this](PointMap::iterator first, PointMap::iterator last) {
+       Eigen::MatrixXd H(3, 3);
+-      mapPtr_->getLhs(it->first, H);
+-      Eigen::SelfAdjointEigenSolver<Eigen::Matrix3d> saes(H);
+-      Eigen::Vector3d eigenvalues = saes.eigenvalues();
+-      const double smallest = (eigenvalues[0]);
+-      const double largest = (eigenvalues[2]);
+-      if (smallest < 1.0e-12) {
+-        // this means, it has a non-observable depth
+-        it->second.quality = 0.0;
+-      } else {
+-        // OK, well constrained
+-        it->second.quality = sqrt(smallest) / sqrt(largest);
+-      }
+-
+-      // update coordinates
+-      it->second.point =
+-          std::static_pointer_cast<okvis::ceres::HomogeneousPointParameterBlock>(mapPtr_->parameterBlockPtr(it->first))
+-              ->estimate();
+-    }
++      for (auto it = first; it != last; ++it) {
++        mapPtr_->getLhs(it->first, H);
++        Eigen::SelfAdjointEigenSolver<Eigen::Matrix3d> saes(H);
++        Eigen::Vector3d eigenvalues = saes.eigenvalues();
++        const double smallest = (eigenvalues[0]);
++        const double largest = (eigenvalues[2]);
++        if (smallest < 1.0e-12) {
++          // this means, it has a non-observable depth
++          it->second.quality = 0.0;
++        } else {
++          // OK, well constrained
++          it->second.quality = sqrt(smallest) / sqrt(largest);
++        }
++
++        // update coordinates
++        it->second.point =
++            std::static_pointer_cast<okvis::ceres::HomogeneousPointParameterBlock>(mapPtr_->parameterBlockPtr(it->first))
++                ->estimate();
++      }
++    };
++    const auto count = landmarksMap_.size();
++    const auto workers = std::min<size_t>(numThreads, count / 256);
++    std::vector<std::jthread> jobs;
++    auto first = landmarksMap_.begin();
++    for (size_t k = 1; k < workers; ++k) {
++      auto next = std::next(first, count / workers);
++      jobs.emplace_back(update, first, next);
++      first = next;
++    }
++    update(first, landmarksMap_.end());
+   }
+
+   // summary output
+@@ -1295,12 +1335,23 @@
+   return landmarksMap_.size();
+ }
+
+-bool Estimator::stage2StateMarginals(uint64_t id, double* pose, double* speed) {
++bool Estimator::hasZeroVelocityFactor(uint64_t poseId) const {
++  std::shared_ptr<ceres::ParameterBlock> speed;
++  if (!getSensorStateParameterBlockPtr(poseId, 0, SensorStates::Imu, ImuSensorStates::SpeedAndBias, speed))
++    return false;
++  for (const auto& observation : mapPtr_->residualView(speed->id())) {
++    if (dynamic_cast<const b0sonar::ZeroVelocityError*>(observation.errorInterfacePtr.get())) return true;
++  }
++  return false;
++}
++
++bool Estimator::stage2StateMarginals(uint64_t id, double* pose, double* speed,
++                                     const std::function<void()>& onLinearized) {
+   std::shared_ptr<ceres::ParameterBlock> p, v;
+   okvis::kinematics::Transformation T_WS;
+   return getGlobalStateParameterBlockPtr(id, GlobalStates::T_WS, p) &&
+     getSensorStateParameterBlockPtr(id, 0, SensorStates::Imu, ImuSensorStates::SpeedAndBias, v) &&
+-    get_T_WS(id,T_WS) && mapPtr_->stage2Marginals(p->parameters(),v->parameters(),pose,speed,T_WS.C().col(0));
++    get_T_WS(id,T_WS) && mapPtr_->stage2Marginals(p->parameters(),v->parameters(),pose,speed,T_WS.C().col(0),onLinearized);
+ }
+
+ // Get pose for a given pose ID.

@@ -1,0 +1,21 @@
+--- a/Estimator.hpp
++++ b/Estimator.hpp
+@@ -81,7 +81,9 @@
+  */
+ class Estimator : public VioBackendInterface {
+  public:
+-  bool stage2StateMarginals(uint64_t id, double* pose, double* speed);
++  bool hasZeroVelocityFactor(uint64_t poseId) const;
++  bool stage2StateMarginals(uint64_t id, double* pose, double* speed,
++                            const std::function<void()>& onLinearized = {});
+   OKVIS_DEFINE_EXCEPTION(Exception, std::runtime_error)
+   EIGEN_MAKE_ALIGNED_OPERATOR_NEW
+
+@@ -641,6 +643,6 @@
+
+ }  // namespace okvis
+
+-#include "implementation/Estimator.hpp"
++#include <okvis/implementation/Estimator.hpp>
+
+ #endif /* INCLUDE_OKVIS_ESTIMATOR_HPP_ */

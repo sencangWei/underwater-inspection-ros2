@@ -277,7 +277,7 @@ def patch_okvis_node(source):
     return text.replace(old, new)
 
 
-def build():
+def build(*, ceres_overlay=None):
     out = ROOT / '.local/okvis-echo-omni'
     out.mkdir(parents=True, exist_ok=True)
     accept = ROOT / '.local/stage2-svin2-acceptance'
@@ -286,6 +286,13 @@ def build():
         raise SystemExit('missing optimized SVIn2 build tree')
     ceres = accept / 'src/okvis_ros/okvis/okvis_ceres'
     map_header = prepare_map_header(ceres, out)
+    if ceres_overlay is None:
+        ceres_units = [ceres / 'src/Map.cpp']
+        subprocess.run(['patch', '--batch', '-o', str(out / 'stage2_square_root_covariance.hpp'),
+                        str(accept / 'src/okvis_ros/okvis/okvis_ceres/src/stage2_square_root_covariance.hpp')],
+                       input=(ROOT / 'patches/okvis_dense_marginal_qr.patch').read_bytes(), check=True)
+    else:
+        ceres_units = ceres_overlay(ceres, map_header, out)
     (out / 'sonar_geometry.hpp').write_text(geometry_header())
 
     cpp = out / 'Subscriber.cpp'
@@ -297,15 +304,14 @@ def build():
 
     cpp = out / 'Estimator.cpp'
     cpp.write_text(patch_estimator(accept / 'src/okvis_ros/okvis/okvis_ceres/src/Estimator.cpp'))
-    subprocess.run(['patch', '--batch', '-o', str(out / 'stage2_square_root_covariance.hpp'),
-                    str(accept / 'src/okvis_ros/okvis/okvis_ceres/src/stage2_square_root_covariance.hpp')],
-                   input=(ROOT / 'patches/okvis_dense_marginal_qr.patch').read_bytes(), check=True)
     ceres_flags = obuild / 'okvis/okvis_ceres/CMakeFiles/okvis_ceres.dir/flags.make'
-    compile_cpp(ceres / 'src/Map.cpp', out / 'Map.cpp.o', ceres_flags, out)
-    compile_cpp(cpp, out / 'Estimator.cpp.o', ceres_flags, out)
+    objects = []
+    for unit in [*ceres_units, cpp]:
+        obj = out / (unit.name + '.o')
+        compile_cpp(unit, obj, ceres_flags, out)
+        objects.append(str(obj))
     shutil.copyfile(obuild / 'okvis/okvis_ceres/libokvis_ceres.a', out / 'libokvis_ceres.a')
-    subprocess.run(['ar', 'rs', str(out / 'libokvis_ceres.a'),
-                    str(out / 'Map.cpp.o'), str(out / 'Estimator.cpp.o')], check=True)
+    subprocess.run(['ar', 'rs', str(out / 'libokvis_ceres.a'), *objects], check=True)
 
     cpp = out / 'ThreadedKFVio.cpp'
     cpp.write_text(patch_threaded(
@@ -322,8 +328,26 @@ def build():
     compile_cpp(cpp, out / 'okvis_node.cpp.o',
                 obuild / 'CMakeFiles/okvis_node.dir/flags.make', out)
 
+    target = link_program(out, obuild)
+    meta = dict(binary=str(target), sha256=sha(target),
+                subscriber_sha256=sha(out / 'Subscriber.cpp'),
+                map_header_sha256=sha(map_header),
+                map_source_sha256=sha(ceres_units[0]),
+                estimator_sha256=sha(out / 'Estimator.cpp'),
+                threaded_kfvio_sha256=sha(out / 'ThreadedKFVio.cpp'),
+                okvis_node_sha256=sha(out / 'okvis_node.cpp'),
+                geometry_sha256=sha(out / 'sonar_geometry.hpp'),
+                base='acceptance source + optimized build objects + IMU propagation covariance snapshot')
+    if ceres_overlay is not None:
+        meta['ceres_sources'] = {unit.name: sha(unit) for unit in ceres_units}
+        meta['headers'] = {str(unit.relative_to(out)): sha(unit) for unit in sorted(out.rglob('*.hpp'))}
+    (out / 'build.json').write_text(json.dumps(meta, indent=2) + '\n')
+    print(json.dumps(meta, indent=2))
+
+
+def link_program(out, obuild, program='okvis_node'):
     link = (obuild / 'CMakeFiles/okvis_node.dir/link.txt').read_text().split()
-    target = out / 'okvis_node'
+    target = out / program
     roots = [ROOT / '.local/stage3-humble/root', ROOT / '.local/sched-deps/root']
 
     def remap(token):
@@ -351,7 +375,7 @@ def build():
         elif token.endswith('libokvis_multisensor_processing.a'):
             mapped.append(str(out / 'libokvis_multisensor_processing.a'))
         elif token.endswith('okvis_node.cpp.o'):
-            mapped.append(str(out / 'okvis_node.cpp.o'))
+            mapped.append(str(out / (program + '.cpp.o')))
         elif token == 'okvis_node':
             mapped.append(str(target))
         else:
@@ -377,17 +401,7 @@ def build():
                '-Wl,-rpath,' + str(ROOT / '.local/stage3-humble/root/usr/lib/x86_64-linux-gnu'),
                '-Wl,-rpath,' + str(ROOT / 'install/lib')]
     subprocess.run(mapped, cwd=obuild, check=True)
-    meta = dict(binary=str(target), sha256=sha(target),
-                subscriber_sha256=sha(out / 'Subscriber.cpp'),
-                map_header_sha256=sha(map_header),
-                map_source_sha256=sha(ceres / 'src/Map.cpp'),
-                estimator_sha256=sha(out / 'Estimator.cpp'),
-                threaded_kfvio_sha256=sha(out / 'ThreadedKFVio.cpp'),
-                okvis_node_sha256=sha(out / 'okvis_node.cpp'),
-                geometry_sha256=sha(out / 'sonar_geometry.hpp'),
-                base='acceptance source + optimized build objects + IMU propagation covariance snapshot')
-    (out / 'build.json').write_text(json.dumps(meta, indent=2) + '\n')
-    print(json.dumps(meta, indent=2))
+    return target
 
 
 if __name__ == '__main__':

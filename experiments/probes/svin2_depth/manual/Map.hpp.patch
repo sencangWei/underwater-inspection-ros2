@@ -1,0 +1,63 @@
+--- a/Map.hpp
++++ b/Map.hpp
+@@ -52,6 +52,8 @@
+ #include <okvis/ceres/PoseManifold.hpp>
+ // #include <okvis/ceres/SonarManifold.hpp>  // @Sharmin
+ #include <unordered_map>
++#include <list>
++#include <functional>
+
+ /// \brief okvis Main namespace of this package.
+ namespace okvis {
+@@ -304,6 +306,13 @@
+   /// @return Infos about all the residual blocks connected.
+   ResidualBlockCollection residuals(uint64_t parameterBlockId) const;
+
++  // Read-only pass only. Copy before modifying the graph.
++  const std::list<ResidualBlockSpec>& residualView(uint64_t id) const {
++    static const std::list<ResidualBlockSpec> empty;
++    const auto it = id2ResidualBlock_Multimap_.find(id);
++    return it == id2ResidualBlock_Multimap_.end() ? empty : it->second.ordered;
++  }
++
+   /// @brief Get the parameters of a residual block.
+   /// @param[in] residualBlockId The ID of the residual block in question.
+   /// @return Infos about all the parameter blocks connected.
+@@ -350,11 +359,11 @@
+   ::ceres::Solver::Summary summary;
+
+   /// @brief Solve the optimization problem.
+-  void solve() { Solve(options, problem_.get(), &summary); }
++  void solve();
+
+   // Marginalize only the independent landmark nuisance states of the original graph.
+   bool stage2Marginals(const double* pose, const double* speed, double* p, double* v,
+-                      const Eigen::Vector3d& forward);
++                      const Eigen::Vector3d& forward, const std::function<void()>& onLinearized = {});
+
+   // @Sharmin
+   // For Covariance computation
+@@ -391,7 +400,22 @@
+
+   // the actual maps
+   /// \brief Go from Id to residual block pointer.
+-  typedef std::unordered_multimap<uint64_t, ResidualBlockSpec> Id2ResidualBlock_Multimap;
++  // Match libstdc++ unordered_multimap equal_range order, newest first.
++  struct ResidualsById {
++    std::list<ResidualBlockSpec> ordered;
++    std::unordered_map<::ceres::ResidualBlockId, std::list<ResidualBlockSpec>::iterator> index;
++    void insert(const ResidualBlockSpec& spec) {
++      ordered.push_front(spec);
++      index.emplace(spec.residualBlockId, ordered.begin());
++    }
++    void erase(::ceres::ResidualBlockId id) {
++      auto it = index.find(id);
++      if (it == index.end()) return;
++      ordered.erase(it->second);
++      index.erase(it);
++    }
++  };
++  using Id2ResidualBlock_Multimap = std::unordered_map<uint64_t, ResidualsById>;
+
+   /// \brief Go from residual block id to its parameter blocks.
+   typedef std::unordered_map< ::ceres::ResidualBlockId, ParameterBlockCollection>

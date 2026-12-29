@@ -1,0 +1,67 @@
+--- a/wait_camera_exec.py
++++ b/wait_camera_exec.py
+@@ -4,8 +4,8 @@
+ Stonefish warms up its rendering pipeline for a few seconds after the
+ simulation clock starts. Starting the estimator immediately makes its
+ short stationary-startup window expire before the first usable frame
+-arrives. Waiting for the first delivered image keeps the estimator's own
+-startup logic unchanged.
++arrives. Retain the separate physical-support checks in the estimator.
++Only its initial gyro estimate may also use pre-camera measurements.
+ """
+ import os
+ import sys
+@@ -31,18 +31,36 @@
+ if not command:
+     print('wait_camera_exec: missing command after --', file=sys.stderr)
+     raise SystemExit(2)
++os.environ.pop('SVIN2_PRECAMERA_IMU', None)
+ if os.environ.get('B0_DISABLE_WAIT_CAMERA') == '1':
+     os.execvp(command[0], command)
+
++# This packet belongs to this invocation and to the launcher's supported
++# wait only. Do not wait for extra IMU data once a frame arrives.
+ start = time.monotonic()
+ try:
+     import rclpy
+     from rclpy.qos import qos_profile_sensor_data
+-    from sensor_msgs.msg import Image
++    from sensor_msgs.msg import Image, Imu
+     rclpy.init()
+     node = rclpy.create_node(f'b0_wait_camera_{os.getpid()}')
+     got = []
+-    node.create_subscription(Image, topic, lambda msg: got.append(1), qos_profile_sensor_data)
++    before_image = []
++
++    def stamp(msg):
++        t = msg.header.stamp
++        return t.sec * 1_000_000_000 + t.nanosec
++
++    def collect(msg):
++        # Three seconds at the B0 rate of 200 Hz, including the endpoints.
++        if len(before_image) < 601:
++            g, a = msg.angular_velocity, msg.linear_acceleration
++            before_image.append((stamp(msg), g.x, g.y, g.z, a.x, a.y, a.z))
++
++    node.create_subscription(Image, topic, lambda msg: got.append(stamp(msg)), qos_profile_sensor_data)
++    if (topic == DEFAULT_TOPIC and 'imu:=/bluerov2/imu' in command
++            and os.environ.get('STAGE2_VIO_STARTUP_MODE') == 'supported_stationary'):
++        node.create_subscription(Imu, '/bluerov2/imu', collect, 1000)
+     deadline = start + timeout_s
+     while not got and time.monotonic() < deadline:
+         rclpy.spin_once(node, timeout_sec=0.1)
+@@ -53,6 +71,14 @@
+         pass
+     waited = time.monotonic() - start
+     if got:
++        rows = [row for row in before_image if row[0] <= got[0]]
++        if rows:
++            # Process-local measurement, never a file carried into the next run.
++            packet = f'{got[0]} {len(rows)} ' + ' '.join(' '.join(map(str, row)) for row in rows)
++            if len(packet) < 100_000:
++                os.environ['SVIN2_PRECAMERA_IMU'] = packet
++                print(f'[B0_IMU_WARMUP] samples={len(rows)} begin={rows[0][0]} end={rows[-1][0]} camera={got[0]}',
++                      file=sys.stderr)
+         print(f'[B0_WAIT_CAMERA] first_frame topic={topic} wait_ms={waited*1000:.1f}', file=sys.stderr)
+     else:
+         print(f'[B0_WAIT_CAMERA] timeout topic={topic} wait_ms={waited*1000:.1f}', file=sys.stderr)

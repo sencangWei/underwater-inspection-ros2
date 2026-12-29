@@ -1,0 +1,48 @@
+--- a/stage2_square_root_covariance.hpp
++++ b/stage2_square_root_covariance.hpp
+@@ -3,6 +3,7 @@
+ #include "stage2_marginal_covariance.hpp"
+
+ #include <array>
++#include <functional>
+ #include <Eigen/Cholesky>
+ #include <Eigen/SVD>
+ #include <Eigen/SparseQR>
+@@ -148,7 +149,8 @@
+ inline bool stage2ObservableMarginalsSquareRoot(
+     ::ceres::Problem& problem, const double* pose, const double* speed, double* p, double* v,
+     Stage2VelocityCovarianceMode mode=Stage2VelocityCovarianceMode::full_speed_and_bias,
+-    const Eigen::Vector3d* horizontal_heading_gradient=nullptr) {
++    const Eigen::Vector3d* horizontal_heading_gradient=nullptr,
++    const std::function<void()>& onLinearized={}) {
+   using namespace stage2_covariance_detail;
+   using namespace stage2_square_root_detail;
+   if (!pose || !speed || pose == speed || !p || !v || !problem.HasParameterBlock(pose) ||
+@@ -161,7 +163,9 @@
+
+   ::ceres::Problem::EvaluateOptions options;
+   options.apply_loss_function = true;
+-  options.num_threads = 1;
++  // Only linearize independent residuals in parallel. Preserve C17's
++  // original sparse QR, row order, scaling and rank thresholds.
++  options.num_threads = 2;
+   std::vector<double*> blocks, nuisance;
+   problem.GetParameterBlocks(&blocks);
+   int size = 0, pose_offset = -1, speed_offset = -1;
+@@ -191,11 +195,16 @@
+     return reject(Rejection::jacobian_shape, jacobian.num_cols, size, nuisance.size());
+   }
+
++  // The CRS matrix owns its data. From here on, use only this exact snapshot
++  // and local offsets. No parameter or problem reads after the callback.
++  if (onLinearized) onLinearized();
++
+   std::vector<std::vector<Entry>> pure_state;
+   std::vector<std::vector<FeatureRow>> feature_rows(nuisance.size());
+   Eigen::VectorXd pre_schur_diagonal = Eigen::VectorXd::Zero(size);
+   for (int row = 0; row < jacobian.num_rows; ++row) {
+     std::vector<Entry> state;
++    state.reserve(jacobian.rows[row + 1] - jacobian.rows[row]);
+     Eigen::Vector3d feature = Eigen::Vector3d::Zero();
+     int landmark = -1;
+     for (int k = jacobian.rows[row]; k < jacobian.rows[row + 1]; ++k) {

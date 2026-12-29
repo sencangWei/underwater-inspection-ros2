@@ -1,0 +1,45 @@
+--- a/Subscriber.cpp
++++ b/Subscriber.cpp
+@@ -49,6 +49,7 @@
+ #include <memory>
+ #include <okvis/SynchronizedCompressedImageSubscriber.hpp>
+ #include <okvis/Subscriber.hpp>
++#include "exact_stereo.hpp"
+ #include <sstream>
+ #include <vector>
+
+@@ -179,13 +180,28 @@
+             logCounters);
+   } else {
+     imgTransport_ = std::make_unique<image_transport::ImageTransport>(node);
+-    // Preserve the existing independent raw-image subscriptions by default.
+-    for (size_t i = 0; i < vioParameters_.nCameraSystem.numCameras(); ++i) {
+-      imageSubscribers_[i] =
+-          imgTransport_->subscribe("camera" + std::to_string(i),
+-                                   30 * vioParameters_.nCameraSystem.numCameras(),
+-                                   std::bind(&Subscriber::imageCallback, this, std::placeholders::_1, i));
++    const auto count = vioParameters_.nCameraSystem.numCameras();
++    if (count == 2) {
++      using Image = sensor_msgs::msg::Image::ConstSharedPtr;
++      auto stereo = std::make_shared<b0::ExactStereo<Image>>();
++      for (unsigned i = 0; i < count; ++i) {
++        imageSubscribers_[i] = imgTransport_->subscribe("camera" + std::to_string(i), 30 * count,
++            [this, stereo, i](const Image& msg) {
++              const auto& t = msg->header.stamp;
++              const auto before = stereo->dropped;
++              auto pair = stereo->push(i, t.sec * 1000000000LL + t.nanosec, msg);
++              if (stereo->dropped != before)
++                LOG(WARNING) << "[B0_STEREO_UNPAIRED] images=" << stereo->dropped;
++              if (!pair.empty() && !frozen_ && !synchronizedImagesCallback(pair))
++                LOG(WARNING) << "[B0_STEREO_QUEUE_LOSS] t=" << okvis::Time(t.sec, t.nanosec);
++            });
++      }
++    } else {
++      for (size_t i = 0; i < count; ++i) {
++        imageSubscribers_[i] = imgTransport_->subscribe("camera" + std::to_string(i), 30 * count,
++            std::bind(&Subscriber::imageCallback, this, std::placeholders::_1, i));
++      }
+     }
+   }
+
+   // Set up IMU callback

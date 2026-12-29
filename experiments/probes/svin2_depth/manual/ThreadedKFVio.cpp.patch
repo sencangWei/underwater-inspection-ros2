@@ -1,0 +1,132 @@
+--- a/ThreadedKFVio.cpp
++++ b/ThreadedKFVio.cpp
+@@ -783,6 +783,12 @@
+         const char* reason = startup::selectStationaryPrefix(
+             mode, firstStartupImuStampNs_.load(), frameTimestamp.toNSec(),
+             imu_params_.rate, imu_params_.g, imuData);
++        // Use the existing support interval. Keep 0.5 s for camera phase and jitter.
++        // At B0 release the pilot also requires 0.75 s of continuous valid feedback.
++        if (!reason && !benchFixtureOptIn &&
++            imuData.back().timeStamp.toNSec() - imuData.front().timeStamp.toNSec() < 2500000000ULL) {
++          reason = "collecting_supported_start";
++        }
+         if (reason) {
+           if (lastStartupWait != reason) {
+             lastStartupWait = reason;
+@@ -837,7 +843,24 @@
+       okvis::kinematics::Transformation T_WS;
+       estimator_.get_T_WS(frame->id(), T_WS);
+       matchingTimer.start();
++      const bool initializing = !frontend_.isInitialized();
++      const auto propagation = T_WS;
+       frontend_.dataAssociationAndInitialization(estimator_, T_WS, parameters_, map_, frame, &asKeyframe);
++      // Registration may seed the pose several times, even with a stationary rig.
++      // Preserve the propagated seed during support, then only while the
++      // frontend is initializing with an existing zero-velocity factor.
++      // No extra stationarity decision or removal of visual observations.
++      if (mode == startup::Mode::supported && !benchFixtureOptIn && firstImu &&
++          frameTimestamp.toNSec() >= firstImu &&
++          (frameTimestamp.toNSec() - firstImu <= startup::confirmationNs ||
++           (initializing && estimator_.hasZeroVelocityFactor(frame->id())))) {
++        okvis::kinematics::Transformation associated;
++        estimator_.get_T_WS(frame->id(), associated);
++        LOG(INFO) << "[B0_START_SEED] frame_ns=" << frameTimestamp.toNSec()
++                  << " shift_m=" << (associated.r()-propagation.r()).norm()
++                  << " angle_rad=" << associated.q().angularDistance(propagation.q());
++        estimator_.set_T_WS(frame->id(), propagation);
++      }
+       matchingTimer.stop();
+ #ifndef USE_MOCK
+       if (traceVioStateEnabled()) {
+@@ -1176,7 +1199,7 @@
+     if (matchedFrames_.PopBlocking(&frame_pairs) == false) return;
+     OptimizationResults result;
+     {
+-      std::lock_guard<std::mutex> l(estimator_mutex_);
++      std::unique_lock<std::mutex> l(estimator_mutex_);
+       optimizationTimer.start();
+       // if(frontend_.isInitialized()){
+       std::vector<std::function<void()>> relativePost;
+@@ -1200,7 +1223,7 @@
+           if (post) relativePost.push_back(std::move(post));
+         }
+       }
+-      estimator_.optimize(parameters_.optimization.max_iterations, 2, false);
++      estimator_.optimize(parameters_.optimization.max_iterations, 4, false);
+       for (const auto& post : relativePost) post();
+       //}
+       /*if (estimator_.numFrames() > 0 && !frontend_.isInitialized()){
+@@ -1238,18 +1261,41 @@
+       // now actually remove measurements
+       deleteImuMeasurements(deleteImuMeasurementsUntil);
+
++      // Snapshot all graph-derived outputs for this frame. The matching
++      // thread can start on the next image once Jacobian evaluation ends.
++      // The optimizer stays serial and commits state and quality together.
++      kinematics::Transformation pose;
++      SpeedAndBias speed;
++      estimator_.get_T_WS(frame_pairs->id(), pose);
++      estimator_.getSpeedAndBias(frame_pairs->id(), 0, speed);
++      estimator_.getLandmarks(result.landmarksVector);
++      const bool keyframe = estimator_.isKeyframe(frame_pairs->id());
++      const auto releaseGraph = [&] {
++        optimizationDone_ = true;
++        l.unlock();
++        optimizationNotification_.notify_all();
++      };
++      std::function<void()> onLinearized;
++#ifndef USE_MOCK
++      // Tracing, visualization and keyframe callbacks still need the live graph.
++      if (startupMode() == startup::Mode::supported && optimizedStartupState_.load() &&
++          !traceVioStateEnabled() && !parameters_.visualization.displayImages && !debugImgCallback_ &&
++          !(keyframe && keyframeCallback_)) {
++        onLinearized = releaseGraph;
++      }
++#endif
+       if (stage2Quality_) {
+         const auto started = std::chrono::steady_clock::now();
+         result.stage2CovValid = estimator_.stage2StateMarginals(frame_pairs->id(), result.stage2PoseCov.data(),
+-                                                              result.stage2SpeedCov.data());
++                                                              result.stage2SpeedCov.data(), onLinearized);
+         result.stage2CovMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now()-started).count();
+       }
+
+       // saving optimized state and saving it in OptimizationResults struct
+       {
+         std::lock_guard<std::mutex> lock(lastState_mutex_);
+-        estimator_.get_T_WS(frame_pairs->id(), lastOptimized_T_WS_);
+-        estimator_.getSpeedAndBias(frame_pairs->id(), 0, lastOptimizedSpeedAndBiases_);
++        lastOptimized_T_WS_ = pose;
++        lastOptimizedSpeedAndBiases_ = speed;
+         lastOptimizedStateTimestamp_ = frame_pairs->timestamp();
+         {
+           std::lock_guard<std::mutex> covLock(g_stage2_cov_mutex);
+@@ -1273,7 +1319,6 @@
+         } else {
+           result.onlyPublishLandmarks = true;
+         }
+-        estimator_.getLandmarks(result.landmarksVector);
+
+         repropagationNeeded_ = true;
+         optimizedStartupState_.store(true);
+@@ -1282,7 +1327,7 @@
+
+         // To publish the topics needed by pose-graph
+
+-        if (estimator_.isKeyframe(frame_pairs->id())) {
++        if (keyframe) {
+           // publish keyframe image, pose, and points
+           if (keyframeCallback_ && !result.landmarksVector.empty()) {
+             {
+@@ -1421,9 +1466,8 @@
+         estimator_.get_T_WS(estimator_.currentKeyframeId(), visualizationDataPtr->T_WS_keyFrame);
+       }
+
+-      optimizationDone_ = true;
+-    }  // unlock mutex
+-    optimizationNotification_.notify_all();
++      if (l.owns_lock()) releaseGraph();
++    }
+
+     if (!parameters_.publishing.publishImuPropagatedState) {
+       // adding further elements to result that do not access estimator.
