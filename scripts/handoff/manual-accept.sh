@@ -14,7 +14,7 @@
 #        B0_ACCEPT_NO_TELEOP=1 ...   # start windows only, skip keyboard teleop
 #        B0_KEEP_RAW=1 ...           # keep evidence/phase3/<run>/raw (default: discard after exit)
 #        B0_MANUAL_SECONDS=900 ...   # run length in sim seconds (default 600)
-#        B0_FLS_BINS=1 ...           # opt-in tiled sonar rendering for the 10 Hz stereo trial
+#        B0_FLS_BINS=0 ...           # use the original sonar shader for comparison
 #        B0_ZUPT=0 ...               # disable native ZUPT (default 1: stationary VIO stability)
 set -euo pipefail
 cd ~/underwater-inspection-ros2
@@ -34,7 +34,7 @@ if ! docker image inspect rov-b0:175 >/dev/null 2>&1 || ! docker image inspect r
   echo "missing docker images rov-b0:175 / rov-b0:rviz-humble" >&2; exit 1
 fi
 fls_args=()
-if [ "${B0_FLS_BINS:-0}" = 1 ]; then
+if [ "${B0_FLS_BINS:-1}" = 1 ]; then
   shader=$(bash stage2/prepare_fls_bins.sh)
   fls_args=(-e B0_FLS_BINS=1 -v "$shader:$work/.local/stage2-sample-clock-fls/core-install/share/Stonefish/shaders/flsOutput.comp:ro")
 fi

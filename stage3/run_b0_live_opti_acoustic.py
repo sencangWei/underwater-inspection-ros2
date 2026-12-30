@@ -268,10 +268,30 @@ def disable_water_particles(conf):
     tree.write(world, encoding='utf-8', xml_declaration=True)
 
 
-def configure_live_sensors(conf):
+def image_release_helper(native):
+    # Keep historical builds paired with their original camera launcher.
+    release = ROOT/'.local/releases/svin2-img1230'
+    if native != release/'okvis_node':
+        return None
+    helper = release/'wait_camera_exec.py'
+    for path, expected in (
+            (native, '21767749b47fc13090c974a7d21844ad3818987fd61395fc25f690a03b32f91b'),
+            (helper, '0156876ee5641b4b7988b1eaa1c607b82032409054803806d7524f480f1a66ff')):
+        if not path.is_file() or sha256(path.read_bytes()).hexdigest() != expected:
+            raise ValueError(f'missing or mismatched SVIn2 release file: {path}')
+    return helper
+
+
+def configure_live_sensors(conf, *, enhanced=True):
     # Keep the simulated cameras and SVIn2 intrinsics at the same native raster.
     apply_demo_stereo(conf, budget=False)
     industrial_imu.configure(conf)
+    if enhanced:
+        app = Path(conf)/'svin2-application.yaml'
+        data = app.read_text()
+        if data.count('isCLAHE: false') != 1:
+            raise ValueError('unexpected histogram baseline')
+        app.write_text(data.replace('isCLAHE: false', 'histogramMethod: CLAHE'))
 
 
 def enable_imu_propagated_state(conf):
@@ -654,10 +674,10 @@ def main():
         runner.NATIVE = candidate
         print(f'native SVIn2 override: {candidate}', flush=True)
     elif options.full_qr_build is None and os.environ.get('B0_BASELINE_ESTIMATOR') != '1':
-        sonar_native = bringup.estimator('svini2_sonar_factors')
         optimized_native = bringup.estimator('svini2_optimized')
-        if (sonar_hardware.profile_capabilities(options.sonar_profile).get('svini2_sonar_factors')
-                and sonar_native is not None):
+        if sonar_hardware.profile_capabilities(options.sonar_profile).get('svini2_sonar_factors'):
+            # A missing release must not silently fall back to another estimator.
+            sonar_native = bringup.estimator('svini2_sonar_factors', required=True)
             # Use the patched Echo-capable SVIn2 binary even with
             # --sonar-factors off: it is the only build with the high-rate
             # IMU-propagated state (needed for the 250 ms feedback age
@@ -668,6 +688,7 @@ def main():
         elif optimized_native is not None:
             runner.NATIVE = optimized_native
             print(f'native SVIn2 optimized: {optimized_native}', flush=True)
+    image_helper = image_release_helper(getattr(runner, 'NATIVE', None))
     sonar_capabilities = sonar_hardware.profile_capabilities(options.sonar_profile)
     sonar_factors_supported = bool(sonar_capabilities.get('svini2_sonar_factors'))
     sonar_echo_restored = sonar_factors_supported and options.sonar_factors in ('on', 'echo-scan')
@@ -940,7 +961,7 @@ def main():
 '''
             app.write_text(text)
         if industrial_live:
-            configure_live_sensors(directory)
+            configure_live_sensors(directory, enhanced=image_helper is not None)
         if options.crate_texture_control:
             from loop_survey_reference import add_crate_texture
             add_crate_texture(directory/'world.scn', directory)
@@ -1173,7 +1194,9 @@ def main():
 
     cpu_groups = {'pilot':'0,1', 'router':'0,1', 'svin2':'2-11', 'rtabmap':'14-19', 'bag':'12,13', 'stonefish':'12,13', 'graph':'12,13', 'opti_acoustic':'12,13', 'probability_map':'18,19', 'echo_pose_graph':'16,17', 'unified_map_tf':'12,13', 'stage3_inputs':'12,13', 'stage3_observer':'12,13', 'allocator':'12,13', 'clock':'12,13', 'nav2_planner':'12,13', 'nav2_lifecycle':'12,13', 'nav2_replanner':'12,13'}
 
-    if os.environ.get('B0_FLS_BINS') == '1':
+    if image_helper is not None:
+        cpu_groups.update(bag='14-17', stonefish='12-19', opti_acoustic='14-19', stage3_inputs='14-19')
+    elif os.environ.get('B0_FLS_BINS') == '1':
         cpu_groups['stonefish'] = '12-19'
 
     def pin_cpus(label, argv):
@@ -1200,6 +1223,18 @@ def main():
                 argv = [a for a in argv if not a.startswith(heavy)]
             else:
                 validate_topics(argv[argv.index('-o')+2:], profile=options.sonar_profile)
+            if image_helper is not None and os.environ.get('B0_MIN_RECORD') == '1':
+                # Only the evidence recorder gets additional buffering. No change
+                # to publisher, estimator, mapping or control subscription QoS.
+                topics = ('/bluerov2/imu', '/bluerov2/odometry', '/tf', '/stage3/live_tf',
+                          '/stage3/provisional/odometry', '/stage2/feedback/odometry',
+                          '/stage2_vio/okvis_odometry', '/stage2_vio/stage2_state_quality')
+                profile = output / 'config_snapshot' / 'recorder_qos.yaml'
+                profile.write_text(''.join(
+                    f'{t}:\n  history: keep_last\n  depth: 256\n  reliability: reliable\n  durability: volatile\n'
+                    for t in topics if t in argv))
+                i = argv.index('-o')
+                argv = argv[:i] + ['--qos-profile-overrides-path', str(profile)] + argv[i:]
             env={**optical_env,**env}
         if label=='pilot':
             env.update(side_env)
@@ -1310,7 +1345,7 @@ def main():
             capture_mode = 'raw observation graph' if raw_only else 'mapping graph'
             print(f'Live Stonefish and {capture_mode} started in {output}',flush=True)
         if label == 'svin2':
-            argv = wait_camera_wrap(argv, ROOT)
+            argv = wait_camera_wrap(argv, ROOT, helper=image_helper)
         argv = pin_cpus(label, argv)
         return spawn(log,processes,label,argv,env)
 

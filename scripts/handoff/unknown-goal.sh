@@ -14,9 +14,11 @@ run="B0_live_opti_echo_omniscan3d_${mode}_$(date +%Y%m%d_%H%M%S)"
 out="evidence/phase3/$run"
 bus="$PWD/.local/$run"
 work=/home/awei/underwater-inspection-ros2
+shader=$(bash stage2/prepare_fls_bins.sh)
 mkdir "$bus"
 echo "$out"
 sim=$(docker run -d --rm --init --network none --name b0-echo-short \
+  -e B0_FLS_BINS=1 -v "$shader:$work/.local/stage2-sample-clock-fls/core-install/share/Stonefish/shaders/flsOutput.comp:ro" \
   --shm-size=1g --user "$(id -u):$(id -g)" \
   -v "$PWD:$work" -w "$work" -e HOME=/tmp -e ROS_HOME=/tmp/ros \
   -e DISPLAY="${DISPLAY:-:0}" -e SDL_VIDEODRIVER=x11 \
@@ -37,7 +39,7 @@ P="$PWD/.local/stage3-humble/root"
 export PYTHONPATH="$P/opt/ros/humble/lib/python3.10/site-packages:$P/opt/ros/humble/local/lib/python3.10/dist-packages:${PYTHONPATH:-}"
 export LD_LIBRARY_PATH="$P/opt/ros/humble/lib:$P/opt/ros/humble/lib/x86_64-linux-gnu:$P/usr/lib/x86_64-linux-gnu:$PWD/.local/stage2-svin2-acceptance/build:$STAGE1_BRIDGE_BUILD_ROOT/core-install/lib:$LD_LIBRARY_PATH"
 export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONUNBUFFERED=1
-exec python3 stage3/run_b0_live_opti_acoustic.py "$1" --domain 226 --sonar-profile echo_omniscan3d \
+exec python3 stage3/run_b0_live_opti_acoustic.py "$1" --domain 226 --cpu-isolate --sonar-profile echo_omniscan3d \
   --octomap-raytracing --record-truth --crate-texture-control --unknown-goal "$2" "$3" --nav-seconds "$4" ${5:+"$5"}
 ' unknown "$out" "$1" "$2" "${3:-180}" "$extra")
 web=

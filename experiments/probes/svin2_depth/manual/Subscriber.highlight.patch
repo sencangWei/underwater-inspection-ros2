@@ -1,0 +1,16 @@
+--- a/Subscriber.cpp
++++ b/Subscriber.cpp
+@@ -377,3 +377,13 @@
++  // B0 diagnostic: bound small positive intensity spikes before CLAHE.
++  // Use a reduced luminance image only for the robust local background.
++  CV_Assert(filtered.type() == CV_8UC1);
++  cv::Mat small, background;
++  cv::resize(filtered, small, cv::Size(), 0.25, 0.25, cv::INTER_AREA);
++  cv::medianBlur(small, small, 5);
++  cv::resize(small, background, filtered.size(), 0, 0, cv::INTER_LINEAR);
++  cv::add(background, cv::Scalar(8), background);
++  cv::min(filtered, background, filtered);
++  LOG_FIRST_N(INFO, 1) << "[B0_NATIVE] highlight_limit=8 before_histogram";
+   cv::Mat histogramEqualizedImage;
+   if (vioParameters_.histogramParams.histogramMethod == HistogramMethod::CLAHE) {
+     clahe->apply(filtered, histogramEqualizedImage);

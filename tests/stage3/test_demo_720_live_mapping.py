@@ -357,7 +357,8 @@ def test_pillar_orientation_probe_is_isolated(monkeypatch, capsys, extra, reason
     assert reason in capsys.readouterr().err
 
 
-def test_industrial_navigation_uses_720p_and_200hz(tmp_path):
+@pytest.mark.parametrize('enhanced', [True, False])
+def test_industrial_navigation_uses_720p_and_200hz(tmp_path, enhanced):
     import industrial_imu
     import run_b0_live_opti_acoustic as live
     (tmp_path/'condition.yaml').write_text('camera_profile: 480p\n')
@@ -368,7 +369,9 @@ def test_industrial_navigation_uses_720p_and_200hz(tmp_path):
         'horizontal_fov="75" /></sensor>' for side in ('left', 'right'))+'</robot>')
     app = tmp_path/'svin2-application.yaml'
     app.write_text((PHASE2/'sim-intended-imu-density.yaml').read_text())
-    live.configure_live_sensors(tmp_path)
+    live.configure_live_sensors(tmp_path, enhanced=enhanced)
+    assert ('histogramMethod: CLAHE' in app.read_text()) == enhanced
+    assert ('isCLAHE: false' in app.read_text()) != enhanced
     manifest = json.loads((tmp_path/'sensor-profile.json').read_text())
     assert manifest['imu_hz'] == manifest['physics_hz'] == 200
     imu = ET.parse(robot).find('.//sensor[@type="imu"]')
@@ -382,3 +385,14 @@ def test_industrial_navigation_uses_720p_and_200hz(tmp_path):
     assert data.count('image_dimension: [1280, 720]') == 2
     assert 'resizeFactor: 1.0' in data
     assert not (tmp_path/'demo_estimator_budget.json').exists()
+
+
+def test_image_release_rejects_wrong_binary(tmp_path, monkeypatch):
+    import run_b0_live_opti_acoustic as live
+    monkeypatch.setattr(live, 'ROOT', tmp_path)
+    assert live.image_release_helper(tmp_path/'legacy'/'okvis_node') is None
+    native = tmp_path/'.local/releases/svin2-img1230/okvis_node'
+    native.parent.mkdir(parents=True)
+    native.write_bytes(b'unrelated')
+    with pytest.raises(ValueError, match='mismatched SVIn2'):
+        live.image_release_helper(native)

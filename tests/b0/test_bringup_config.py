@@ -19,7 +19,7 @@ def test_sim_bringup_defaults():
     assert cfg.runnable
     assert cfg.default_sonar_profile == "echo_omniscan3d"
     assert cfg.estimators["svini2_sonar_factors"].as_posix().endswith(
-        ".local/okvis-echo-omni/okvis_node")
+        ".local/releases/svin2-img1230/okvis_node")
     assert cfg.estimators["native_fls_orbit"].as_posix().endswith(
         ".local/b0-fls-front/okvis_node")
     assert cfg.estimators["svini2_optimized"].is_absolute()
@@ -28,7 +28,7 @@ def test_sim_bringup_defaults():
 def test_estimator_requires_existing_file(tmp_path):
     cfg_dir = tmp_path / "configs" / "bringup"
     shutil.copytree(BRINGUP_DIR, cfg_dir)
-    exe = tmp_path / ".local" / "okvis-echo-omni" / "okvis_node"
+    exe = tmp_path / ".local" / "releases" / "svin2-img1230" / "okvis_node"
     exe.parent.mkdir(parents=True)
     exe.write_text("stub", encoding="utf-8")
     cfg = load_bringup("sim_b0", config_dir=cfg_dir, repo_root=tmp_path)
