@@ -1,0 +1,19 @@
+--- solve.cpp
++++ solve.cpp
+@@ -97 +97,2 @@
+-  // Direct least squares with no extra prior or relative weighting.
++  // Use the calibrated level dry attitude as a finite-variance observation
++  // of gravity, never an assumption of zero velocity in the water.
+@@ -99,2 +100,2 @@
+-  Eigen::MatrixXd H = Eigen::MatrixXd::Zero(row,col+4);
+-  Eigen::VectorXd z = Eigen::VectorXd::Zero(row);
++  Eigen::MatrixXd H = Eigen::MatrixXd::Zero(row+3,col+4);
++  Eigen::VectorXd z = Eigen::VectorXd::Zero(row+3);
+@@ -115,0 +117,2 @@
++    H.middleRows<3>(j+3) *= 5.;
++    z.segment<3>(j+3) *= 5.;
+@@ -119,0 +123,4 @@
++  // 3 mm visual increments, 0.6 mm/s velocity increments, 0.01 m/s^2
++  // prior standard deviation for the known level support.
++  H.bottomRows<3>().middleCols<3>(col) = .3*I;
++  z.tail<3>() = .3*V(0,0,9.81);
