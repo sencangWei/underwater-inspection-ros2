@@ -96,7 +96,6 @@ def configure(node):
 
     node.admitted = admitted
     if PLANNER_MODE == 'nav2':
-        last_sig = {'sig': None}
         def on_path(msg):
             global PLAN_STAGE, PLAN_Z_STAGE, NO_PATH, HOLD_LOCAL, GOAL_STAGE
             global GOAL_HOLD_LOCAL, LAST_GOAL_HOLD_RESET_S
@@ -110,12 +109,7 @@ def configure(node):
                     LAST_GOAL_HOLD_RESET_S = None
                     _reset_position_controller()
                 has_z = len(zs) == len(pts) and any(abs(z) > 1e-6 for z in zs)
-                sig = (len(pts), round(pts[0][0], 3), round(pts[0][1], 3),
-                       round(pts[-1][0], 3), round(pts[-1][1], 3),
-                       round(pts[len(pts)//2][0], 3), round(pts[len(pts)//2][1], 3),
-                       round(min(zs), 3) if has_z else 0.0, round(max(zs), 3) if has_z else 0.0)
-                if NO_PATH or sig != last_sig['sig']:
-                    last_sig['sig'] = sig
+                if NO_PATH or pts != PLAN_STAGE or (zs if has_z else None) != PLAN_Z_STAGE:
                     PLAN_STAGE = pts
                     PLAN_Z_STAGE = zs if has_z else None
                     NO_PATH = False

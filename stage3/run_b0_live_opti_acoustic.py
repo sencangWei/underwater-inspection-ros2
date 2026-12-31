@@ -457,7 +457,7 @@ def main():
     ap.add_argument('--nav-online-period', type=float, default=0.0, help='periodic online Nav2 replan interval seconds (0=only on block)')
     ap.add_argument('--nav-no-live-overlay', action='store_true', help='online Nav2: use base map only, without live 2D obstacle overlay')
     ap.add_argument('--nav-base-fallback-failures', type=int, default=0,
-                    help='online Nav2: after this many consecutive planning failures, fallback to base-map-only planning (0=off)')
+                    help='deprecated compatibility argument, live obstacles always remain enabled unless explicitly disabled')
     ap.add_argument('--nav-live-3d-slab', action='store_true', help='online Nav2: overlay live 3D OctoMap slab obstacles')
     ap.add_argument('--nav-volume', type=Path, default=None, help='wide_04 3D planning volume for path depth profile')
     ap.add_argument('--nav-planner-3d', action='store_true',
@@ -466,7 +466,7 @@ def main():
                     help='planner-3d replan interval seconds')
     ap.add_argument('--nav-robot-radius', type=float, default=None, help='online Nav2 costmap robot_radius (default 0.20; blind-goal preset 0.10)')
     ap.add_argument('--nav-inflation-radius', type=float, default=None, help='online Nav2 inflation radius (default 0.40; blind-goal preset 0.30)')
-    ap.add_argument('--nav-replanner-clearance', type=float, default=None, help='replanner map clearance check m (default 0.30; blind-goal preset 0.20)')
+    ap.add_argument('--nav-replanner-clearance', type=float, default=None, help='replanner map clearance check m (default 0.30; blind-goal preset 0.55)')
     ap.add_argument('--nav-static-filter-voxels', type=int, default=2, help='online Nav2 3D slab static filter dilation in voxels')
     ap.add_argument('--nav-slab-confirm-frames', type=int, default=2, help='minimum recent slab frames a dynamic cell must appear in before blocking')
     ap.add_argument('--nav-slab-window-frames', type=int, default=4, help='number of recent slab frames in temporal consistency window')
@@ -564,8 +564,6 @@ def main():
         options.fls_safety = True
         if options.nav_online_period <= 0:
             options.nav_online_period = 2.0
-        if options.nav_base_fallback_failures <= 0:
-            options.nav_base_fallback_failures = 3
         if options.nav_slab_pose_ignore_radius <= 0:
             options.nav_slab_pose_ignore_radius = 0.40
         if options.fls_safety_trigger is None:
@@ -894,7 +892,6 @@ def main():
                                    '--clearance',str(options.nav_replanner_clearance),
                                    '--replan-period',str(options.nav_online_period),
                                    *(['--corridor-radius', '8.0'] if blind_goal_enabled else []),
-                                   '--base-fallback-after-failures',str(options.nav_base_fallback_failures),
                                    *(['--no-live-overlay'] if options.nav_no_live_overlay else []),
                                    *(['--live-3d-slab'] if options.nav_live_3d_slab else []),
                                    *(['--volume', str(options.nav_volume.resolve())] if options.nav_volume is not None else []),

@@ -26,10 +26,12 @@ from b0.navigation.slab_filter import (confirm_slab_mask, filter_slab_mask,
                                        radius_outlier_filter)
 
 
+def clearance_field(g, res):
+    return distance_transform_edt(np.pad(g == 0, 1), sampling=res)[1:-1, 1:-1]
+
+
 def safe_mask(g, res, clearance):
-    free = g == 0
-    dist = distance_transform_edt(np.pad(free, 1), sampling=res)[1:-1, 1:-1]
-    return free & (dist > clearance + math.sqrt(2) * res / 2)
+    return clearance_field(g, res) > clearance + math.sqrt(2) * res / 2
 
 
 def certify_depth_profile(cert, path_ned, zs):
@@ -147,10 +149,7 @@ class LiveNav2Replanner(Node):
         self.pending_start = None; self.pending_goal = None
         self.last_request = 0.; self.want_since = None
         self.last_periodic = 0.
-        self.pending_was_valid = False
-        self.base_fallback_after = int(getattr(args, 'base_fallback_after_failures', 0))
-        self.live_fallback = False
-        self.consecutive_replan_failures = 0
+        self.hold_reason = None
         self.last_map_pub = 0.; self.last_path_pub = 0.; self.last_logged = None
         map_qos = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL,
                              reliability=ReliabilityPolicy.RELIABLE)
@@ -251,7 +250,7 @@ class LiveNav2Replanner(Node):
             self.slab_history.append(mask)
             self.slab_confirmed = confirm_slab_mask(
                 self.slab_history, self.slab_confirm_frames, self.slab_require_current)
-            self.slab_wall = time.monotonic()
+            self.slab_wall = self.raw_octo_wall
             if not self.slab_error_logged:
                 self._event('octomap_slab_ready', leaves=len(rows),
                             leaves_after_static=len(kept),
@@ -308,6 +307,7 @@ class LiveNav2Replanner(Node):
                 self.tf_mo = (R, tr)
             else:
                 self.tf_ob = (R, tr)
+                self.pose_wall = time.monotonic()
         if self.tf_mo and self.tf_ob:
             R, t = self.tf_mo
             R2, t2 = self.tf_ob
@@ -315,51 +315,23 @@ class LiveNav2Replanner(Node):
             self.pose = tuple(position[:2])
             # stage3_map is Z-up: map z = -depth.
             self.depth = float(-position[2])
-            self.pose_wall = time.monotonic()
 
-    def live_unsafe_fallback_reason(self, nav_safe):
-        if self.live_fallback or self.base_fallback_after <= 0:
-            return None
-        base_nav_safe = safe_mask(self.base, self.res,
-                                  min(0.20, float(self.args.clearance)))
-        if (self.pose is not None
-                and not self.point_safe(nav_safe, self.pose)
-                and self.point_safe(base_nav_safe, self.pose)):
-            return 'pose_unsafe_live'
-        return None
-
-    def fallback_to_base(self, reason, live_grid=None):
-        extra = None
-        if live_grid is not None and self.pose is not None:
-            px, py = self.pose
-            ix = int(math.floor((px - self.origin[0]) / self.res))
-            iy = int(math.floor((py - self.origin[1]) / self.res))
-            rc = max(1, int(math.ceil(1.0 / self.res)))
-            x0 = max(0, ix - rc); x1 = min(live_grid.shape[1], ix + rc + 1)
-            y0 = max(0, iy - rc); y1 = min(live_grid.shape[0], iy + rc + 1)
-            sub = live_grid[y0:y1, x0:x1] != self.base[y0:y1, x0:x1]
-            ys, xs = np.nonzero(sub)
-            if len(xs):
-                wx = self.origin[0] + (x0 + xs + .5) * self.res
-                wy = self.origin[1] + (y0 + ys + .5) * self.res
-                d = np.hypot(wx - px, wy - py)
-                k = int(np.argmin(d))
-                extra = {'live_extra_cells_near_pose': int(len(xs)),
-                         'live_extra_nearest_xy': [round(float(wx[k]), 3),
-                                                   round(float(wy[k]), 3)],
-                         'live_extra_nearest_dist_m': round(float(d[k]), 3)}
-        self.live_fallback = True
-        payload = dict(reason=reason, failures=self.consecutive_replan_failures,
-                       pose=[round(float(v), 3) for v in self.pose] if self.pose else None)
-        if extra:
-            payload.update(extra)
-        self._event('nav2_base_fallback', **payload)
-        self.publish_map(self.base.copy())
-        self.last_map_pub = time.monotonic()
+    def hold(self, reason):
+        """Withdraw a latched route immediately, then repeat for late subscribers."""
+        now = time.monotonic()
+        if self.hold_reason != reason:
+            self._event('nav2_hold', reason=reason)
+        if self.current_path or self.hold_reason != reason or now - self.last_path_pub >= .5:
+            self.current_path = []
+            self.current_path_z = None
+            self.depth_profile_3d = {'certified': False, 'uncertified_segments': 0}
+            self.publish_path()
+            self.last_path_pub = now
+        self.hold_reason = reason
 
     def combined(self):
         g = self.base.copy()
-        if self.args.no_live_overlay or self.live_fallback:
+        if self.args.no_live_overlay:
             return g
         if self.probability_fresh():
             # Clean ProbabilityMap obstacle slab (same evidence rules as the
@@ -374,8 +346,9 @@ class LiveNav2Replanner(Node):
                 g[iy[ok], ix[ok]] = 100
             return g
         if getattr(self.args, 'live_3d_slab', False):
-            if self.slab_confirmed is not None and time.monotonic() - self.slab_wall <= 3.0:
-                g[self.slab_confirmed] = 100
+            if self.slab_confirmed is None or time.monotonic() - self.slab_wall > 3.0:
+                return None
+            g[self.slab_confirmed] = 100
             ignore_r = float(getattr(self.args, 'slab_pose_ignore_radius', 0.0))
             if ignore_r > 0. and self.pose is not None:
                 px, py = self.pose
@@ -402,7 +375,8 @@ class LiveNav2Replanner(Node):
                 iy = np.floor((wy - self.origin[1]) / self.res).astype(int)
                 ok = (ix >= 0) & (ix < g.shape[1]) & (iy >= 0) & (iy < g.shape[0])
                 g[iy[ok], ix[ok]] = 100
-        return g
+            return g
+        return None
 
     def depth_profile(self, path):
         if self.volume is None or self.cert_safe is None or len(path) < 2:
@@ -534,12 +508,10 @@ class LiveNav2Replanner(Node):
                 return False
             _, idx, t, proj = best
             a, b = path[idx], path[idx + 1]
-            checks = []
+            checks = [(cur, proj)]
             if t < 1.0:
                 checks.append((proj, b))
             checks.extend(zip(path[idx + 1:], path[idx + 1:][1:]))
-            if not checks:
-                checks = [(path[-2], path[-1])]
             for p0, p1 in checks:
                 n = max(1, int(math.ceil(math.dist(p0, p1) / (self.res / 2))))
                 if not all(self.point_safe(safe, (p0[0] + (p1[0] - p0[0]) * k / n,
@@ -559,7 +531,6 @@ class LiveNav2Replanner(Node):
 
     def send_request(self, start, path_valid):
         self.pending_start, self.pending_goal = start, self.goal
-        self.pending_was_valid = path_valid
         goal = ComputePathToPose.Goal()
         s = PoseStamped(); s.header.frame_id = 'stage3_map'
         s.pose.position.x, s.pose.position.y = start[0], start[1]; s.pose.orientation.w = 1.
@@ -597,7 +568,7 @@ class LiveNav2Replanner(Node):
         self.want_since = None
         self.goal_dwell_since = None
         self.last_periodic = 0.0
-        self.consecutive_replan_failures = 0
+        self.hold('goal_override')
         self.p3_next = 0.0
         self._event('nav2_goal_override', goal=[gx, gy])
 
@@ -626,11 +597,8 @@ class LiveNav2Replanner(Node):
         else:
             p.dynamic_blocked = None
 
-    def tick_planner3d(self, now):
+    def tick_planner3d(self, now, g):
         """Joint 3-D A* path source (replaces Nav2 2-D path + depth-profile DP)."""
-        if not self.probability_fresh():
-            self.process_octomap_slab(now)
-        g = self.combined()
         self.update_planner3d_dynamic(g)
         if now - self.last_map_pub >= 0.15:
             self.publish_map(g)
@@ -714,19 +682,36 @@ class LiveNav2Replanner(Node):
     def tick(self):
         now = time.monotonic()
         self.poll_goal_override()
-        if self.planner3d is not None:
-            self.tick_planner3d(now)
-            return
         if not self.probability_fresh():
             self.process_octomap_slab(now)
         g = self.combined()
-        safe = safe_mask(g, self.res, self.args.clearance)
+        now = time.monotonic()
+        if g is None or self.pose is None or now - self.pose_wall > .6:
+            self.hold('map_stale' if g is None else 'pose_stale')
+            self.want_since = self.goal_dwell_since = None
+            return
+        if self.planner3d is not None:
+            self.hold_reason = None
+            self.tick_planner3d(now, g)
+            return
         if now - self.last_map_pub >= 0.15:
             self.publish_map(g)
             self.last_map_pub = now
-        if now - self.last_path_pub >= 0.5:
-            self.publish_path()
-            self.last_path_pub = now
+        # Nav2 checks cell centres. Keep the extra half diagonal for path sampling.
+        dist = clearance_field(g, self.res)
+        nav_safe = dist > self.args.clearance
+        safe = dist > self.args.clearance + math.sqrt(2) * self.res / 2
+        if not self.point_safe(nav_safe, self.pose):
+            self.hold('start_blocked')
+            self.want_since = self.goal_dwell_since = None
+            return
+        if self.goal is None or not self.point_safe(nav_safe, self.goal):
+            self.hold('goal_blocked')
+            self.want_since = self.goal_dwell_since = None
+            return
+        if self.current_path and (not self.plan_valid(safe, self.current_path)
+                                  or (self.volume is not None and not self.current_path_z)):
+            self.hold('path_blocked')
         # Poll pending action futures non-blocking.
         if self.goal_future is not None and self.goal_future.done():
             handle = self.goal_future.result()
@@ -738,18 +723,21 @@ class LiveNav2Replanner(Node):
             else:
                 self._event('nav2_goal_rejected', start=list(self.pending_start),
                             goal=list(self.pending_goal))
-                self.current_path = []
+                if not self.current_path:
+                    self.hold('goal_rejected')
         if self.result_future is not None and self.result_future.done():
             res = self.result_future.result()
             self.result_future = None
             status = int(res.status)
             pts = [(float(p.pose.position.x), float(p.pose.position.y))
                    for p in res.result.path.poses] if res.result else []
-            if status == 4 and len(pts) >= 2:
-                self.consecutive_replan_failures = 0
+            valid = (status == 4 and self.pending_goal == self.goal
+                     and self.plan_valid(safe, pts))
+            zs = self.apply_depth_profile(pts) if valid else None
+            if valid and (self.volume is None or zs):
                 self.current_path = pts
-                self.current_path_z = self.apply_depth_profile(pts)
-                self.want_since = None
+                self.current_path_z = zs
+                self.want_since = self.hold_reason = None
                 self._event('nav2_replan_ok', status=status, points=len(pts),
                             length_m=round(sum(math.dist(a, b) for a, b in zip(pts, pts[1:])), 3),
                             depth_profile=bool(self.current_path_z),
@@ -759,20 +747,16 @@ class LiveNav2Replanner(Node):
                             depth_profile_uncertified_segments=self.depth_profile_3d['uncertified_segments'],
                             start=list(pts[0]), goal=list(pts[-1]))
                 self.publish_path()
+                self.last_path_pub = time.monotonic()
             else:
                 self._event('nav2_replan_failed', status=status, points=len(pts),
-                            kept_path=bool(self.pending_was_valid and self.current_path))
-                if not self.pending_was_valid:
-                    self.current_path = []
-                    self.current_path_z = None
-                    self.publish_path()
-                if not self.live_fallback:
-                    self.consecutive_replan_failures += 1
-                    if (self.base_fallback_after > 0
-                            and self.consecutive_replan_failures >= self.base_fallback_after):
-                        self.fallback_to_base('planning_failures', g)
-        pose_fresh = (self.pose is not None and time.monotonic() - self.pose_wall <= 0.6)
-        if not (self.client.server_is_ready() and pose_fresh and self.goal is not None):
+                            kept_path=bool(self.current_path))
+                if not self.current_path:
+                    self.hold('result_invalid')
+        if now - self.last_path_pub >= .5:
+            self.publish_path()
+            self.last_path_pub = now
+        if not self.client.server_is_ready():
             return
         if self.goal_future is not None or self.result_future is not None:
             return
@@ -791,10 +775,10 @@ class LiveNav2Replanner(Node):
                     self.want_since = None
                     self.last_periodic = 0.
                     self.goal_dwell_since = None
-                    self.consecutive_replan_failures = 0
                     self._event('nav2_goal_switched', index=self.goal_index,
                                 goal=list(self.goal))
                     self.publish_path()
+                    return  # Check the new goal against the latest map on the next tick.
                 else:
                     self.want_since = None
                     return
@@ -803,18 +787,6 @@ class LiveNav2Replanner(Node):
                 return
         else:
             self.goal_dwell_since = None
-        nav_safe = safe_mask(g, self.res, min(0.20, float(self.args.clearance)))
-        fallback_reason = self.live_unsafe_fallback_reason(nav_safe)
-        if fallback_reason is not None:
-            self.fallback_to_base(fallback_reason, g)
-            g = self.base.copy()
-            safe = safe_mask(g, self.res, self.args.clearance)
-            nav_safe = safe_mask(g, self.res, min(0.20, float(self.args.clearance)))
-        if not self.point_safe(nav_safe, self.pose):
-            # Outside the mapped navigable area (e.g. still on the entry apron);
-            # keep following the initial path until the robot enters the map.
-            self.want_since = None
-            return
         start = (float(self.pose[0]), float(self.pose[1]))
         if (self.args.replan_period > 0 and self.current_path
                 and now - self.last_periodic >= max(0.8, self.args.replan_period)):
@@ -823,8 +795,7 @@ class LiveNav2Replanner(Node):
             self._event('nav2_periodic_replan', start=list(start), path_points=len(self.current_path))
             self.send_request(start, True)
             return
-        valid = self.plan_valid(safe, self.current_path) if self.current_path else False
-        if valid:
+        if self.current_path:
             self.want_since = None
             return
         if now - self.last_request < 0.5:
@@ -839,7 +810,7 @@ class LiveNav2Replanner(Node):
         self.publish_map(g)
         self.last_map_pub = now
         self.want_since = None
-        self.send_request(start, valid)
+        self.send_request(start, False)
 
 
 def main():
@@ -852,7 +823,7 @@ def main():
                     help='mask base-map cells farther than this radius from stage3_map origin (0=off)')
     ap.add_argument('--replan-period', type=float, default=0.0)
     ap.add_argument('--base-fallback-after-failures', type=int, default=0,
-                    help='fallback to base map only after this many consecutive planning failures (0=off)')
+                    help='deprecated compatibility argument, never drops live obstacles')
     ap.add_argument('--no-live-overlay', action='store_true', help='do not overlay live 2D RTAB grid on the base map')
     ap.add_argument('--live-3d-slab', action=argparse.BooleanOptionalAction, default=True,
                     help='overlay live 3D OctoMap occupied leaves in a robot-depth slab '

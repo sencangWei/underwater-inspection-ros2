@@ -106,6 +106,11 @@ def test_empty_nav2_path_keeps_last_geometry_while_holding(monkeypatch, tmp_path
     captured['/stage3/nav/plan_path'](_Msg([(0.0, 0.0), (1.0, 0.0)]))
     assert route.NO_PATH is False
     assert route.PLAN_STAGE == [(0.0, 0.0), (1.0, 0.0)]
+    around = [(0., 0.), (.5, 1.), (1., 1.), (1.5, 1.), (2., 0.)]
+    captured['/stage3/nav/plan_path'](_Msg(around))
+    around[1] = (.5, -1.)
+    captured['/stage3/nav/plan_path'](_Msg(around))
+    assert route.PLAN_STAGE == around
 
 
 def test_depth_profile_segments_must_stay_in_certified_space():

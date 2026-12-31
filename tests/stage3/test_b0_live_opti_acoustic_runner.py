@@ -264,11 +264,8 @@ def test_feedback_patch_compiles_and_adds_pair_grace_diagnostics():
     assert "self.tick-self.pause_source_ns>(8 if" in patched
 
 
-def test_live_replanner_falls_back_when_live_overlay_blocks_pose_or_goal():
+def test_live_replanner_filters_and_echo_throttle():
     src = (ROOT / "src/b0/adapters/ros2/nav2_replanner_node.py").read_text()
-    assert "pose_unsafe_live" in src
-    assert "goal_unsafe_live" not in src
-    assert "self.fallback_to_base(fallback_reason, g)" in src
     assert "slab_pose_ignore_radius" in src
     node_src = (ROOT / "src/b0/adapters/ros2/echo_pose_graph_node.py").read_text()
     assert "rtab_link_min_interval_s" in node_src
