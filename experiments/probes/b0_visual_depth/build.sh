@@ -9,6 +9,8 @@ libs=(-L$r/lib/x86_64-linux-gnu -L/ros/usr/lib/x86_64-linux-gnu -lrtabmap_core -
 python3 -B prepare.py
 g++ "${flags[@]}" -UNDEBUG check_depth.cpp -o check_depth "${libs[@]}"
 ./check_depth
+g++ "${flags[@]}" -UNDEBUG check_continuity.cpp -o check_continuity "${libs[@]}"
+./check_continuity
 g++ "${flags[@]}" -shared -fPIC -Wl,-z,defs guarded.cpp -o guarded.so "${libs[@]}"
 ldd -r guarded.so >guarded.deps
 if grep -E 'not found|undefined symbol' guarded.deps; then exit 1; fi
