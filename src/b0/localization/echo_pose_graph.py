@@ -920,14 +920,21 @@ class EchoPoseGraphOnline:
         if cfg.relocalization_enabled:
             reloc = self._relocalize(k)
             if reloc is not None:
-                self._closures.append(reloc)
-                self.relocalizations += 1
-                optimized_poses = optimize_pose_graph(poses, self._closures, cfg)
-                self.optimizations += 1
-                self._map_poses = optimized_poses
-                self._latest_correction = compose_pose(
-                    optimized_poses[k], invert_pose(poses[k]))
-                optimized = True
+                # Trial optimization must not move the history used to validate it.
+                trial = optimize_pose_graph(poses, [*self._closures, reloc], cfg)
+                if np.isfinite(trial).all():
+                    j = reloc.target_index
+                    relative = compose_pose(invert_pose(self._map_poses[j]), trial[k])
+                    # The graph also fits odometry. Check its compromise at
+                    # the ordinary ICP radius, retaining reciprocal geometry.
+                    support = self._reloc_support(k, j, relative, cfg.icp_verify_gate_m)
+                    if support is not None and support[1] >= cfg.loop_min_inlier_fraction:
+                        self._closures.append(reloc)
+                        self.relocalizations += 1
+                        self.optimizations += 1
+                        self._map_poses = trial
+                        self._latest_correction = compose_pose(trial[k], invert_pose(poses[k]))
+                        optimized = True
 
         correction = EchoMapCorrection(
             stamp_ns=int(keyframe.stamp_ns),
@@ -943,6 +950,39 @@ class EchoPoseGraphOnline:
             optimized=optimized,
             correction=correction,
         )
+
+    def _reloc_support(
+        self, k: int, j: int, relative: np.ndarray, gate_m: float,
+    ) -> tuple[int, float, float] | None:
+        """Keep the original overlap score, but require independent SE(2) support."""
+        cfg = self.config
+        target = self._targets[j]
+        moved = transform_points(relative, self._keyframes[k].points_xy_m)
+        distances, ids = target.tree.query(moved, distance_upper_bound=gate_m)
+        hits = np.flatnonzero(np.isfinite(distances))
+        if len(hits) < cfg.icp_min_inliers:
+            return None
+
+        # A target can support at most one source. Reuse the source's body-frame tree.
+        indices = ids[hits]
+        points = self._keyframes[j].points_xy_m[indices]
+        _, reverse = self._targets[k].tree.query(transform_points(invert_pose(relative), points))
+        mutual = (reverse == hits) & target.valid[indices]
+        if np.count_nonzero(mutual) < cfg.icp_min_inliers:
+            return None
+
+        # Normalize yaw by the footprint radius. A relocation-gate motion in the
+        # weakest direction must move the point-to-line residuals by a voxel RMS.
+        centered = points[mutual]
+        centered -= centered.mean(axis=0)
+        radius = np.sqrt(np.mean(np.sum(centered ** 2, axis=1)))
+        normals = target.normals[indices[mutual]]
+        yaw = (centered[:, 0] * normals[:, 1] - centered[:, 1] * normals[:, 0])
+        jacobian = np.column_stack((normals, yaw / max(radius, cfg.reloc_verify_gate_m)))
+        weakest = np.linalg.eigvalsh(jacobian.T @ jacobian / len(jacobian))[0]
+        if weakest * cfg.reloc_verify_gate_m ** 2 < cfg.voxel_size_m ** 2:
+            return None
+        return len(hits), len(hits) / len(moved), float(np.median(distances[hits]))
 
     def _verify_reloc_candidate(self, k: int, candidate: np.ndarray,
                                 old: list[int], max_translation: float) -> LoopClosure | None:
@@ -971,11 +1011,10 @@ class EchoPoseGraphOnline:
                 target, init, reloc_cfg)
             if result is None:
                 continue
-            moved = transform_points(result.pose, self._keyframes[k].points_xy_m)
-            d_ref, _ = target.tree.query(moved, distance_upper_bound=cfg.reloc_verify_gate_m)
-            matched = np.isfinite(d_ref)
-            inlier_fraction = float(matched.mean())
-            median_residual = float(np.median(d_ref[matched])) if matched.any() else 9.0
+            support = self._reloc_support(k, j, result.pose, cfg.reloc_verify_gate_m)
+            if support is None:
+                continue
+            inliers, inlier_fraction, median_residual = support
             init0 = compose_pose(invert_pose(self._map_poses[j]), poses[k])
             d0, _ = target.tree.query(
                 transform_points(init0, self._keyframes[k].points_xy_m),
@@ -998,7 +1037,7 @@ class EchoPoseGraphOnline:
                 target_index=j,
                 source_index=k,
                 measurement_pose=result.pose,
-                inliers=int(matched.sum()),
+                inliers=inliers,
                 inlier_fraction=inlier_fraction,
                 median_residual_m=median_residual,
                 translation_correction_m=translation,

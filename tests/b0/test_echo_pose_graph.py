@@ -236,3 +236,73 @@ def test_online_tracker_caps_loop_candidates_per_keyframe(monkeypatch):
     # 5 stationary keyframes -> 10 raw candidates normally, capped to 2 per keyframe.
     assert tracker.candidate_pairs >= 10
     assert len(calls) <= 2 * 4
+
+
+@pytest.mark.parametrize("geometry", ["repeated", "wall", "corner"])
+def test_relocalization_requires_reciprocal_points_and_observable_geometry(monkeypatch, geometry):
+    from b0.localization import echo_pose_graph as ep
+
+    points = _rectangle_world()
+    if geometry == "wall":
+        points = np.column_stack((np.linspace(-2., 2., 100), np.zeros(100)))
+    source = points
+    if geometry == "repeated":
+        # Many exact forward hits but only 16 distinct target points.
+        source = np.repeat(points[::10], 4, axis=0)
+    cfg = EchoPoseGraphConfig()
+    tracker = EchoPoseGraphOnline(cfg)
+    tracker._process_keyframe(EchoKeyframe(0, np.zeros(3), points))
+    tracker._process_keyframe(EchoKeyframe(30_000_000_000, np.array([1.2, 1.2, 0.]), source))
+    result = ep.IcpResult(np.zeros(3), len(source), 1., 0., 0., 0.)
+    monkeypatch.setattr(ep, "_match_prepared", lambda *_: result)
+    edge = tracker._verify_reloc_candidate(1, np.zeros(3), [0], 4.5)
+    assert (edge is not None) == (geometry == "corner")
+
+
+@pytest.mark.parametrize("offset", [0., 1., float("nan")])
+def test_relocation_checks_trial_pose_against_unchanged_history(monkeypatch, offset):
+    from b0.localization import echo_pose_graph as ep
+
+    tracker = EchoPoseGraphOnline(EchoPoseGraphConfig(
+        relocalization_enabled=True, correction_max_translation_m=4.5))
+    points = _rectangle_world()
+    tracker._process_keyframe(EchoKeyframe(0, np.zeros(3), points))
+    raw = np.array([1.3, 1., 0.])
+    edge = LoopClosure(0, 1, np.zeros(3), len(points), 1., 0., 1., 0., 1., True)
+    monkeypatch.setattr(tracker, "_relocalize", lambda k: edge)
+    # Moving both poses would pass a check against the trial history itself.
+    trial = np.array([[offset, offset, 0.], [offset, offset, 0.]])
+    monkeypatch.setattr(ep, "optimize_pose_graph", lambda *_: trial)
+    result = tracker._process_keyframe(EchoKeyframe(30_000_000_000, raw, points))
+    if offset == 0.:
+        assert tracker.relocalizations == tracker.optimizations == 1
+        assert tracker.closures == (edge,)
+        np.testing.assert_allclose(result.correction.pose, -raw)
+    else:
+        assert tracker.relocalizations == tracker.optimizations == 0
+        assert not tracker.closures and not result.optimized
+        np.testing.assert_array_equal(tracker.map_poses, [np.zeros(3), raw])
+        np.testing.assert_array_equal(result.correction.pose, np.zeros(3))
+
+
+def test_failed_relocation_keeps_same_frame_ordinary_loop(monkeypatch):
+    from b0.localization import echo_pose_graph as ep
+
+    tracker = EchoPoseGraphOnline(EchoPoseGraphConfig(relocalization_enabled=True))
+    points = _rectangle_world()
+    tracker._process_keyframe(EchoKeyframe(0, np.zeros(3), points))
+    ordinary = LoopClosure(0, 1, np.zeros(3), len(points), 1., 0., .1, 0., .1)
+    reloc = LoopClosure(0, 1, np.zeros(3), len(points), 1., 0., 1., 0., .1, True)
+    monkeypatch.setattr(ep, "_loop_closure_for_pair", lambda *a, **kw: ordinary)
+    monkeypatch.setattr(tracker, "_relocalize", lambda k: reloc)
+    good = np.array([[0., 0., 0.], [.02, .0, .0]])
+    trials = iter([good, good + [2., 2., 0.]])
+    monkeypatch.setattr(ep, "optimize_pose_graph", lambda *_: next(trials))
+    result = tracker._process_keyframe(EchoKeyframe(
+        30_000_000_000, np.array([.1, 0., 0.]), points))
+    assert tracker.closures == (ordinary,)
+    assert result.new_closure is ordinary and result.optimized
+    assert result.correction.updated and result.correction.loop_count == 1
+    assert tracker.relocalizations == 0 and tracker.optimizations == 1
+    np.testing.assert_array_equal(tracker.map_poses, good)
+    np.testing.assert_allclose(tracker.latest_correction, [-.08, 0., 0.])
