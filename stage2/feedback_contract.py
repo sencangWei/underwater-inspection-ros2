@@ -191,7 +191,7 @@ class FeedbackContract:
     def __init__(self, mode, *, truth_comparison=False, require_source_status=True,
                  allow_status_covariance=False, horizontal_marginals=False,
                  density=1031., gravity=9.81, session_id=None, svin2_motion_guard='0',
-                 calibrate_covariance=False):
+                 calibrate_covariance=False, require_aligned_datum=False):
         if mode not in MODES or (mode=='truth' and not truth_comparison):
             raise ValueError('truth is only available in an explicit comparison')
         if (not all(isfinite(x) and x>0 for x in (density,gravity)) or
@@ -213,6 +213,7 @@ class FeedbackContract:
         self.clock = TimeContract(session_id=session_id)
         self.clock_wall_ns = None
         self.providers = {}
+        self.require_aligned_datum = require_aligned_datum
         self.forward_pressure = True
         self._clear()
 
@@ -320,6 +321,10 @@ class FeedbackContract:
                 g,_,_ = self._pressure(wall_ns,at=odom.stamp_ns)
                 if g is None or odom.stamp_ns-g.stamp_ns>120_000_000:
                     raise ValueError('waiting_for_causal_pressure_datum')
+                # Never freeze the distance travelled since the last pressure
+                # sample into a moving vehicle's local depth datum.
+                if self.require_aligned_datum and g.stamp_ns!=odom.stamp_ns:
+                    raise ValueError('waiting_for_aligned_pressure_datum')
                 # Source-clock admission proves the sample has actually arrived. A
                 # DDS burst can deliver it before /clock catches up with its stamp.
                 self.anchor = LocalNedFeedback.anchor(s,GaugePressure(g.stamp_ns,self.clock.clock_ns,g.pressure_pa),

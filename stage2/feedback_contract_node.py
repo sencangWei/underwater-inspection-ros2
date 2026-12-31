@@ -70,6 +70,7 @@ class FeedbackNode(Node):
                                          allow_status_covariance=args.allow_status_covariance,
                                          horizontal_marginals=args.horizontal_marginals,
                                          density=args.density,gravity=args.gravity,
+                                         require_aligned_datum=os.environ.get('STAGE2_ALIGNED_PRESSURE_DATUM')=='1',
                                          svin2_motion_guard=os.environ.get('STAGE2_SVIN2_MOTION_GUARD','0'),
                                          calibrate_covariance=(args.calibrate_covariance or
                                                                os.environ.get('STAGE2_CALIBRATED_COVARIANCE')=='1'))

@@ -324,3 +324,28 @@ def test_older_valid_quality_does_not_overwrite_newer_invalid_stamp():
     assert route.evaluate(WALL+5*MS).status['horizontal_valid'] is False
     assert not route.observe_status('svin2',status(next_stamp,True),WALL+6*MS)
     assert route.evaluate(WALL+6*MS).status['horizontal_valid'] is False
+
+
+def test_strict_native_datum_joins_only_valid_equal_stamps_then_stays_fixed():
+    route = ready(require_aligned_datum=True)
+    assert admit(route).status['reason']=='waiting_for_aligned_pressure_datum'
+    assert route.anchor is None
+    bad = BASE+80*MS
+    good = bad+100*MS
+    for t,ok in [(bad,False),(good,True)]:
+        wall = WALL+t-BASE
+        route.observe_clock(t,wall)
+        route.observe_odom('svin2',native(t),wall)
+        route.observe_status('svin2',status(t,ok),wall)
+        assert route.evaluate(wall).odometry is None
+        route.observe_pressure(press(t,2.57),wall)
+        out = route.evaluate(wall)
+        if not ok:
+            assert out.odometry is None and route.anchor is None
+    assert out.odometry.position[2]==pytest.approx(2.57)
+    assert out.status['pressure_datum_ns']==good
+    t = good+5*MS
+    route.observe_clock(t,WALL+185*MS)
+    route.observe_odom('svin2',native(t,position=(1.,2.,2.99)),WALL+185*MS)
+    route.observe_status('svin2',status(t),WALL+185*MS)
+    assert route.evaluate(WALL+185*MS).odometry.position[2]==pytest.approx(2.58)
