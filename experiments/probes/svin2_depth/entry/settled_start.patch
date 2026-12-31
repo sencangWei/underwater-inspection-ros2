@@ -1,0 +1,41 @@
+--- a/wait_camera_exec.py
++++ b/wait_camera_exec.py
+@@ -39 +39 @@
+-# wait only. Do not wait for extra IMU data once a frame arrives.
++# wait only. Keep the dry support engaged while collecting a settled window.
+@@ -48 +48,5 @@
+-    before_image = []
++    from settled_start import ShoreSamples
++    supported = (topic == DEFAULT_TOPIC and 'imu:=/bluerov2/imu' in command
++                 and os.environ.get('STAGE2_VIO_STARTUP_MODE') == 'supported_stationary')
++    window = ShoreSamples()
++    before_image = window.rows
+@@ -55,4 +59,2 @@
+-        # Three seconds at the B0 rate of 200 Hz, including the endpoints.
+-        if len(before_image) < 601:
+-            g, a = msg.angular_velocity, msg.linear_acceleration
+-            before_image.append((stamp(msg), g.x, g.y, g.z, a.x, a.y, a.z))
++        g, a = msg.angular_velocity, msg.linear_acceleration
++        window.add((stamp(msg), g.x, g.y, g.z, a.x, a.y, a.z))
+@@ -60,3 +62,6 @@
+-    node.create_subscription(Image, topic, lambda msg: got.append(stamp(msg)), qos_profile_sensor_data)
+-    if (topic == DEFAULT_TOPIC and 'imu:=/bluerov2/imu' in command
+-            and os.environ.get('STAGE2_VIO_STARTUP_MODE') == 'supported_stationary'):
++    def on_image(msg):
++        if not supported or window.ready(stamp(msg)):
++            got.append(stamp(msg))
++
++    node.create_subscription(Image, topic, on_image, qos_profile_sensor_data)
++    if supported:
+--- a/survey.py
++++ b/survey.py
+@@ -350 +350,3 @@
+-            if self.tick-self.first>=8*NS and self.support.service_is_ready():
++            from settled_start import may_release
++            logfile = Path(os.environ["STAGE3_LIVE_FROZEN_PILOT"]).parent.parent / "run.log"
++            if self.support.service_is_ready() and may_release(logfile, self.first, self.tick):
+--- a/runner.py
++++ b/runner.py
+@@ -892 +892 @@
+-        launch['entry'] = 'supported in air, release at 8s, ' + ('manual' if os.environ.get('ENTRY_MANUAL')=='1' else 'drift')
++        launch['entry'] = 'supported in air, release after 10s and confirmed dry calibration, ' + ('manual' if os.environ.get('ENTRY_MANUAL')=='1' else 'drift')
