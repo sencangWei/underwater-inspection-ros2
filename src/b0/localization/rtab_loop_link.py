@@ -76,6 +76,23 @@ def nearest_node(
     return int(ids[best_index]), int(stamps_ns[best_index])
 
 
+def rtab_link_z(
+    xy: Sequence[float], source_z: float, target_z: float, source_up: Sequence[float],
+) -> float:
+    """Complete a planar source->target link using pressure-backed odometry.
+
+    The two node heights are in odom. The translation is in the source
+    body frame, so its projection onto world up must equal target_z-source_z.
+    """
+    ux, uy, uz = source_up
+    if not isfinite(uz) or abs(uz) < 1e-6:
+        raise ValueError("cannot resolve link z when body z is horizontal")
+    z = (target_z - source_z - ux * xy[0] - uy * xy[1]) / uz
+    if not isfinite(z):
+        raise ValueError("invalid vertical displacement for RTAB link")
+    return float(z)
+
+
 def rtab_link_information(config: EchoPoseGraphConfig | None = None) -> np.ndarray:
     """Return a positive-definite 6x6 information matrix for a 2-D closure link.
 
@@ -164,4 +181,5 @@ __all__ = [
     "build_rtab_loop_link",
     "nearest_node",
     "rtab_link_information",
+    "rtab_link_z",
 ]

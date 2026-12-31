@@ -217,7 +217,9 @@ def test_echo_pose_graph_node_adds_rtab_user_closure_link():
         scan_pub.publish(_scan_message(
             stamp1, transform_points(invert_pose(true_source_pose), world), profile))
         odom_pub.publish(_odom_message(stamp0, np.zeros(3)))
-        odom_pub.publish(_odom_message(stamp1, raw_source_pose))
+        source = _odom_message(stamp1, raw_source_pose)
+        source.pose.pose.position.z = -1.96555
+        odom_pub.publish(source)
         deadline = time.monotonic() + 6.0
         published_stamps = set()
         while time.monotonic() < deadline and not received:
@@ -235,6 +237,7 @@ def test_echo_pose_graph_node_adds_rtab_user_closure_link():
         expected = invert_pose(true_source_pose)
         assert request.link.transform.translation.x == pytest.approx(expected[0], abs=0.03)
         assert request.link.transform.translation.y == pytest.approx(expected[1], abs=0.03)
+        assert request.link.transform.translation.z == pytest.approx(1.96555)
     finally:
         if node is not None:
             summary = node.close()
@@ -295,3 +298,23 @@ def test_echo_pose_graph_node_merges_extra_omni_scan_topic():
             publisher_node.destroy_node()
         if rclpy.ok():
             rclpy.shutdown()
+
+
+def test_mapping_pose_interpolates_depth_and_body_up_at_rtab_time():
+    from b0.adapters.ros2.echo_pose_graph_node import _mapping_pose
+
+    node = object.__new__(EchoPoseGraphNode)
+    node._odom_stamps = [100_000_000, 200_000_000]
+    node._odom_poses = []
+    for i, tick in enumerate(node._odom_stamps):
+        msg = _odom_message(tick, np.array([i, 2 * i, 0.]))
+        msg.pose.pose.position.z = -3. - i
+        msg.pose.pose.orientation.y = math.sin(0.1)
+        msg.pose.pose.orientation.w = math.cos(0.1)
+        node._odom_poses.append(_mapping_pose(msg))
+    np.testing.assert_allclose(node._odom_at(150_000_000),
+                               [.5, 1., 0., -3.5, -math.sin(.2), 0., math.cos(.2)])
+    assert node._odom_at(100_000_000)[3] == -3.
+    assert node._odom_at(205_000_000) is None
+    node._odom_stamps[-1] = 400_000_000
+    assert node._odom_at(150_000_000) is None

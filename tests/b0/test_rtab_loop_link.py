@@ -1,4 +1,5 @@
 import numpy as np
+import pytest
 
 from b0.localization.echo_pose_graph import (
     EchoKeyframe,
@@ -11,6 +12,7 @@ from b0.localization.rtab_loop_link import (
     RTAB_USER_CLOSURE_TYPE,
     build_rtab_loop_link,
     nearest_node,
+    rtab_link_z,
     rtab_link_information,
 )
 
@@ -98,3 +100,22 @@ def test_rtab_link_information_is_positive_and_weak_out_of_plane():
     assert np.all(np.isfinite(info)) and np.all(diag > 0.0)
     assert diag[0] == diag[1] > diag[2]
     assert diag[5] > 0.0
+
+
+def test_rtab_link_z_uses_signed_pressure_difference_at_both_nodes():
+    up = (0., 0., 1.)
+    assert rtab_link_z([0.2, -0.3], -4.34, -2.37445, up) == pytest.approx(1.96555)
+    assert rtab_link_z([-0.2, 0.3], -2.37445, -4.34, up) == pytest.approx(-1.96555)
+
+
+def test_rtab_link_z_respects_source_tilt_without_changing_xy():
+    up = np.array([0.36, 0.48, 0.8])
+    xy = np.array([0.3, -0.7])
+    for dz in [0., 1.96555, -1.8]:
+        z = rtab_link_z(xy, -3., -3. + dz, up)
+        assert up @ [*xy, z] == pytest.approx(dz)
+        np.testing.assert_array_equal(xy, [0.3, -0.7])
+    with pytest.raises(ValueError):
+        rtab_link_z(xy, -1., -2., (1., 0., 0.))
+    with pytest.raises(ValueError):
+        rtab_link_z(xy, np.nan, -2., up)

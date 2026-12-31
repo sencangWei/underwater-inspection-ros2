@@ -35,7 +35,7 @@ from b0.localization.echo_pose_graph import (
     echo_scan_to_xy_points,
     wrap_angle,
 )
-from b0.localization.rtab_loop_link import build_rtab_loop_link, nearest_node
+from b0.localization.rtab_loop_link import build_rtab_loop_link, nearest_node, rtab_link_z
 
 DEFAULT_SCAN_TOPIC = "/b0/sensors/sonar/echo/scan"
 DEFAULT_ODOM_TOPIC = "/stage3/provisional/odometry"
@@ -64,7 +64,7 @@ def _odom_source_ns(header) -> int:
     return int(header.stamp.sec) * 1_000_000_000 + int(header.stamp.nanosec)
 
 
-def _odom_pose_se2(msg) -> np.ndarray | None:
+def _mapping_pose(msg) -> np.ndarray | None:
     p = msg.pose.pose.position
     q = msg.pose.pose.orientation
     if not all(math.isfinite(v) for v in (p.x, p.y, p.z, q.x, q.y, q.z, q.w)):
@@ -76,7 +76,13 @@ def _odom_pose_se2(msg) -> np.ndarray | None:
         2.0 * (q.w * q.z + q.x * q.y),
         1.0 - 2.0 * (q.y * q.y + q.z * q.z),
     )
-    return np.array([float(p.x), float(p.y), float(yaw)], dtype=float)
+    # Keep the planar tracker input first. The remaining entries are the
+    # pressure-backed height and the last row of R_odom_body for RTAB links.
+    scale = 2.0 / (norm * norm)
+    up_x = scale * (q.x * q.z - q.w * q.y)
+    up_y = scale * (q.y * q.z + q.w * q.x)
+    up_z = 1.0 - scale * (q.x * q.x + q.y * q.y)
+    return np.array([p.x, p.y, yaw, p.z, up_x, up_y, up_z], dtype=float)
 
 
 class EchoPoseGraphNode:
@@ -217,7 +223,7 @@ class EchoPoseGraphNode:
         if msg.header.frame_id != ODOM_FRAME:
             self.odom_errors += 1
             return
-        pose = _odom_pose_se2(msg)
+        pose = _mapping_pose(msg)
         if tick <= 0 or pose is None:
             self.odom_errors += 1
             return
@@ -252,7 +258,12 @@ class EchoPoseGraphNode:
         y = float(p0[1]) + fraction * float(p1[1] - p0[1])
         yaw = wrap_angle(
             float(p0[2]) + fraction * wrap_angle(float(p1[2] - p0[2])))
-        return np.array([x, y, yaw], dtype=float)
+        height = p0[3] + fraction * (p1[3] - p0[3])
+        up = p0[4:] + fraction * (p1[4:] - p0[4:])
+        norm = np.linalg.norm(up)
+        if norm < 1e-6:
+            return None
+        return np.array([x, y, yaw, height, *(up / norm)], dtype=float)
 
     def _on_rtab_info(self, msg) -> None:
         if not self.rtab_add_link:
@@ -352,13 +363,15 @@ class EchoPoseGraphNode:
                 link = build_rtab_loop_link(
                     target_node_id=target_node_id,
                     source_node_id=source_node_id,
-                    target_node_raw_pose=target_node_pose,
-                    source_node_raw_pose=source_node_pose,
+                    target_node_raw_pose=target_node_pose[:3],
+                    source_node_raw_pose=source_node_pose[:3],
                     closure=closure,
                     keyframes=keyframes,
                     raw_poses=self.tracker.raw_poses,
                     config=self.config,
                 )
+                link_z = rtab_link_z(
+                    link.pose[:2], source_node_pose[3], target_node_pose[3], source_node_pose[4:])
             except ValueError:
                 self.rtab_links_failed += 1
                 continue
@@ -373,7 +386,7 @@ class EchoPoseGraphNode:
             request.link.type = link.type
             request.link.transform.translation.x = float(link.pose[0])
             request.link.transform.translation.y = float(link.pose[1])
-            request.link.transform.translation.z = 0.0
+            request.link.transform.translation.z = link_z
             yaw = float(wrap_angle(float(link.pose[2])))
             request.link.transform.rotation.x = 0.0
             request.link.transform.rotation.y = 0.0
@@ -518,7 +531,7 @@ class EchoPoseGraphNode:
         if len(points) < self.config.min_sample_points:
             self.low_point_scans += 1
         started = time.perf_counter()
-        update = self.tracker.add_scan(scan.stamp_ns, pose, points)
+        update = self.tracker.add_scan(scan.stamp_ns, pose[:3], points)
         step_ms = (time.perf_counter() - started) * 1000.0
         self._step_ms.append(step_ms)
         if update.keyframe_index is None or update.correction is None:
