@@ -78,6 +78,7 @@ class UnifiedMapTfNode:
         from rclpy.node import Node
         from rclpy.qos import qos_profile_sensor_data
         from tf2_msgs.msg import TFMessage
+        from std_msgs.msg import Int64
 
         self._rclpy = rclpy
         self.config = MapFusionConfig() if config is None else config
@@ -114,6 +115,7 @@ class UnifiedMapTfNode:
             max_source_rotation_rad=max(self.config.max_source_rotation_rad, 0.15))
         self._last_echo_pose: np.ndarray | None = None
         self._last_echo_stamp_ns: int | None = None
+        self._relocalized_stamp_ns: int | None = None
         self._last_echo_wall: float | None = None
         self._last_echo_update_wall: float | None = None
         self._echo_has_correction = False
@@ -131,6 +133,8 @@ class UnifiedMapTfNode:
             TFMessage, self.rtab_tf_topic, self._on_rtab, qos_profile_sensor_data)
         self._echo_subscription = self.node.create_subscription(
             TFMessage, self.echo_tf_topic, self._on_echo, qos_profile_sensor_data)
+        self._reloc_subscription = self.node.create_subscription(
+            Int64, self.echo_tf_topic + "/relocalized_stamp", self._on_relocalization, 10)
         self._publisher = self.node.create_publisher(TFMessage, self.out_tf_topic, 100)
 
     def _on_rtab(self, msg) -> None:
@@ -157,6 +161,10 @@ class UnifiedMapTfNode:
             self._last_rtab = parsed
             self._publish()
             return
+
+    def _on_relocalization(self, msg) -> None:
+        # Missing, delayed or unrelated evidence must not authorize a new TF.
+        self._relocalized_stamp_ns = msg.data
 
     def _on_echo(self, msg) -> None:
         for tf in msg.transforms:
@@ -205,8 +213,11 @@ class UnifiedMapTfNode:
                 echo_pose = None
                 echo_update_stale = True
                 self.stale_echo_update_publishes += 1
+        verified = (echo_pose is not None and self._relocalized_stamp_ns is not None
+                    and self._relocalized_stamp_ns == self._last_echo_stamp_ns)
         try:
-            result = fuse_map_to_odom(rtab_pose, echo_pose, self.config)
+            result = fuse_map_to_odom(
+                rtab_pose, echo_pose, self.config, echo_relocalized=verified)
             self._rtab_gate_streak = 0
             self._rtab_gate_candidate = None
         except ValueError:
@@ -225,7 +236,7 @@ class UnifiedMapTfNode:
                 if self._rtab_gate_streak >= 3:
                     try:
                         result = fuse_map_to_odom(
-                            rtab_pose, echo_pose, self._relaxed_rtab_config)
+                            rtab_pose, echo_pose, self._relaxed_rtab_config, echo_relocalized=verified)
                         self._rtab_gate_streak = 0
                         self._rtab_gate_candidate = None
                     except ValueError:
@@ -296,6 +307,7 @@ class UnifiedMapTfNode:
                 "rtab_stamp_ns": rtab_stamp_ns,
                 "source": result.source,
                 "echo_stale": echo_stale,
+                "echo_relocalized": verified,
                 "echo_update_stale": echo_update_stale,
                 "rtab_pose": [round(float(v), 6) for v in rtab_pose],
                 "echo_pose": (None if echo_pose is None
@@ -314,6 +326,7 @@ class UnifiedMapTfNode:
     def close(self) -> dict:
         self.node.destroy_subscription(self._rtab_subscription)
         self.node.destroy_subscription(self._echo_subscription)
+        self.node.destroy_subscription(self._reloc_subscription)
         self.node.destroy_publisher(self._publisher)
         self.node.destroy_node()
         if self._trace_file is not None:

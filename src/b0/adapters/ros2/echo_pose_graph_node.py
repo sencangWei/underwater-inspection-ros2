@@ -111,6 +111,7 @@ class EchoPoseGraphNode:
         import rclpy
         from b0_msgs.msg import SonarScan as RosSonarScan
         from nav_msgs.msg import Odometry
+        from std_msgs.msg import Int64
         from rclpy.node import Node
         from rclpy.qos import qos_profile_sensor_data
         from tf2_msgs.msg import TFMessage
@@ -186,6 +187,7 @@ class EchoPoseGraphNode:
         self._pending_scans: deque[tuple[object, int]] = deque(maxlen=50)
         self._latest_safe_correction = np.zeros(3, dtype=float)
         self._has_safe_correction = False
+        self._safe_relocalized = False
         self._step_ms: list[float] = []
         self._summary_path = None if summary_path is None else Path(summary_path)
         self._keyframes_out = None if keyframes_out is None else Path(keyframes_out)
@@ -206,6 +208,8 @@ class EchoPoseGraphNode:
                 lambda msg, topic=topic: self._on_extra_scan(topic, msg), 10))
         self._sync_timer = self.node.create_timer(0.02, self._drain_pending_scans)
         self._tf_publisher = self.node.create_publisher(TFMessage, self.tf_topic, 10)
+        self._reloc_publisher = self.node.create_publisher(
+            Int64, self.tf_topic + "/relocalized_stamp", 10)
         self._tf_message_type = TFMessage
         if self.rtab_add_link:
             from rtabmap_msgs.msg import Info as RtabInfo
@@ -435,6 +439,9 @@ class EchoPoseGraphNode:
         transform.transform.rotation.z = math.sin(yaw * 0.5)
         transform.transform.rotation.w = math.cos(yaw * 0.5)
         msg.transforms = [transform]
+        if self._safe_relocalized:
+            from std_msgs.msg import Int64
+            self._reloc_publisher.publish(Int64(data=int(stamp_ns)))
         self._tf_publisher.publish(msg)
         self.correction_publishes += 1
 
@@ -544,6 +551,10 @@ class EchoPoseGraphNode:
         gate_ok = correction_within_gate(correction, self.config)
         if gate_ok:
             self._latest_safe_correction = correction.copy()
+            # The last accepted edge determines the held graph solution.
+            # A scan can add both an ordinary loop and a relocalization.
+            self._safe_relocalized = bool(
+                correction_meta.loop_count and self.tracker.closures[-1].relocalization)
             self._has_safe_correction = True
         else:
             self.gate_rejections += 1
@@ -559,6 +570,7 @@ class EchoPoseGraphNode:
                 "loops": correction_meta.loop_count,
                 "updated": correction_meta.updated,
                 "gate_ok": gate_ok,
+                "relocalized": self._safe_relocalized,
                 "published": published,
                 "x_m": float(self._latest_safe_correction[0]),
                 "y_m": float(self._latest_safe_correction[1]),
@@ -587,6 +599,7 @@ class EchoPoseGraphNode:
         if self._rtab_add_link_client is not None:
             self.node.destroy_client(self._rtab_add_link_client)
         self.node.destroy_publisher(self._tf_publisher)
+        self.node.destroy_publisher(self._reloc_publisher)
         self.node.destroy_node()
         if self._trace_file is not None:
             self._trace_file.close()

@@ -81,6 +81,7 @@ def fuse_map_to_odom(
     rtab_pose: Sequence[float] | None,
     echo_pose: Sequence[float] | None,
     config: MapFusionConfig | None = None,
+    *, echo_relocalized: bool = False,
 ) -> MapFusionResult:
     """Return one canonical ``map -> odom`` SE(2) pose."""
     cfg = MapFusionConfig() if config is None else config
@@ -90,7 +91,10 @@ def fuse_map_to_odom(
         raise ValueError("at least one of rtab_pose and echo_pose is required")
     if rtab is not None and not _within_source_gate(rtab, cfg):
         rtab = None
-    if (echo is not None and not cfg.trusted_echo_relocalization
+    # Enabling search is not evidence that this particular correction
+    # came from an accepted relocalization.
+    trusted = cfg.trusted_echo_relocalization and echo_relocalized
+    if (echo is not None and not trusted
             and not _within_source_gate(echo, cfg)):
         echo = None
     if rtab is None and echo is None:
@@ -114,7 +118,7 @@ def fuse_map_to_odom(
     disagreement = (discrepancy_translation > cfg.max_discrepancy_translation_m
                     or discrepancy_rotation > cfg.max_discrepancy_rotation_rad)
     if float(cfg.echo_weight) == 0.0:
-        if cfg.trusted_echo_relocalization and disagreement:
+        if trusted and disagreement:
             # A verified global Echo relocalization overrides the RTAB-only
             # correction when the two disagree.
             return MapFusionResult(
@@ -129,7 +133,7 @@ def fuse_map_to_odom(
             echo_pose=echo.copy(), discrepancy_translation_m=discrepancy_translation,
             discrepancy_rotation_rad=discrepancy_rotation)
     if disagreement:
-        if cfg.trusted_echo_relocalization:
+        if trusted:
             return MapFusionResult(
                 pose=echo, source="trusted_echo_selected", rtab_pose=rtab.copy(),
                 echo_pose=echo.copy(),

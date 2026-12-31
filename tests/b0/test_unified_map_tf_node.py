@@ -234,3 +234,34 @@ def test_unified_map_tf_node_falls_back_to_rtab_when_echo_update_expires():
             publisher_node.destroy_node()
         if rclpy.ok():
             rclpy.shutdown()
+
+
+def test_relocalization_proof_is_scoped_to_the_current_echo_stamp():
+    from std_msgs.msg import Int64
+    rclpy.init()
+    node = UnifiedMapTfNode(config=MapFusionConfig(echo_weight=0., trusted_echo_relocalization=True))
+    try:
+        def echo(stamp):
+            node._on_echo(_tf_message("stage3_map", "stage3_odom", .2, 0., stamp_ns=stamp))
+        def publish(stamp):
+            node._on_rtab(_tf_message("stage3_map", "stage3_odom", 0., 0., stamp_ns=stamp))
+        echo(10)
+        publish(10)
+        assert node.source_counts == {"rtab_only": 1}
+        node._on_relocalization(Int64(data=10))
+        publish(11)
+        assert node.source_counts["trusted_echo_selected"] == 1
+        echo(12)
+        node._on_relocalization(Int64(data=10))
+        publish(12)
+        assert node.source_counts["rtab_only"] == 2
+        node._on_relocalization(Int64(data=13))
+        echo(13)
+        publish(14)
+        assert node.source_counts["trusted_echo_selected"] == 2
+        node._last_echo_wall -= 3.
+        publish(15)
+        assert node.source_counts["rtab_only"] == 3
+    finally:
+        node.close()
+        rclpy.shutdown()

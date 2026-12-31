@@ -73,3 +73,17 @@ def test_invalid_fusion_weight_rejected():
         MapFusionConfig(echo_weight=1.5)
     with pytest.raises(ValueError):
         fuse_map_to_odom([0.0, 0.0, 0.0], [np.nan, 0.0, 0.0])
+
+
+def test_enabling_search_does_not_certify_an_ordinary_echo_loop():
+    cfg = MapFusionConfig(echo_weight=0., trusted_echo_relocalization=True)
+    rtab = [0.011413, 0.009060, -0.001622]
+    echo = [-0.140440, 0.032115, 0.003497]
+    assert fuse_map_to_odom(rtab, echo, cfg).source == "rtab_only"
+    assert fuse_map_to_odom(rtab, echo, cfg, echo_relocalized=True).source == "trusted_echo_selected"
+    assert fuse_map_to_odom([0.45, 0., 0.], echo, cfg).source == "echo_only"
+    with pytest.raises(ValueError):
+        fuse_map_to_odom([0.45, 0., 0.], [0.6, 0., 0.], cfg)
+    assert fuse_map_to_odom(rtab, [0.6, 0., 0.], cfg, echo_relocalized=True).source == "trusted_echo_selected"
+    off = MapFusionConfig(echo_weight=0.)
+    assert fuse_map_to_odom(rtab, echo, off, echo_relocalized=True).source == "rtab_only"

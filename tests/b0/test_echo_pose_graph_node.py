@@ -318,3 +318,40 @@ def test_mapping_pose_interpolates_depth_and_body_up_at_rtab_time():
     assert node._odom_at(205_000_000) is None
     node._odom_stamps[-1] = 400_000_000
     assert node._odom_at(150_000_000) is None
+
+
+def test_relocalization_stamp_follows_the_last_safe_solution(monkeypatch):
+    from types import SimpleNamespace
+
+    rclpy.init()
+    node = EchoPoseGraphNode()
+    evidence, poses = [], []
+    try:
+        update = SimpleNamespace(keyframe_index=0, correction=None)
+        tracker = SimpleNamespace(closures=[], add_scan=lambda *_: update)
+        with monkeypatch.context() as patch:
+            patch.setattr(node, "tracker", tracker)
+            patch.setattr(node, "_odom_at", lambda _: np.zeros(3))
+            patch.setattr("b0.adapters.ros2.echo_pose_graph_node.echo_scan_to_xy_points",
+                          lambda *_: _rectangle_world())
+            patch.setattr(node, "_reloc_publisher", SimpleNamespace(publish=evidence.append))
+            patch.setattr(node, "_tf_publisher", SimpleNamespace(publish=poses.append))
+
+            def scan(stamp, x, *edges):
+                tracker.closures.extend(SimpleNamespace(relocalization=v) for v in edges)
+                update.correction = SimpleNamespace(pose=[x, 0., 0.], loop_count=len(tracker.closures))
+                node._process_scan(SimpleNamespace(stamp_ns=stamp), 0)
+
+            scan(1, 0.)
+            scan(2, .1, False)
+            scan(3, .2, False, True)
+            scan(4, .2)
+            scan(5, 10., False)
+            scan(6, .1, False)
+            assert [m.data for m in evidence] == [3, 4, 5]
+            assert [m.transforms[0].transform.translation.x for m in poses] == [
+                0., .1, .2, .2, .2, .1]
+            assert node.gate_rejections == 1
+    finally:
+        node.close()
+        rclpy.shutdown()
