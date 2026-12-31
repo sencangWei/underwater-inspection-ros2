@@ -107,3 +107,30 @@ def test_watchdog_baseline_after_outward_motion_and_hard_timeout(tmp_path):
     assert observe(5600, -.02, p)[2] == 'stopped'
     _, forced, _ = observe(5000, -.02, None)
     assert observe(7000, -.02, forced)[2] == 'stopped'
+
+
+def test_sparse_release_retries_same_stamp_without_relaxing_gates(monkeypatch):
+    import manual_hold as h
+
+    rng = np.random.default_rng(87)
+    k = np.array([[400., 0., 320.], [0., 400., 180.], [0., 0., 1.]])
+    left = rng.integers(0, 255, (360, 640), dtype=np.uint8)
+    right = np.roll(left, -10, axis=1)
+    mount = Mount((0., 0., 0.), Rotation.identity())
+    ref = anchor(left, right, k, .12)
+    original = h.track
+
+    def sparse(a, b, points, window=21):
+        assert a is left
+        if window == 21:
+            return points, np.zeros(len(points), bool)
+        return original(a, b, points, window)
+
+    trace = []
+    np.testing.assert_allclose(displacement(ref, left, k, mount, trace)[:2], 0, atol=.003)
+    assert len(trace) == 1
+    monkeypatch.setattr(h, 'track', sparse)
+    trace = []
+    np.testing.assert_allclose(displacement(ref, left, k, mount, trace)[:2], 0, atol=.003)
+    assert len(trace) == 2
+    assert displacement(ref, np.zeros_like(left), k, mount) is None

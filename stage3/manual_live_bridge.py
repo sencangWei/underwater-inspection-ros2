@@ -89,20 +89,25 @@ class Bridge(Node):
                 self.previous_delta = None
             if self.keyframe is None and stamp-release > 700_000_000:
                 return
+            trace = []
             left = gray(pair['left'])
             if self.keyframe is None:
                 self.keyframe = anchor(left, gray(pair['right']), self.intrinsics, self.baseline)
-            if self.keyframe is None:
-                return
-            delta = displacement(self.keyframe, left, self.intrinsics, self.mount)
+            delta = (displacement(self.keyframe, left, self.intrinsics, self.mount, trace)
+                     if self.keyframe is not None else None)
+            status = 'rejected' if trace else 'no_anchor'
             if delta is not None:
-                previous = self.previous_delta
+                verified = corroborated(self.previous_delta, stamp, delta)
                 self.previous_delta = (stamp, delta)
-                if not corroborated(previous, stamp, delta):
-                    return
-                tmp = BUS/'hold_delta.tmp'
-                tmp.write_text(json.dumps([release, stamp, *delta]))
-                tmp.replace(BUS/'hold_delta')
+                status = 'unconfirmed'
+                if verified:
+                    tmp = BUS/'hold_delta.tmp'
+                    tmp.write_text(json.dumps([release, stamp, *delta]))
+                    tmp.replace(BUS/'hold_delta')
+                    status = 'published'
+            with (self.run_dir/'hold_observations.jsonl').open('a') as f:
+                f.write(json.dumps(dict(release_ns=release, stamp_ns=stamp,
+                                        status=status, attempts=trace)) + '\n')
         except (OSError, ValueError, KeyError, cv2.error, np.linalg.LinAlgError):
             return  # Invalid observations expire at the controller.
 
