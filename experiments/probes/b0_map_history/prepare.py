@@ -20,9 +20,9 @@ update=change(update, '\tif(fullUpdateNeeded(poses))', '''
         addedNodes_=rebuilt.addedNodes();
         rebuilt.getGridMin(minValues_[0],minValues_[1],minValues_[2]);
         rebuilt.getGridMax(maxValues_[0],maxValues_[1],maxValues_[2]);
-        h.recovering=false;
+        h.recovering=h.extending=false;
         std::fprintf(stderr,"B0_HISTORY_RESTORED %d %zu\\n",addedNodes_.rbegin()->first,addedNodes_.size());
-        h.staged.reset();
+        h.staged=std::move(h.prefix);
     }
     bool rebuild=fullUpdateNeeded(poses);
     if(rebuild)''')
