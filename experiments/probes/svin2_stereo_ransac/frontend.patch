@@ -1,0 +1,78 @@
+--- a/Frontend.cpp
++++ b/Frontend.cpp
+@@ -918,8 +918,7 @@
+   const size_t numCameras = params.nCameraSystem.numCameras();
+
+   size_t totalInlierNumber = 0;
+-  bool rotation_only_success = false;
+-  bool rel_pose_success = false;
++  bool anyEyeSucceeded = false;
+   const auto enabled = [](const char* name) {
+     const char* value = std::getenv(name);
+     return value && value[0]=='1' && value[1]=='\0';
+@@ -928,8 +927,14 @@
+   static const bool traceRotationOnlyTranslation = enabled("STAGE2_VIO_STATE_TRACE");
+   unsigned rotationOnlyUpdateCount = 0;
+
++  const uint64_t currentNs = estimator.multiFrame(currentFrameId)->timestamp().toNSec();
++  const uint64_t referenceNs = estimator.multiFrame(olderFrameId)->timestamp().toNSec();
++
+   // run relative RANSAC
+   for (size_t im = 0; im < numCameras; ++im) {
++    // Only this eye's accepted model can update its inliers and pose.
++    bool rotation_only_success = false;
++    bool rel_pose_success = false;
+     // relative pose adapter for Kneip toolchain
+     opengv::relative_pose::FrameRelativeAdapter adapter(
+         estimator, params.nCameraSystem, olderFrameId, im, currentFrameId, im);
+@@ -939,12 +944,24 @@
+     if (numCorrespondences < 10)
+       continue;  // won't generate meaningful results. let's hope the few correspondences we have are all inliers!!
+
++    // Use a stable stream for each source-frame pair, eye and minimal model
++    // (two samples for rotation, eight for the relative pose solver).
++    auto seedProblem = [&](auto& problem) {
++      std::seed_seq seed{uint32_t(currentNs), uint32_t(currentNs >> 32),
++                         uint32_t(referenceNs), uint32_t(referenceNs >> 32),
++                         uint32_t(im), uint32_t(problem.getSampleSize())};
++      problem.rng_alg_.seed(seed);
++      // OpenGV binds a copy of the engine. Reseeding the member alone has no effect.
++      *problem.rng_gen_ = std::bind(*problem.rng_dist_, problem.rng_alg_);
++    };
++
+     // try both the rotation-only RANSAC and the relative one:
+
+     // create a RelativePoseSac problem and RANSAC
+     typedef opengv::sac_problems::relative_pose::FrameRotationOnlySacProblem FrameRotationOnlySacProblem;
+     opengv::sac::Ransac<FrameRotationOnlySacProblem> rotation_only_ransac;
+     std::shared_ptr<FrameRotationOnlySacProblem> rotation_only_problem_ptr(new FrameRotationOnlySacProblem(adapter));
++    seedProblem(*rotation_only_problem_ptr);
+     rotation_only_ransac.sac_model_ = rotation_only_problem_ptr;
+     rotation_only_ransac.threshold_ = 9;
+     rotation_only_ransac.max_iterations_ = 50;
+@@ -961,6 +978,7 @@
+     opengv::sac::Ransac<FrameRelativePoseSacProblem> rel_pose_ransac;
+     std::shared_ptr<FrameRelativePoseSacProblem> rel_pose_problem_ptr(
+         new FrameRelativePoseSacProblem(adapter, FrameRelativePoseSacProblem::STEWENIUS));
++    seedProblem(*rel_pose_problem_ptr);
+     rel_pose_ransac.sac_model_ = rel_pose_problem_ptr;
+     rel_pose_ransac.threshold_ = 9;  // (1.0 - cos(0.5/600));
+     rel_pose_ransac.max_iterations_ = 50;
+@@ -998,6 +1016,8 @@
+       continue;
+     }
+
++    anyEyeSucceeded = true;
++
+     // otherwise: kick out outliers!
+     std::shared_ptr<okvis::MultiFrame> multiFrame = estimator.multiFrame(currentFrameId);
+
+@@ -1073,7 +1093,7 @@
+     }
+   }
+
+-  if (rel_pose_success || rotation_only_success) {
++  if (anyEyeSucceeded) {
+     return totalInlierNumber;
+   } else {
+     rotationOnly = true;  // hack...
