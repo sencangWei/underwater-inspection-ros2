@@ -1,0 +1,196 @@
+--- a/stable_gp3p.hpp
++++ b/stable_gp3p.hpp
+@@ -52,13 +52,17 @@
+     if (error <= 1e-12) return true;
+     Pose retry;
+-    if (solve(second_, alternate_, indices, retry) &&
+-        (!valid || residual(indices, retry) < error)) {
++    if (solve(second_, alternate_, indices, retry) && residual(indices, retry) <= 1e-12) {
+       pose = retry;
+       return true;
+     }
+-    return valid;
++    rejected_ = true;
++    return false;  // Skip this hypothesis, not its observations.
+   }
+
++  bool rejectedHypothesis() const { return rejected_; }
++
+  private:
++  mutable bool rejected_ = false;  // One problem instance per RANSAC pass.
++
+   static Rotation quarterTurn() {
+     Rotation q;
+--- a/Frontend.hpp
++++ b/Frontend.hpp
+@@ -44,4 +44,5 @@
+ #include <memory>
+ #include <mutex>
++#include <vector>
+ #include <okvis/DenseMatcher.hpp>
+ #include <okvis/Estimator.hpp>
+@@ -238,4 +239,6 @@
+
+  private:
++  using KeyframeInliers = std::vector<std::vector<uint64_t>>;
++  enum class PosePass { Keyframe, Previous, Temporal };
+   /**
+    * @brief   feature detectors with the current settings.
+@@ -332,4 +335,5 @@
+   int matchToKeyframes(okvis::Estimator& estimator,  // NOLINT
+                        const okvis::VioParameters& params,
++                       KeyframeInliers& support,
+                        const uint64_t currentFrameId,
+                        bool& rotationOnly,  // NOLINT
+@@ -352,4 +356,5 @@
+   int matchToLastFrame(okvis::Estimator& estimator,  // NOLINT
+                        const okvis::VioParameters& params,
++                       KeyframeInliers& support,
+                        const uint64_t currentFrameId,
+                        bool usePoseUncertainty = true,
+@@ -380,5 +385,5 @@
+                     const okvis::cameras::NCameraSystem& nCameraSystem,
+                     std::shared_ptr<okvis::MultiFrame> currentFrame,
+-                    bool removeOutliers, bool finalTemporalGate = false);
++                    bool removeOutliers, KeyframeInliers& support, PosePass pass);
+
+   /**
+--- a/Frontend.cpp
++++ b/Frontend.cpp
+@@ -139,4 +139,5 @@
+         Exception, distortionType == params.nCameraSystem.distortionType(i), "mixed frame types are not supported yet");
+   }
++  KeyframeInliers support;  // Never reused across frames, cameras or estimator instances.
+   int num3dMatches = 0;
+
+@@ -154,5 +155,5 @@
+         num3dMatches = matchToKeyframes<VioKeyframeWindowMatchingAlgorithm<
+             okvis::cameras::PinholeCamera<okvis::cameras::RadialTangentialDistortion> > >(
+-            estimator, params, framesInOut->id(), rotationOnly, false, &uncertainMatchFraction);
++            estimator, params, support, framesInOut->id(), rotationOnly, false, &uncertainMatchFraction);
+         break;
+       }
+@@ -160,5 +161,5 @@
+         num3dMatches = matchToKeyframes<
+             VioKeyframeWindowMatchingAlgorithm<okvis::cameras::PinholeCamera<okvis::cameras::EquidistantDistortion> > >(
+-            estimator, params, framesInOut->id(), rotationOnly, false, &uncertainMatchFraction);
++            estimator, params, support, framesInOut->id(), rotationOnly, false, &uncertainMatchFraction);
+         break;
+       }
+@@ -166,5 +167,5 @@
+         num3dMatches = matchToKeyframes<VioKeyframeWindowMatchingAlgorithm<
+             okvis::cameras::PinholeCamera<okvis::cameras::RadialTangentialDistortion8> > >(
+-            estimator, params, framesInOut->id(), rotationOnly, false, &uncertainMatchFraction);
++            estimator, params, support, framesInOut->id(), rotationOnly, false, &uncertainMatchFraction);
+         break;
+       }
+@@ -194,5 +195,5 @@
+         matchToLastFrame<VioKeyframeWindowMatchingAlgorithm<
+             okvis::cameras::PinholeCamera<okvis::cameras::RadialTangentialDistortion> > >(
+-            estimator, params, framesInOut->id(), false);
++            estimator, params, support, framesInOut->id(), false);
+         break;
+       }
+@@ -200,5 +201,5 @@
+         matchToLastFrame<
+             VioKeyframeWindowMatchingAlgorithm<okvis::cameras::PinholeCamera<okvis::cameras::EquidistantDistortion> > >(
+-            estimator, params, framesInOut->id(), false);
++            estimator, params, support, framesInOut->id(), false);
+         break;
+       }
+@@ -206,5 +207,5 @@
+         matchToLastFrame<VioKeyframeWindowMatchingAlgorithm<
+             okvis::cameras::PinholeCamera<okvis::cameras::RadialTangentialDistortion8> > >(
+-            estimator, params, framesInOut->id(), false);
++            estimator, params, support, framesInOut->id(), false);
+
+         break;
+@@ -251,5 +252,5 @@
+     // Stereo has cross-camera 3D/2D passes that can attach old landmarks.
+     // Gate last and explicitly exclude freshly seeded stereo-only points.
+-    runRansac3d2d(estimator, params.nCameraSystem, framesInOut, true, true);
++    runRansac3d2d(estimator, params.nCameraSystem, framesInOut, true, support, PosePass::Temporal);
+   }
+
+@@ -351,4 +352,5 @@
+ int Frontend::matchToKeyframes(okvis::Estimator& estimator,
+                                const okvis::VioParameters& params,
++                               KeyframeInliers& support,
+                                const uint64_t currentFrameId,
+                                bool& rotationOnly,
+@@ -404,5 +406,5 @@
+     // only do RANSAC 3D2D with most recent KF
+     if (kfcounter == 0 && isInitialized_)
+-      runRansac3d2d(estimator, params.nCameraSystem, estimator.multiFrame(currentFrameId), removeOutliers);
++      runRansac3d2d(estimator, params.nCameraSystem, estimator.multiFrame(currentFrameId), removeOutliers, support, PosePass::Keyframe);
+
+     bool rotationOnly_tmp = false;
+@@ -433,4 +435,5 @@
+ int Frontend::matchToLastFrame(okvis::Estimator& estimator,
+                                const okvis::VioParameters& params,
++                               KeyframeInliers& support,
+                                const uint64_t currentFrameId,
+                                bool usePoseUncertainty,
+@@ -460,5 +463,5 @@
+   }
+
+-  runRansac3d2d(estimator, params.nCameraSystem, estimator.multiFrame(currentFrameId), removeOutliers);
++  runRansac3d2d(estimator, params.nCameraSystem, estimator.multiFrame(currentFrameId), removeOutliers, support, PosePass::Previous);
+
+   for (size_t im = 0; im < params.nCameraSystem.numCameras(); ++im) {
+@@ -633,5 +636,6 @@
+                             const okvis::cameras::NCameraSystem& nCameraSystem,
+                             std::shared_ptr<okvis::MultiFrame> currentFrame,
+-                            bool removeOutliers, bool finalTemporalGate) {
++                            bool removeOutliers, KeyframeInliers& support, PosePass pass) {
++  const bool finalTemporalGate = pass == PosePass::Temporal;
+   if (estimator.numFrames() < 2) {
+     // nothing to match against, we are just starting up.
+@@ -660,7 +664,9 @@
+   using Absolute = opengv::sac_problems::absolute_pose::FrameAbsolutePoseSacProblem;
+   std::shared_ptr<Absolute> absposeproblem_ptr;
++  std::shared_ptr<b0::gp3p::Stable<Absolute>> stable;
+   okvis::kinematics::Transformation predicted;
+   if (estimator.get_T_WS(currentFrame->id(), predicted) && predicted.C().allFinite()) {
+-    absposeproblem_ptr = std::make_shared<b0::gp3p::Stable<Absolute>>(adapter, predicted.C());
++    stable = std::make_shared<b0::gp3p::Stable<Absolute>>(adapter, predicted.C());
++    absposeproblem_ptr = stable;
+   } else {
+     absposeproblem_ptr = std::make_shared<Absolute>(adapter, Absolute::Algorithm::GP3P);
+@@ -745,5 +751,36 @@
+     for (size_t k = 0; k < ransac.inliers_.size(); ++k) {
+       inliers.at(ransac.inliers_.at(k)) = true;
++    }
++
++    if (pass == PosePass::Keyframe && modelValid) {
++      support.resize(currentFrame->numFrames());
++      for (size_t c = 0; c < support.size(); ++c)
++        support[c].resize(currentFrame->numKeypoints(c));
++      for (int k : ransac.inliers_) {
++        const auto c = adapter.camIndex(k), i = adapter.keypointIndex(k);
++        const auto id = currentFrame->landmarkId(c, i);
++        if (id && estimator.isLandmarkInitialized(id)) support[c][i] = id;
++      }
++    } else if (pass == PosePass::Previous && stable && stable->rejectedHypothesis() &&
++               modelValid && !support.empty() && predicted.r().allFinite()) {
++      // A conflicting previous-frame model may discard a verified keyframe match.
++      // Check the original observation against the pre-visual pose, not either fit.
++      std::vector<int> disputed;
++      for (size_t k = 0; k < numCorrespondences; ++k) {
++        if (inliers[k]) continue;
++        const auto c = adapter.camIndex(k), i = adapter.keypointIndex(k);
++        const auto id = currentFrame->landmarkId(c, i);
++        if (id && support[c][i] == id && estimator.isLandmarkInitialized(id))
++          disputed.push_back(static_cast<int>(k));
++      }
++      opengv::transformation_t pose;
++      pose.leftCols<3>() = predicted.C();
++      pose.col(3) = predicted.r();
++      std::vector<double> scores;
++      stable->getSelectedDistancesToModel(pose, disputed, scores);
++      for (size_t j = 0; j < disputed.size(); ++j)
++        if (std::isfinite(scores[j]) && scores[j] < ransac.threshold_)
++          inliers[disputed[j]] = true;
+     }
+
+     for (size_t k = 0; k < numCorrespondences; ++k) {

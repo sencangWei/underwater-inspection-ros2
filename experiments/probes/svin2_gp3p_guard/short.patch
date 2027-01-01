@@ -1,0 +1,11 @@
+--- a/Frontend.cpp
++++ b/Frontend.cpp
+@@ -653,5 +653,7 @@
+   size_t numCorrespondences = adapter.getNumberCorrespondences();
+   static const bool traceSupport = std::getenv("STAGE2_VISUAL_ASSOCIATION_TRACE") != nullptr;
+-  if (numCorrespondences < 5 && !finalTemporalGate) {
++  // Neither ordinary caller consumes the count. Below the inlier floor this pass
++  // cannot delete observations or provide keyframe support, even with a perfect fit.
++  if (!finalTemporalGate && numCorrespondences < stage2_visual_consensus::inheritedInlierFloor) {
+     if (traceSupport)
+       LOG(INFO) << "[STAGE2_VISUAL_ABS] frame_ns=" << currentFrame->timestamp().toNSec()
