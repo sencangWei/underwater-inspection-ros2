@@ -1,0 +1,17 @@
+--- a/Frontend.cpp
++++ b/Frontend.cpp
+@@ -659,6 +659,14 @@
+   std::shared_ptr<opengv::sac_problems::absolute_pose::FrameAbsolutePoseSacProblem> absposeproblem_ptr(
+       new opengv::sac_problems::absolute_pose::FrameAbsolutePoseSacProblem(
+           adapter, opengv::sac_problems::absolute_pose::FrameAbsolutePoseSacProblem::Algorithm::GP3P));
++  // Repeat the outer draws for the same source frame and gate.
++  const uint64_t currentNs = currentFrame->timestamp().toNSec();
++  std::seed_seq seed{uint32_t(currentNs), uint32_t(currentNs >> 32),
++                     uint32_t(finalTemporalGate)};
++  absposeproblem_ptr->rng_alg_.seed(seed);
++  // OpenGV draws through a bound copy of the engine.
++  *absposeproblem_ptr->rng_gen_ = std::bind(*absposeproblem_ptr->rng_dist_,
++                                           absposeproblem_ptr->rng_alg_);
+   ransac.sac_model_ = absposeproblem_ptr;
+   ransac.threshold_ = 9;
+   ransac.max_iterations_ = 50;
